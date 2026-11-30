@@ -7,10 +7,13 @@ import assert from 'node:assert/strict';
 import { claudeCodeEntry, linkClaudeCode, ownLaunchLine, sameLaunch, spareName, unreadableFacts, wrappedLine, type ClaudeCodeLinkOptions } from '../electron/safety/agent-channel/claude-code-link';
 import type { ShimLaunch } from '../electron/safety/agent-channel/setup-text';
 
-const NAME = 'soft-hearts-next', SPARE = spareName(NAME);
-const APP = 'C:\\apps\\soft hearts next';
+import { EDITION } from '../shared/foundation/edition.mjs';
+/** I-246 step 4: the product's names come from the edition file (scripts/dev/edition-literals.mjs). */
+const PRODUCT = EDITION.product;
+const NAME = `${PRODUCT.channelServers.stable}`, SPARE = spareName(NAME);
+const APP = `C:\\apps\\${PRODUCT.name}`;
 const OURS = 'C:\\Users\\me\\AppData\\Roaming\\合成Gene', OTHER = 'C:\\Users\\me\\AppData\\Roaming\\合成 Gene';
-const launch = (version: string, profile: string): ShimLaunch => ({ command: `${APP}\\${version}\\soft hearts next.exe`,
+const launch = (version: string, profile: string): ShimLaunch => ({ command: `${APP}\\${version}\\${PRODUCT.name}.exe`,
   args: [`${APP}\\${version}\\resources\\agent-channel\\soft-hearts-mcp.mjs`, '--profile', profile], env: { ELECTRON_RUN_AS_NODE: '1' } });
 const NEW = launch('0.5.0', OURS), OLD_OURS = launch('0.4.0', OURS), OLD_OTHER = launch('0.4.0', OTHER), NEW_OTHER = launch('0.5.0', OTHER);
 const line = (l: ShimLaunch) => [l.command, ...l.args].join(' ');
@@ -33,7 +36,7 @@ test('a space inside a folder name is part of its identity (the case Codex found
 
 test('a wrapped row still reads as the same launch wherever it was broken, and is marked as wrapped', () => {
   const text = row(NAME, NEW);
-  for (const at of [30, 61, text.indexOf('soft hearts next.exe') + 4, text.indexOf('--profile') + 5, text.indexOf('合成') + 1]) {
+  for (const at of [30, 61, text.indexOf(`${PRODUCT.name}.exe`) + 4, text.indexOf('--profile') + 5, text.indexOf('合成') + 1]) {
     const entry = claudeCodeEntry(list(broken(text, at)), NAME);
     assert.ok(entry?.listed && entry.command, String(at));
     assert.equal(wrappedLine(entry.command!), true);

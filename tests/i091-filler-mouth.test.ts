@@ -137,7 +137,9 @@ test('CallControls with the system voice: a filler moves her mouth from the engi
   for (const [id, kind] of [['oh', 'open'], ['mm', 'hum'], ['wu', 'hum'], ['eh', 'open']] as const) {
     const call = await callWithFakeVoice(id);
     try {
-      call.controls.heard({ type: 'pause', quietMs: 0 } as never); await new Promise(resolve => setTimeout(resolve, 20));
+      call.controls.heard({ type: 'pause', quietMs: 0 } as never);
+      // 2026-11-27: a fixed 20 ms was too short once under the full suite's load (seen in the open edition); wait for the filler, up to 2 s.
+      for (let waited = 0; !call.spoken.length && waited < 2000; waited += 10) await new Promise(resolve => setTimeout(resolve, 10));
       assert.equal(call.spoken.length, 1, `${id} was said`);
       assert.deepEqual(call.log, [], 'asked, not yet sounding: no mouth');
       call.spoken[0].onstart!(); await tick();
@@ -154,7 +156,9 @@ test('CallControls: her real reply taking the sound, and a hang-up, stop the fil
   for (const by of ['reply', 'hang-up', 'barge-in'] as const) {
     const call = await callWithFakeVoice('oh');
     try {
-      call.controls.heard({ type: 'pause', quietMs: 0 } as never); await new Promise(resolve => setTimeout(resolve, 20));
+      call.controls.heard({ type: 'pause', quietMs: 0 } as never);
+      // 2026-11-27: same wait as above instead of a fixed 20 ms (spoken[0] was not there yet once under load).
+      for (let waited = 0; !call.spoken.length && waited < 2000; waited += 10) await new Promise(resolve => setTimeout(resolve, 10));
       call.spoken[0].onstart!(); await tick();
       assert.equal(call.log.length, 1);
       if (by === 'reply') call.controls.replySound(true); else if (by === 'hang-up') call.hangUp(); else call.controls.heard({ type: 'barge-in' } as never);

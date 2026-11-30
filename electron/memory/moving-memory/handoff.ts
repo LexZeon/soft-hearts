@@ -180,9 +180,17 @@ export class MovingMemoryHandoff {
     this.running = run;
     const deleted = state.deleted;
     if (!(await store.noteHandoff(scope, day, cutoffAt))) return; // the day is spent from here on (spend cap)
+    // 2026-11-26 sweep (lead #8): consent or the switch may have gone off, or records been deleted, while the mark was written. Checked
+    // again right before anything is sent; only records still in the archive go.
+    if (this.disposed || run.controller.signal.aborted || !profiles.diaryTicketValid(run.ticket) || !this.safe(() => this.options.enabled())) return;
+    const keyOf = (m: Timed) => `${m.role}\u0000${m.createdAt}\u0000${m.content}`;
+    let still: Set<string>;
+    try { still = new Set(this.options.messages(scope, 0, this.now() + 1).map(keyOf)); } catch { return; }
+    const sent = chat.filter(m => still.has(keyOf(m)));
+    if (!sent.length) return;
     this.report({ type: 'call', first });
     let output: string;
-    try { output = await this.options.ask({ system: buildHandoffSystem(!!current, deleted.length > 0, character.english === true), prompt: buildHandoffPrompt({ persona: character.persona, current, chat }), model }, run.controller.signal); }
+    try { output = await this.options.ask({ system: buildHandoffSystem(!!current, deleted.length > 0, character.english === true), prompt: buildHandoffPrompt({ persona: character.persona, current, chat: sent }), model }, run.controller.signal); }
     catch { if (!run.controller.signal.aborted) this.report({ type: 'failed', first }); return; }
     // Consent turned off, switched character, or the switch went off while she thought: the late answer is never written.
     if (run.controller.signal.aborted || this.disposed || !profiles.diaryTicketValid(run.ticket) || !this.safe(() => this.options.enabled())) return;

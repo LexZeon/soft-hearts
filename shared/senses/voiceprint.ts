@@ -15,7 +15,7 @@ export type VoiceQuality = 'ok' | 'short' | 'noisy';
 
 export type VoiceprintPhase = 'unsupported' | 'needs-runtime' | 'not-installed' | 'downloading' | 'installing' | 'idle' | 'starting' | 'ready';
 export type VoiceprintNotice = '' | 'download-failed' | 'verify-failed' | 'failed' | 'removed' | 'deleted' | 'enrolled' | 'no-encryption' | 'needs-runtime'
-  | 'enrol-skipped' | 'enrol-failed';
+  | 'enrol-skipped' | 'enrol-failed' | 'save-failed';
 
 /** What the windows see: switches, counts, phases. Never a vector, a score or a sound. */
 export interface VoiceprintView {
@@ -28,6 +28,8 @@ export interface VoiceprintView {
   /** The system's secure storage works (without it nothing is enrolled). */
   encryption: boolean;
   enrolled: { clips: number; seconds: number; at: number } | null;
+  /** 2026-11-26 sweep (optional): a voiceprint is saved but the system's secure storage cannot open it now; it is kept, not used, never written over. */
+  locked?: boolean;
   /** While recording the sample: how far along. */
   enrolling: { clips: number; seconds: number; needClips: number; needSeconds: number } | null;
   /** The last clip's state while it is in use (null: not used yet). */

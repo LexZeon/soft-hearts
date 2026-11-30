@@ -5,7 +5,7 @@
 // No module-level side effects: nothing here runs before electron/main.ts has set the profile folder (app.setPath('userData')).
 import { startUnit } from './parts-wiring';
 import { chatOutage } from './brain-wiring';
-import { feeding, herFolder, keepsake, rps, specialDay } from './initiative-wiring';
+import { feeding, herFolder, keepsake, ownTime, rps, specialDay } from './initiative-wiring';
 import { moodJudge, reactions } from './mood-wiring';
 import { startUserActivity } from './senses-wiring';
 
@@ -19,5 +19,6 @@ export async function startPartStores(): Promise<void> {
   await startUserActivity(); // I-006 (感知: electron/wiring/senses-wiring.ts; its own unit there)
   await startUnit('initiative', 'her-folder', () => herFolder.load()); // I-050
   await startUnit('initiative', 'keepsake', async () => { await keepsake.load(); keepsake.start(); }); // I-050 第 2 步
+  await startUnit('initiative', 'own-time', async () => { await ownTime.load(); ownTime.start(); }); // I-247 step 2: her own time (quota off by default: the look is local and spends nothing)
   await startUnit('initiative', 'special-day', async () => { await specialDay.load(); specialDay.start(); }); // I-059
 }

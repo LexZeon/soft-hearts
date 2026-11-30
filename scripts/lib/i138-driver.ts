@@ -15,10 +15,18 @@ import {
 export interface DriftState { version: 1; seed: number; warmup: number; next: number; fake: boolean; callsUsed: number; moments: MomentState[]; stopped?: string }
 
 export async function loadDriftState(out: string): Promise<DriftState | null> {
-  try {
-    const state = JSON.parse(await readFile(path.join(out, 'state.json'), 'utf8')) as DriftState;
-    return state?.version === 1 && Array.isArray(state.moments) ? state : null;
-  } catch { return null; }
+  // No file = no checkpoint (null). A file that cannot be read or understood is NOT "no checkpoint": treating it so let the next save
+  // overwrite the saved moments and the run paid for them again (2026-11-26). It stops with a sentence instead.
+  const file = path.join(out, 'state.json');
+  let text: string;
+  try { text = await readFile(file, 'utf8'); } catch (error) {
+    if ((error as NodeJS.ErrnoException)?.code === 'ENOENT') return null;
+    throw new Error(`读不了存档 ${file}（${(error as Error)?.message ?? error}）。没有继续，免得覆盖它；等文件能读了再 --resume。`);
+  }
+  let state: DriftState;
+  try { state = JSON.parse(text) as DriftState; } catch { throw new Error(`存档 ${file} 不是合法的 JSON（可能写到一半）。没有继续，免得覆盖它；把它挪走或修好后再跑。`); }
+  if (state?.version !== 1 || !Array.isArray(state.moments)) throw new Error(`存档 ${file} 的格式不认识（version ${String(state?.version)}）。没有继续，免得覆盖它。`);
+  return state;
 }
 export async function saveDriftState(out: string, state: DriftState): Promise<void> {
   await mkdir(out, { recursive: true });

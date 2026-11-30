@@ -93,7 +93,7 @@ test('the panel button: the place is on the disk before 已设 is said, one jour
     const spot = lookOfPlacement(back.frame, 1.6, back.scene())!;
     assert.ok(Math.abs(spot.size - kept.size) < 1e-6 && Math.abs(spot.across - kept.across) < 1e-6, `the same place after a restart: ${JSON.stringify(spot)} vs ${JSON.stringify(kept)}`);
     again.host.quit();
-  } finally { await rm(dir, { recursive: true, force: true }); }
+  } finally { await rm(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 }); }
 });
 
 test('her ⟪keep-place⟫ marker saves the same way; another character has her own place and the first one keeps hers', async () => {
@@ -118,7 +118,7 @@ test('her ⟪keep-place⟫ marker saves the same way; another character has her 
     current = 'card-a';
     assert.equal(w.host.places.hasDefault, true); assert.ok(Math.abs(w.host.places.defaultLook!.size - a.size) < 1e-9);
     w.host.quit();
-  } finally { await rm(dir, { recursive: true, force: true }); }
+  } finally { await rm(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 }); }
 });
 
 test('a write that fails is told: not-saved in the answer and in the journal row, never a quiet 已设', async () => {
@@ -131,7 +131,7 @@ test('a write that fails is told: not-saved in the answer and in the journal row
     assert.deepEqual(w.rows.at(-1), { type: 'default-place', action: 'keep', outcome: 'not-saved' });
     assert.ok(buildStageJournalEntry('default-place', { ...w.rows.at(-1)! }, 'card-a'), 'the journal takes the word');
     w.host.quit();
-  } finally { await rm(dir, { recursive: true, force: true }); }
+  } finally { await rm(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 }); }
 });
 
 test('the place book refuses (and says so) a record the file may not hold, instead of dropping it and resolving', async () => {
@@ -142,7 +142,7 @@ test('the place book refuses (and says so) a record the file may not hold, inste
     await assert.rejects(store.save({ version: 2, across: 0.5, size: 99 }));
     await store.save({ version: 2, places: { 'card-a': { version: 2, across: 0.5, size: 1 } } } as never);
     assert.equal((await read(dir, UNBOUND_DEFAULT_PLACE_FILE)).places['card-a']!.size, 1);
-  } finally { await rm(dir, { recursive: true, force: true }); }
+  } finally { await rm(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 }); }
 });
 
 // ---- (2) the first appearance: from the waist up ----------------------------------------------------------------------------------
@@ -163,7 +163,7 @@ test('no default place and no last place: she comes out from the waist up, for a
       // Her per-turn position line is consistent: she is near, never "far".
       assert.equal(herPosition(look)?.range, 'very-near');
       w.host.quit();
-    } finally { await rm(dir, { recursive: true, force: true }); }
+    } finally { await rm(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 }); }
   }
 });
 
@@ -202,7 +202,7 @@ test('a last place wins over the first appearance, and a default place wins over
     const fixed = (await read(dir, UNBOUND_DEFAULT_PLACE_FILE)).places['card-a']!;
     assert.ok(Math.abs(now.size - fixed.size) < 1e-6 && now.size > 1, `the default place: ${JSON.stringify(now)}`);
     third.host.quit();
-  } finally { await rm(dir, { recursive: true, force: true }); }
+  } finally { await rm(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 }); }
 });
 
 test('the old fixed first size is only the fallback when the framing cannot be worked out', () => {

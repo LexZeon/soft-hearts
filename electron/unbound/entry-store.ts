@@ -20,6 +20,8 @@ export function parseUnboundEntryRecord(value: unknown): UnboundEntryRecord {
   return { version: 1, skipAsk, session: parseBundleSession(v.session) };
 }
 
+const parsedOrNull = (text: string): unknown => { try { return JSON.parse(text); } catch { return null; } };
+
 export interface UnboundEntryStoreDeps { read?(file: string): Promise<string>; write?: AtomicFileWriter }
 
 export class UnboundEntryStore {
@@ -33,7 +35,9 @@ export class UnboundEntryStore {
     this.file = path.join(directory, UNBOUND_ENTRY_FILE);
     this.write = deps.write ?? atomicWriteFile;
     const read = deps.read ?? (file => readFile(file, 'utf8'));
-    this.ready = read(this.file).then(text => { this.record = parseUnboundEntryRecord(JSON.parse(text)); return this.record; },
+    // L-02 #5 (docs/claude/2026-11-26-l02-power-cut.md): a damaged file (half written, zeros) counts as nothing saved, like a
+    // missing one: the page asks again. It used to reject `ready`, and with it every entry, toggle and recovery of this run.
+    this.ready = read(this.file).then(text => { this.record = parseUnboundEntryRecord(parsedOrNull(text)); return this.record; },
       () => this.record);
   }
 

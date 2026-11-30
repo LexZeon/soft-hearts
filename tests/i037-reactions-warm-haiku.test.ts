@@ -11,6 +11,8 @@
  * starts nothing while the switch is off, stops it when switched off and disposes it on quit. With stand-in processes on real
  * timers, her first character does not wait for haiku.
  */
+import { SLOT_AGENTS } from '../shared/foundation/edition.mjs';
+import { skipUnlessClaudeCode } from './helpers/edition-skips';
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn as nodeSpawn, type ChildProcess } from 'node:child_process';
@@ -105,7 +107,7 @@ test('warm line: starts only when wanted, allowed and not busy; ready only after
   w.state.allowed = true;
   for (let i = 0; i < 60 && !w.processes.length; i++) await clock.advance(100);
   assert.equal(w.processes.length, 1);
-  assert.equal(w.processes[0].model, 'haiku'); assert.equal(w.processes[0].systemPrompt, '系统提示词A');
+  assert.equal(w.processes[0].model, SLOT_AGENTS.smallCalls.models.small); assert.equal(w.processes[0].systemPrompt, '系统提示词A');
   assert.equal(w.line.alive, true); assert.equal(w.line.ready, false, 'still booting');
   await clock.advance(4 * SECOND);
   assert.equal(w.line.ready, true);
@@ -395,7 +397,7 @@ async function until(check: () => boolean, ms = 15_000): Promise<void> {
   while (!check()) { if (Date.now() > deadline) throw new Error('timed out waiting'); await new Promise(done => setTimeout(done, 10)); }
 }
 
-test('real process: the warm line\'s Claude Code gets the isolation flags (no tools) and haiku, is reused, and is gone after dispose()', async (t: TestContext) => {
+test('real process: the warm line\'s Claude Code gets the isolation flags (no tools) and haiku, is reused, and is gone after dispose()', { skip: skipUnlessClaudeCode('chat') }, async (t: TestContext) => {
   const s = await standIn(t);
   const line = new WarmLine({ systemPrompt: () => '测试用系统提示词', allowed: () => true, binary: async () => process.execPath, binaryArgs: [s.script],
     startProcess: s.startProcess, bootMs: 0, retryMs: 10 });
@@ -411,7 +413,7 @@ test('real process: the warm line\'s Claude Code gets the isolation flags (no to
   await until(() => exited(s.children[0]));
 });
 
-test('real processes: with a warm haiku her first character does not wait for haiku (stand-ins on real timers)', async (t: TestContext) => {
+test('real processes: with a warm haiku her first character does not wait for haiku (stand-ins on real timers)', { skip: skipUnlessClaudeCode('chat') }, async (t: TestContext) => {
   const s = await standIn(t);
   const line = new WarmLine({ systemPrompt: () => 'reactions', allowed: () => true, binary: async () => process.execPath, binaryArgs: [s.script],
     startProcess: s.startProcess, bootMs: 0, retryMs: 10 });
@@ -448,7 +450,7 @@ test('real processes: with a warm haiku her first character does not wait for ha
   assert.equal(host.stats.parallel, 1);
 });
 
-test('real processes, knobs.warmParallel off: haiku waits for her first character, then goes to the warm process (no process is started for it)', async (t: TestContext) => {
+test('real processes, knobs.warmParallel off: haiku waits for her first character, then goes to the warm process (no process is started for it)', { skip: skipUnlessClaudeCode('chat') }, async (t: TestContext) => {
   const s = await standIn(t);
   const line = new WarmLine({ systemPrompt: () => 'reactions', allowed: () => true, binary: async () => process.execPath, binaryArgs: [s.script],
     startProcess: s.startProcess, bootMs: 0, retryMs: 10 });
@@ -475,7 +477,7 @@ test('real processes, knobs.warmParallel off: haiku waits for her first characte
   assert.equal(host.stats.afterFirstChar, 1);
 });
 
-test('the stand-in refuses a process started with tools (so the isolation check above means something)', async (t: TestContext) => {
+test('the stand-in refuses a process started with tools (so the isolation check above means something)', { skip: skipUnlessClaudeCode('chat') }, async (t: TestContext) => {
   const s = await standIn(t);
   const child = nodeSpawn(process.execPath, [s.script, '-p', '--tools', 'Bash'], { stdio: ['pipe', 'pipe', 'pipe'] });
   let out = '';

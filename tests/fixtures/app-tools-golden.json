@@ -198,7 +198,8 @@
         "proactive_talk",
         "self_look",
         "crisis_region",
-        "unbound_default_place"
+        "unbound_default_place",
+        "her_own_time_quota"
        ]
       },
       "value": {
@@ -2169,6 +2170,39 @@
       "label": "不设默认位置（出来时站在上次的地方）"
      }
     ]
+   },
+   {
+    "id": "her_own_time_quota",
+    "chat": false,
+    "consent": "spending",
+    "interconnectOnly": true,
+    "label": "她自己的时间的额度",
+    "description": "她自己的时间（I-247 第 2 步）的自主额度：打开后，在额度之内她会在用户不在或闲着时自己写信、放进她的文件夹，用的是用户自己的订阅用量，不再每次问；超出的不做。off 关（默认）；small 每周约 5 封信、单件最多 2 封；medium 30 / 10；large 150 / 100（一封信约 0.05 美元的等价用量，估的）。打开和调大是花钱的决定：要带 userWords（用户的原话），soft hearts 还会弹窗给用户看这句原话，用户点“允许”才改；调小和关掉直接改，不要原话。和控制窗口「她自己的时间」里的「自主额度」是同一个值。这周还剩多少、她做了什么，看 list_settings 的 ownTime（只读）；收回她写的某一件只能用户自己在那一页点。只在“三方互通”打开时开放。",
+    "kind": "enum",
+    "tier": "reversible",
+    "confirmWhen": [
+     "small",
+     "medium",
+     "large"
+    ],
+    "choices": [
+     {
+      "value": "off",
+      "label": "关"
+     },
+     {
+      "value": "small",
+      "label": "小（每周约 5 封信）"
+     },
+     {
+      "value": "medium",
+      "label": "中（每周约 30 封信）"
+     },
+     {
+      "value": "large",
+      "label": "大（每周约 150 封信）"
+     }
+    ]
    }
   ],
   "neverExposed": [
@@ -3212,6 +3246,10 @@
     {
      "id": "unbound_default_place",
      "value": "none"
+    },
+    {
+     "id": "her_own_time_quota",
+     "value": null
     }
    ],
    "asr-installed": [
@@ -3370,6 +3408,10 @@
     {
      "id": "unbound_default_place",
      "value": "none"
+    },
+    {
+     "id": "her_own_time_quota",
+     "value": null
     }
    ],
    "asr-downloading": [
@@ -3528,6 +3570,10 @@
     {
      "id": "unbound_default_place",
      "value": "none"
+    },
+    {
+     "id": "her_own_time_quota",
+     "value": null
     }
    ],
    "pose-installed": [
@@ -3686,6 +3732,10 @@
     {
      "id": "unbound_default_place",
      "value": "none"
+    },
+    {
+     "id": "her_own_time_quota",
+     "value": null
     }
    ],
    "pose-downloading": [
@@ -3844,6 +3894,10 @@
     {
      "id": "unbound_default_place",
      "value": "none"
+    },
+    {
+     "id": "her_own_time_quota",
+     "value": null
     }
    ],
    "b-active": [
@@ -4002,6 +4056,10 @@
     {
      "id": "unbound_default_place",
      "value": "none"
+    },
+    {
+     "id": "her_own_time_quota",
+     "value": null
     }
    ],
    "paid-fish": [
@@ -4160,6 +4218,10 @@
     {
      "id": "unbound_default_place",
      "value": "none"
+    },
+    {
+     "id": "her_own_time_quota",
+     "value": null
     }
    ]
   },
@@ -5211,6 +5273,40 @@
      }
     ],
     "value": null
+   },
+   {
+    "id": "her_own_time_quota",
+    "chat": false,
+    "consent": "spending",
+    "interconnectOnly": true,
+    "label": "她自己的时间的额度",
+    "description": "她自己的时间（I-247 第 2 步）的自主额度：打开后，在额度之内她会在用户不在或闲着时自己写信、放进她的文件夹，用的是用户自己的订阅用量，不再每次问；超出的不做。off 关（默认）；small 每周约 5 封信、单件最多 2 封；medium 30 / 10；large 150 / 100（一封信约 0.05 美元的等价用量，估的）。打开和调大是花钱的决定：要带 userWords（用户的原话），soft hearts 还会弹窗给用户看这句原话，用户点“允许”才改；调小和关掉直接改，不要原话。和控制窗口「她自己的时间」里的「自主额度」是同一个值。这周还剩多少、她做了什么，看 list_settings 的 ownTime（只读）；收回她写的某一件只能用户自己在那一页点。只在“三方互通”打开时开放。",
+    "kind": "enum",
+    "tier": "reversible",
+    "confirmWhen": [
+     "small",
+     "medium",
+     "large"
+    ],
+    "choices": [
+     {
+      "value": "off",
+      "label": "关"
+     },
+     {
+      "value": "small",
+      "label": "小（每周约 5 封信）"
+     },
+     {
+      "value": "medium",
+      "label": "中（每周约 30 封信）"
+     },
+     {
+      "value": "large",
+      "label": "大（每周约 150 封信）"
+     }
+    ],
+    "value": null
    }
   ],
   "settingDetail": {
@@ -5636,6 +5732,22 @@
    "unbound_default_place=\"none\"": {
     "agent": false,
     "chat": false
+   },
+   "her_own_time_quota=\"off\"": {
+    "agent": false,
+    "chat": false
+   },
+   "her_own_time_quota=\"small\"": {
+    "agent": true,
+    "chat": true
+   },
+   "her_own_time_quota=\"medium\"": {
+    "agent": true,
+    "chat": true
+   },
+   "her_own_time_quota=\"large\"": {
+    "agent": true,
+    "chat": true
    }
   },
   "voiceStyleArgs": {
@@ -7671,6 +7783,40 @@
           }
          ],
          "value": "none"
+        },
+        {
+         "id": "her_own_time_quota",
+         "chat": false,
+         "consent": "spending",
+         "interconnectOnly": true,
+         "label": "她自己的时间的额度",
+         "description": "她自己的时间（I-247 第 2 步）的自主额度：打开后，在额度之内她会在用户不在或闲着时自己写信、放进她的文件夹，用的是用户自己的订阅用量，不再每次问；超出的不做。off 关（默认）；small 每周约 5 封信、单件最多 2 封；medium 30 / 10；large 150 / 100（一封信约 0.05 美元的等价用量，估的）。打开和调大是花钱的决定：要带 userWords（用户的原话），soft hearts 还会弹窗给用户看这句原话，用户点“允许”才改；调小和关掉直接改，不要原话。和控制窗口「她自己的时间」里的「自主额度」是同一个值。这周还剩多少、她做了什么，看 list_settings 的 ownTime（只读）；收回她写的某一件只能用户自己在那一页点。只在“三方互通”打开时开放。",
+         "kind": "enum",
+         "tier": "reversible",
+         "confirmWhen": [
+          "small",
+          "medium",
+          "large"
+         ],
+         "choices": [
+          {
+           "value": "off",
+           "label": "关"
+          },
+          {
+           "value": "small",
+           "label": "小（每周约 5 封信）"
+          },
+          {
+           "value": "medium",
+           "label": "中（每周约 30 封信）"
+          },
+          {
+           "value": "large",
+           "label": "大（每周约 150 封信）"
+          }
+         ],
+         "value": null
         }
        ],
        "tiers": {
@@ -9994,6 +10140,40 @@
           }
          ],
          "value": "none"
+        },
+        {
+         "id": "her_own_time_quota",
+         "chat": false,
+         "consent": "spending",
+         "interconnectOnly": true,
+         "label": "她自己的时间的额度",
+         "description": "她自己的时间（I-247 第 2 步）的自主额度：打开后，在额度之内她会在用户不在或闲着时自己写信、放进她的文件夹，用的是用户自己的订阅用量，不再每次问；超出的不做。off 关（默认）；small 每周约 5 封信、单件最多 2 封；medium 30 / 10；large 150 / 100（一封信约 0.05 美元的等价用量，估的）。打开和调大是花钱的决定：要带 userWords（用户的原话），soft hearts 还会弹窗给用户看这句原话，用户点“允许”才改；调小和关掉直接改，不要原话。和控制窗口「她自己的时间」里的「自主额度」是同一个值。这周还剩多少、她做了什么，看 list_settings 的 ownTime（只读）；收回她写的某一件只能用户自己在那一页点。只在“三方互通”打开时开放。",
+         "kind": "enum",
+         "tier": "reversible",
+         "confirmWhen": [
+          "small",
+          "medium",
+          "large"
+         ],
+         "choices": [
+          {
+           "value": "off",
+           "label": "关"
+          },
+          {
+           "value": "small",
+           "label": "小（每周约 5 封信）"
+          },
+          {
+           "value": "medium",
+           "label": "中（每周约 30 封信）"
+          },
+          {
+           "value": "large",
+           "label": "大（每周约 150 封信）"
+          }
+         ],
+         "value": null
         }
        ],
        "tiers": {
@@ -11209,6 +11389,40 @@
           }
          ],
          "value": "none"
+        },
+        {
+         "id": "her_own_time_quota",
+         "chat": false,
+         "consent": "spending",
+         "interconnectOnly": true,
+         "label": "她自己的时间的额度",
+         "description": "她自己的时间（I-247 第 2 步）的自主额度：打开后，在额度之内她会在用户不在或闲着时自己写信、放进她的文件夹，用的是用户自己的订阅用量，不再每次问；超出的不做。off 关（默认）；small 每周约 5 封信、单件最多 2 封；medium 30 / 10；large 150 / 100（一封信约 0.05 美元的等价用量，估的）。打开和调大是花钱的决定：要带 userWords（用户的原话），soft hearts 还会弹窗给用户看这句原话，用户点“允许”才改；调小和关掉直接改，不要原话。和控制窗口「她自己的时间」里的「自主额度」是同一个值。这周还剩多少、她做了什么，看 list_settings 的 ownTime（只读）；收回她写的某一件只能用户自己在那一页点。只在“三方互通”打开时开放。",
+         "kind": "enum",
+         "tier": "reversible",
+         "confirmWhen": [
+          "small",
+          "medium",
+          "large"
+         ],
+         "choices": [
+          {
+           "value": "off",
+           "label": "关"
+          },
+          {
+           "value": "small",
+           "label": "小（每周约 5 封信）"
+          },
+          {
+           "value": "medium",
+           "label": "中（每周约 30 封信）"
+          },
+          {
+           "value": "large",
+           "label": "大（每周约 150 封信）"
+          }
+         ],
+         "value": null
         }
        ],
        "tiers": {
@@ -13531,6 +13745,40 @@
           }
          ],
          "value": null
+        },
+        {
+         "id": "her_own_time_quota",
+         "chat": false,
+         "consent": "spending",
+         "interconnectOnly": true,
+         "label": "她自己的时间的额度",
+         "description": "她自己的时间（I-247 第 2 步）的自主额度：打开后，在额度之内她会在用户不在或闲着时自己写信、放进她的文件夹，用的是用户自己的订阅用量，不再每次问；超出的不做。off 关（默认）；small 每周约 5 封信、单件最多 2 封；medium 30 / 10；large 150 / 100（一封信约 0.05 美元的等价用量，估的）。打开和调大是花钱的决定：要带 userWords（用户的原话），soft hearts 还会弹窗给用户看这句原话，用户点“允许”才改；调小和关掉直接改，不要原话。和控制窗口「她自己的时间」里的「自主额度」是同一个值。这周还剩多少、她做了什么，看 list_settings 的 ownTime（只读）；收回她写的某一件只能用户自己在那一页点。只在“三方互通”打开时开放。",
+         "kind": "enum",
+         "tier": "reversible",
+         "confirmWhen": [
+          "small",
+          "medium",
+          "large"
+         ],
+         "choices": [
+          {
+           "value": "off",
+           "label": "关"
+          },
+          {
+           "value": "small",
+           "label": "小（每周约 5 封信）"
+          },
+          {
+           "value": "medium",
+           "label": "中（每周约 30 封信）"
+          },
+          {
+           "value": "large",
+           "label": "大（每周约 150 封信）"
+          }
+         ],
+         "value": null
         }
        ],
        "tiers": {
@@ -13653,11 +13901,11 @@
         {
          "id": "memory",
          "title": "聊天记忆",
-         "items": 9,
-         "channel": 2,
-         "userWords": 2,
-         "notYet": 0,
-         "never": 7
+         "items": 12,
+         "channel": 3,
+         "userWords": 3,
+         "notYet": 1,
+         "never": 8
         },
         {
          "id": "providers",
@@ -13800,11 +14048,11 @@
         {
          "id": "memory",
          "title": "聊天记忆",
-         "items": 9,
-         "channel": 2,
-         "userWords": 2,
-         "notYet": 0,
-         "never": 7
+         "items": 12,
+         "channel": 3,
+         "userWords": 3,
+         "notYet": 1,
+         "never": 8
         },
         {
          "id": "providers",
@@ -13946,11 +14194,11 @@
         {
          "id": "memory",
          "title": "聊天记忆",
-         "items": 9,
-         "channel": 2,
-         "userWords": 2,
-         "notYet": 0,
-         "never": 7
+         "items": 12,
+         "channel": 3,
+         "userWords": 3,
+         "notYet": 1,
+         "never": 8
         },
         {
          "id": "providers",
@@ -17802,6 +18050,68 @@
           "page": "delete-memory",
           "how": "open_control_page {\"item\":\"delete_memories\"}"
          }
+        },
+        {
+         "id": "her_own_folder",
+         "label": "她可以开口向你要一个自己的文件夹",
+         "description": "只在设置里点；她问出口后，你点卡片上的「好」应用才新建。",
+         "now": null,
+         "nowNote": "不开放",
+         "values": "—",
+         "read": "—",
+         "write": "不开放；可以用 open_control_page {\"item\":\"her_own_folder\"} 带用户过去自己点",
+         "level": "never",
+         "levelText": "永不开放",
+         "needsUserWords": false,
+         "dialog": false,
+         "chat": false,
+         "channel": false,
+         "goTo": {
+          "page": "her-folder",
+          "how": "open_control_page {\"item\":\"her_own_folder\"}"
+         },
+         "note": "只在设置里点；她问出口后，你点卡片上的「好」应用才新建。"
+        },
+        {
+         "id": "her_own_time_quota",
+         "label": "她自己的时间的额度",
+         "description": "她自己的时间（I-247 第 2 步）的自主额度：打开后，在额度之内她会在用户不在或闲着时自己写信、放进她的文件夹，用的是用户自己的订阅用量，不再每次问；超出的不做。off 关（默认）；small 每周约 5 封信、单件最多 2 封；medium 30 / 10；large 150 / 100（一封信约 0.05 美元的等价用量，估的）。打开和调大是花钱的决定：要带 userWords（用户的原话），soft hearts 还会弹窗给用户看这句原话，用户点“允许”才改；调小和关掉直接改，不要原话。和控制窗口「她自己的时间」里的「自主额度」是同一个值。这周还剩多少、她做了什么，看 list_settings 的 ownTime（只读）；收回她写的某一件只能用户自己在那一页点。只在“三方互通”打开时开放。",
+         "now": null,
+         "values": "\"off\"（关） / \"small\"（小（每周约 5 封信）） / \"medium\"（中（每周约 30 封信）） / \"large\"（大（每周约 150 封信））",
+         "read": "list_settings 里的 her_own_time_quota",
+         "write": "set_setting {\"id\":\"her_own_time_quota\",\"value\":…}",
+         "level": "user-words",
+         "levelText": "需要用户原话（三方互通开着时，通道调用要带上用户在对话里说的原话，其中隐私、花钱、删除、下载或载入文件的还会在 soft hearts 里弹窗由用户点（手册里 dialog 为 true）；关着时弹窗确认；对她说时先给卡片）",
+         "needsUserWords": true,
+         "dialog": true,
+         "chat": false,
+         "channel": true,
+         "goTo": {
+          "page": "her-folder",
+          "how": "open_control_page {\"item\":\"her_own_time_quota\"}"
+         },
+         "note": "打开和调大要用户原话，带了也弹窗；调小和关掉直接改"
+        },
+        {
+         "id": "her_own_time_page",
+         "label": "她自己的时间：暂停、范围、收回一件",
+         "description": "暂停她自己起头的事；她能做哪几类；把她写的一件收回进她的回收站。",
+         "now": null,
+         "nowNote": "通道读不到，请看设置界面",
+         "values": "暂停／继续、开／关、一次操作",
+         "read": "—",
+         "write": "还不能通过通道改；只能在设置里点；可以用 open_control_page {\"item\":\"her_own_time_page\"} 带用户过去自己点",
+         "level": "direct",
+         "levelText": "直接改（显示“由 Claude 操作”，多数能撤回）",
+         "needsUserWords": false,
+         "dialog": false,
+         "chat": false,
+         "channel": false,
+         "goTo": {
+          "page": "her-folder",
+          "how": "open_control_page {\"item\":\"her_own_time_page\"}"
+         },
+         "note": "还没有通道接口：在控制窗口「她自己的时间」里点；她做了什么经 list_settings 的 ownTime 能读。"
         }
        ]
       }
@@ -18012,6 +18322,69 @@
           "page": "delete-memory",
           "how": "open_control_page {\"item\":\"delete_memories\"}"
          }
+        },
+        {
+         "id": "her_own_folder",
+         "label": "她可以开口向你要一个自己的文件夹",
+         "description": "只在设置里点；她问出口后，你点卡片上的「好」应用才新建。",
+         "now": null,
+         "nowNote": "不开放",
+         "values": "—",
+         "read": "—",
+         "write": "不开放；可以用 open_control_page {\"item\":\"her_own_folder\"} 带用户过去自己点",
+         "level": "never",
+         "levelText": "永不开放",
+         "needsUserWords": false,
+         "dialog": false,
+         "chat": false,
+         "channel": false,
+         "goTo": {
+          "page": "her-folder",
+          "how": "open_control_page {\"item\":\"her_own_folder\"}"
+         },
+         "note": "只在设置里点；她问出口后，你点卡片上的「好」应用才新建。"
+        },
+        {
+         "id": "her_own_time_quota",
+         "label": "她自己的时间的额度",
+         "description": "她自己的时间（I-247 第 2 步）的自主额度：打开后，在额度之内她会在用户不在或闲着时自己写信、放进她的文件夹，用的是用户自己的订阅用量，不再每次问；超出的不做。off 关（默认）；small 每周约 5 封信、单件最多 2 封；medium 30 / 10；large 150 / 100（一封信约 0.05 美元的等价用量，估的）。打开和调大是花钱的决定：要带 userWords（用户的原话），soft hearts 还会弹窗给用户看这句原话，用户点“允许”才改；调小和关掉直接改，不要原话。和控制窗口「她自己的时间」里的「自主额度」是同一个值。这周还剩多少、她做了什么，看 list_settings 的 ownTime（只读）；收回她写的某一件只能用户自己在那一页点。只在“三方互通”打开时开放。",
+         "now": null,
+         "nowNote": "通道读不到，请看设置界面",
+         "values": "\"off\"（关） / \"small\"（小（每周约 5 封信）） / \"medium\"（中（每周约 30 封信）） / \"large\"（大（每周约 150 封信））",
+         "read": "list_settings 里的 her_own_time_quota",
+         "write": "set_setting {\"id\":\"her_own_time_quota\",\"value\":…}",
+         "level": "user-words",
+         "levelText": "需要用户原话（三方互通开着时，通道调用要带上用户在对话里说的原话，其中隐私、花钱、删除、下载或载入文件的还会在 soft hearts 里弹窗由用户点（手册里 dialog 为 true）；关着时弹窗确认；对她说时先给卡片）",
+         "needsUserWords": false,
+         "dialog": true,
+         "chat": false,
+         "channel": true,
+         "goTo": {
+          "page": "her-folder",
+          "how": "open_control_page {\"item\":\"her_own_time_quota\"}"
+         },
+         "note": "打开和调大要用户原话，带了也弹窗；调小和关掉直接改"
+        },
+        {
+         "id": "her_own_time_page",
+         "label": "她自己的时间：暂停、范围、收回一件",
+         "description": "暂停她自己起头的事；她能做哪几类；把她写的一件收回进她的回收站。",
+         "now": null,
+         "nowNote": "通道读不到，请看设置界面",
+         "values": "暂停／继续、开／关、一次操作",
+         "read": "—",
+         "write": "还不能通过通道改；只能在设置里点；可以用 open_control_page {\"item\":\"her_own_time_page\"} 带用户过去自己点",
+         "level": "direct",
+         "levelText": "直接改（显示“由 Claude 操作”，多数能撤回）",
+         "needsUserWords": false,
+         "dialog": false,
+         "chat": false,
+         "channel": false,
+         "goTo": {
+          "page": "her-folder",
+          "how": "open_control_page {\"item\":\"her_own_time_page\"}"
+         },
+         "note": "还没有通道接口：在控制窗口「她自己的时间」里点；她做了什么经 list_settings 的 ownTime 能读。"
         }
        ]
       }
@@ -18221,6 +18594,68 @@
           "page": "delete-memory",
           "how": "open_control_page {\"item\":\"delete_memories\"}"
          }
+        },
+        {
+         "id": "her_own_folder",
+         "label": "她可以开口向你要一个自己的文件夹",
+         "description": "只在设置里点；她问出口后，你点卡片上的「好」应用才新建。",
+         "now": null,
+         "nowNote": "不开放",
+         "values": "—",
+         "read": "—",
+         "write": "不开放；可以用 open_control_page {\"item\":\"her_own_folder\"} 带用户过去自己点",
+         "level": "never",
+         "levelText": "永不开放",
+         "needsUserWords": false,
+         "dialog": false,
+         "chat": false,
+         "channel": false,
+         "goTo": {
+          "page": "her-folder",
+          "how": "open_control_page {\"item\":\"her_own_folder\"}"
+         },
+         "note": "只在设置里点；她问出口后，你点卡片上的「好」应用才新建。"
+        },
+        {
+         "id": "her_own_time_quota",
+         "label": "她自己的时间的额度",
+         "description": "她自己的时间（I-247 第 2 步）的自主额度：打开后，在额度之内她会在用户不在或闲着时自己写信、放进她的文件夹，用的是用户自己的订阅用量，不再每次问；超出的不做。off 关（默认）；small 每周约 5 封信、单件最多 2 封；medium 30 / 10；large 150 / 100（一封信约 0.05 美元的等价用量，估的）。打开和调大是花钱的决定：要带 userWords（用户的原话），soft hearts 还会弹窗给用户看这句原话，用户点“允许”才改；调小和关掉直接改，不要原话。和控制窗口「她自己的时间」里的「自主额度」是同一个值。这周还剩多少、她做了什么，看 list_settings 的 ownTime（只读）；收回她写的某一件只能用户自己在那一页点。只在“三方互通”打开时开放。",
+         "now": null,
+         "values": "\"off\"（关） / \"small\"（小（每周约 5 封信）） / \"medium\"（中（每周约 30 封信）） / \"large\"（大（每周约 150 封信））",
+         "read": "list_settings 里的 her_own_time_quota",
+         "write": "set_setting {\"id\":\"her_own_time_quota\",\"value\":…}",
+         "level": "user-words",
+         "levelText": "需要用户原话（三方互通开着时，通道调用要带上用户在对话里说的原话，其中隐私、花钱、删除、下载或载入文件的还会在 soft hearts 里弹窗由用户点（手册里 dialog 为 true）；关着时弹窗确认；对她说时先给卡片）",
+         "needsUserWords": true,
+         "dialog": true,
+         "chat": false,
+         "channel": true,
+         "goTo": {
+          "page": "her-folder",
+          "how": "open_control_page {\"item\":\"her_own_time_quota\"}"
+         },
+         "note": "打开和调大要用户原话，带了也弹窗；调小和关掉直接改"
+        },
+        {
+         "id": "her_own_time_page",
+         "label": "她自己的时间：暂停、范围、收回一件",
+         "description": "暂停她自己起头的事；她能做哪几类；把她写的一件收回进她的回收站。",
+         "now": null,
+         "nowNote": "通道读不到，请看设置界面",
+         "values": "暂停／继续、开／关、一次操作",
+         "read": "—",
+         "write": "还不能通过通道改；只能在设置里点；可以用 open_control_page {\"item\":\"her_own_time_page\"} 带用户过去自己点",
+         "level": "direct",
+         "levelText": "直接改（显示“由 Claude 操作”，多数能撤回）",
+         "needsUserWords": false,
+         "dialog": false,
+         "chat": false,
+         "channel": false,
+         "goTo": {
+          "page": "her-folder",
+          "how": "open_control_page {\"item\":\"her_own_time_page\"}"
+         },
+         "note": "还没有通道接口：在控制窗口「她自己的时间」里点；她做了什么经 list_settings 的 ownTime 能读。"
         }
        ]
       }
@@ -22819,11 +23254,11 @@
         {
          "id": "memory",
          "title": "聊天记忆",
-         "items": 9,
-         "channel": 2,
-         "userWords": 2,
-         "notYet": 0,
-         "never": 7
+         "items": 12,
+         "channel": 3,
+         "userWords": 3,
+         "notYet": 1,
+         "never": 8
         },
         {
          "id": "providers",
@@ -42250,6 +42685,489 @@
      ]
     }
    },
+   "{\"id\":\"her_own_time_quota\",\"value\":\"off\"}": {
+    "interconnect+words": {
+     "result": {
+      "ok": false,
+      "error": {
+       "code": "unavailable",
+       "message": "这个版本还没有「她自己的时间」。"
+      }
+     },
+     "notices": [
+      {
+       "tool": "set_setting",
+       "title": "调整设置",
+       "detail": "「她自己的时间的额度」改为 关"
+      }
+     ],
+     "audit": [
+      {
+       "tool": "set_setting",
+       "tier": "reversible",
+       "outcome": "failed",
+       "code": "unavailable"
+      }
+     ],
+     "ops": []
+    },
+    "interconnect, no words": "= interconnect+words",
+    "interconnect+words, dialog declined": "= interconnect+words",
+    "interconnect off, dialog allowed": {
+     "result": {
+      "ok": false,
+      "error": {
+       "code": "invalid_input",
+       "message": "没有这项设置，请先用 list_settings 查看。"
+      }
+     },
+     "audit": [
+      {
+       "tool": "set_setting",
+       "tier": "reversible",
+       "outcome": "invalid",
+       "code": "invalid_input"
+      }
+     ],
+     "ops": []
+    },
+    "interconnect off, dialog declined": "= interconnect off, dialog allowed",
+    "assistant (always a dialog)": {
+     "result": {
+      "ok": false,
+      "error": {
+       "code": "unavailable",
+       "message": "这个版本还没有「她自己的时间」。"
+      }
+     },
+     "notices": [
+      {
+       "tool": "set_setting",
+       "title": "调整设置",
+       "detail": "「她自己的时间的额度」改为 关"
+      }
+     ],
+     "audit": [
+      {
+       "tool": "set_setting",
+       "tier": "reversible",
+       "outcome": "failed",
+       "code": "unavailable",
+       "via": "assistant"
+      }
+     ],
+     "ops": []
+    },
+    "her chat card": "= interconnect off, dialog allowed"
+   },
+   "{\"id\":\"her_own_time_quota\",\"value\":\"small\"}": {
+    "interconnect+words": {
+     "result": {
+      "ok": false,
+      "error": {
+       "code": "unavailable",
+       "message": "这个版本还没有「她自己的时间」。"
+      }
+     },
+     "dialogs": [
+      {
+       "title": "Claude 请求：打开「她自己的时间」的额度？",
+       "detail": "从：关　改为：小\n额度「小」：每周约 5 封信的用量，单件最多 2 封；用不完的最多带一周。\n打开后，在额度之内她会在你不在或闲着的时候自己写信，放进她的文件夹，用的是你的 Claude 用量，不再每次问你；超出额度的不做。\n一封信约等于 0.05 美元的等价用量（只量过一次，是估的）。你的订阅这一周用到约 75% 时，她自己起头的事先停。\n你和她聊天、通话，以及内心循环、心情调整员这些已有的后台调用，都不算进这本账。\n随时可以在控制窗口「她自己的时间」里调小、暂停或关掉，不用再确认。\n\n你在 Claude 里说：「好的，就这样做吧」\n这句话是 Claude 转过来的，soft hearts 没法核对；如果你没这么说过，请点「拒绝」。",
+       "toolTitle": "调整设置"
+      }
+     ],
+     "notices": [
+      {
+       "tool": "set_setting",
+       "title": "调整设置",
+       "detail": "「她自己的时间的额度」改为 小（每周约 5 封信）"
+      }
+     ],
+     "audit": [
+      {
+       "tool": "set_setting",
+       "tier": "confirm",
+       "outcome": "failed",
+       "code": "unavailable",
+       "approval": "dialog",
+       "words": 8
+      }
+     ],
+     "ops": []
+    },
+    "interconnect, no words": {
+     "result": {
+      "ok": false,
+      "error": {
+       "code": "needs_user_words",
+       "message": "三方互通打开时，这个操作需要用户在对话里说的原话（userWords）。这次没有原话，什么都没做。请先问用户，用户同意后把他说的那句话原样填进 userWords 再调用（不要改写，也不要替用户编）。"
+      }
+     },
+     "audit": [
+      {
+       "tool": "set_setting",
+       "tier": "confirm",
+       "outcome": "denied",
+       "code": "needs_user_words"
+      }
+     ],
+     "ops": []
+    },
+    "interconnect+words, dialog declined": {
+     "result": {
+      "ok": false,
+      "error": {
+       "code": "denied_by_user",
+       "message": "用户拒绝了这个请求。"
+      }
+     },
+     "dialogs": [
+      {
+       "title": "Claude 请求：打开「她自己的时间」的额度？",
+       "detail": "从：关　改为：小\n额度「小」：每周约 5 封信的用量，单件最多 2 封；用不完的最多带一周。\n打开后，在额度之内她会在你不在或闲着的时候自己写信，放进她的文件夹，用的是你的 Claude 用量，不再每次问你；超出额度的不做。\n一封信约等于 0.05 美元的等价用量（只量过一次，是估的）。你的订阅这一周用到约 75% 时，她自己起头的事先停。\n你和她聊天、通话，以及内心循环、心情调整员这些已有的后台调用，都不算进这本账。\n随时可以在控制窗口「她自己的时间」里调小、暂停或关掉，不用再确认。\n\n你在 Claude 里说：「好的，就这样做吧」\n这句话是 Claude 转过来的，soft hearts 没法核对；如果你没这么说过，请点「拒绝」。",
+       "toolTitle": "调整设置"
+      }
+     ],
+     "wordsUsed": [
+      {
+       "tool": "set_setting",
+       "item": "her_own_time_quota",
+       "value": "small",
+       "words": 8,
+       "dialog": "declined"
+      }
+     ],
+     "audit": [
+      {
+       "tool": "set_setting",
+       "tier": "confirm",
+       "outcome": "denied",
+       "code": "denied_by_user",
+       "words": 8
+      }
+     ],
+     "ops": []
+    },
+    "interconnect off, dialog allowed": {
+     "result": {
+      "ok": false,
+      "error": {
+       "code": "invalid_input",
+       "message": "没有这项设置，请先用 list_settings 查看。"
+      }
+     },
+     "audit": [
+      {
+       "tool": "set_setting",
+       "tier": "reversible",
+       "outcome": "invalid",
+       "code": "invalid_input"
+      }
+     ],
+     "ops": []
+    },
+    "interconnect off, dialog declined": "= interconnect off, dialog allowed",
+    "assistant (always a dialog)": {
+     "result": {
+      "ok": false,
+      "error": {
+       "code": "unavailable",
+       "message": "这个版本还没有「她自己的时间」。"
+      }
+     },
+     "dialogs": [
+      {
+       "title": "Claude 请求：打开「她自己的时间」的额度？",
+       "detail": "从：关　改为：小\n额度「小」：每周约 5 封信的用量，单件最多 2 封；用不完的最多带一周。\n打开后，在额度之内她会在你不在或闲着的时候自己写信，放进她的文件夹，用的是你的 Claude 用量，不再每次问你；超出额度的不做。\n一封信约等于 0.05 美元的等价用量（只量过一次，是估的）。你的订阅这一周用到约 75% 时，她自己起头的事先停。\n你和她聊天、通话，以及内心循环、心情调整员这些已有的后台调用，都不算进这本账。\n随时可以在控制窗口「她自己的时间」里调小、暂停或关掉，不用再确认。",
+       "toolTitle": "调整设置"
+      }
+     ],
+     "audit": [
+      {
+       "tool": "set_setting",
+       "tier": "confirm",
+       "outcome": "failed",
+       "code": "unavailable",
+       "approval": "dialog",
+       "via": "assistant"
+      }
+     ],
+     "ops": []
+    },
+    "her chat card": "= interconnect off, dialog allowed"
+   },
+   "{\"id\":\"her_own_time_quota\",\"value\":\"medium\"}": {
+    "interconnect+words": {
+     "result": {
+      "ok": false,
+      "error": {
+       "code": "unavailable",
+       "message": "这个版本还没有「她自己的时间」。"
+      }
+     },
+     "dialogs": [
+      {
+       "title": "Claude 请求：打开「她自己的时间」的额度？",
+       "detail": "从：关　改为：中\n额度「中」：每周约 30 封信的用量，单件最多 10 封；用不完的最多带一周。\n打开后，在额度之内她会在你不在或闲着的时候自己写信，放进她的文件夹，用的是你的 Claude 用量，不再每次问你；超出额度的不做。\n一封信约等于 0.05 美元的等价用量（只量过一次，是估的）。你的订阅这一周用到约 75% 时，她自己起头的事先停。\n你和她聊天、通话，以及内心循环、心情调整员这些已有的后台调用，都不算进这本账。\n随时可以在控制窗口「她自己的时间」里调小、暂停或关掉，不用再确认。\n\n你在 Claude 里说：「好的，就这样做吧」\n这句话是 Claude 转过来的，soft hearts 没法核对；如果你没这么说过，请点「拒绝」。",
+       "toolTitle": "调整设置"
+      }
+     ],
+     "notices": [
+      {
+       "tool": "set_setting",
+       "title": "调整设置",
+       "detail": "「她自己的时间的额度」改为 中（每周约 30 封信）"
+      }
+     ],
+     "audit": [
+      {
+       "tool": "set_setting",
+       "tier": "confirm",
+       "outcome": "failed",
+       "code": "unavailable",
+       "approval": "dialog",
+       "words": 8
+      }
+     ],
+     "ops": []
+    },
+    "interconnect, no words": {
+     "result": {
+      "ok": false,
+      "error": {
+       "code": "needs_user_words",
+       "message": "三方互通打开时，这个操作需要用户在对话里说的原话（userWords）。这次没有原话，什么都没做。请先问用户，用户同意后把他说的那句话原样填进 userWords 再调用（不要改写，也不要替用户编）。"
+      }
+     },
+     "audit": [
+      {
+       "tool": "set_setting",
+       "tier": "confirm",
+       "outcome": "denied",
+       "code": "needs_user_words"
+      }
+     ],
+     "ops": []
+    },
+    "interconnect+words, dialog declined": {
+     "result": {
+      "ok": false,
+      "error": {
+       "code": "denied_by_user",
+       "message": "用户拒绝了这个请求。"
+      }
+     },
+     "dialogs": [
+      {
+       "title": "Claude 请求：打开「她自己的时间」的额度？",
+       "detail": "从：关　改为：中\n额度「中」：每周约 30 封信的用量，单件最多 10 封；用不完的最多带一周。\n打开后，在额度之内她会在你不在或闲着的时候自己写信，放进她的文件夹，用的是你的 Claude 用量，不再每次问你；超出额度的不做。\n一封信约等于 0.05 美元的等价用量（只量过一次，是估的）。你的订阅这一周用到约 75% 时，她自己起头的事先停。\n你和她聊天、通话，以及内心循环、心情调整员这些已有的后台调用，都不算进这本账。\n随时可以在控制窗口「她自己的时间」里调小、暂停或关掉，不用再确认。\n\n你在 Claude 里说：「好的，就这样做吧」\n这句话是 Claude 转过来的，soft hearts 没法核对；如果你没这么说过，请点「拒绝」。",
+       "toolTitle": "调整设置"
+      }
+     ],
+     "wordsUsed": [
+      {
+       "tool": "set_setting",
+       "item": "her_own_time_quota",
+       "value": "medium",
+       "words": 8,
+       "dialog": "declined"
+      }
+     ],
+     "audit": [
+      {
+       "tool": "set_setting",
+       "tier": "confirm",
+       "outcome": "denied",
+       "code": "denied_by_user",
+       "words": 8
+      }
+     ],
+     "ops": []
+    },
+    "interconnect off, dialog allowed": {
+     "result": {
+      "ok": false,
+      "error": {
+       "code": "invalid_input",
+       "message": "没有这项设置，请先用 list_settings 查看。"
+      }
+     },
+     "audit": [
+      {
+       "tool": "set_setting",
+       "tier": "reversible",
+       "outcome": "invalid",
+       "code": "invalid_input"
+      }
+     ],
+     "ops": []
+    },
+    "interconnect off, dialog declined": "= interconnect off, dialog allowed",
+    "assistant (always a dialog)": {
+     "result": {
+      "ok": false,
+      "error": {
+       "code": "unavailable",
+       "message": "这个版本还没有「她自己的时间」。"
+      }
+     },
+     "dialogs": [
+      {
+       "title": "Claude 请求：打开「她自己的时间」的额度？",
+       "detail": "从：关　改为：中\n额度「中」：每周约 30 封信的用量，单件最多 10 封；用不完的最多带一周。\n打开后，在额度之内她会在你不在或闲着的时候自己写信，放进她的文件夹，用的是你的 Claude 用量，不再每次问你；超出额度的不做。\n一封信约等于 0.05 美元的等价用量（只量过一次，是估的）。你的订阅这一周用到约 75% 时，她自己起头的事先停。\n你和她聊天、通话，以及内心循环、心情调整员这些已有的后台调用，都不算进这本账。\n随时可以在控制窗口「她自己的时间」里调小、暂停或关掉，不用再确认。",
+       "toolTitle": "调整设置"
+      }
+     ],
+     "audit": [
+      {
+       "tool": "set_setting",
+       "tier": "confirm",
+       "outcome": "failed",
+       "code": "unavailable",
+       "approval": "dialog",
+       "via": "assistant"
+      }
+     ],
+     "ops": []
+    },
+    "her chat card": "= interconnect off, dialog allowed"
+   },
+   "{\"id\":\"her_own_time_quota\",\"value\":\"large\"}": {
+    "interconnect+words": {
+     "result": {
+      "ok": false,
+      "error": {
+       "code": "unavailable",
+       "message": "这个版本还没有「她自己的时间」。"
+      }
+     },
+     "dialogs": [
+      {
+       "title": "Claude 请求：打开「她自己的时间」的额度？",
+       "detail": "从：关　改为：大\n额度「大」：每周约 150 封信的用量，单件最多 100 封；用不完的最多带一周。\n打开后，在额度之内她会在你不在或闲着的时候自己写信，放进她的文件夹，用的是你的 Claude 用量，不再每次问你；超出额度的不做。\n一封信约等于 0.05 美元的等价用量（只量过一次，是估的）。你的订阅这一周用到约 75% 时，她自己起头的事先停。\n你和她聊天、通话，以及内心循环、心情调整员这些已有的后台调用，都不算进这本账。\n随时可以在控制窗口「她自己的时间」里调小、暂停或关掉，不用再确认。\n\n你在 Claude 里说：「好的，就这样做吧」\n这句话是 Claude 转过来的，soft hearts 没法核对；如果你没这么说过，请点「拒绝」。",
+       "toolTitle": "调整设置"
+      }
+     ],
+     "notices": [
+      {
+       "tool": "set_setting",
+       "title": "调整设置",
+       "detail": "「她自己的时间的额度」改为 大（每周约 150 封信）"
+      }
+     ],
+     "audit": [
+      {
+       "tool": "set_setting",
+       "tier": "confirm",
+       "outcome": "failed",
+       "code": "unavailable",
+       "approval": "dialog",
+       "words": 8
+      }
+     ],
+     "ops": []
+    },
+    "interconnect, no words": {
+     "result": {
+      "ok": false,
+      "error": {
+       "code": "needs_user_words",
+       "message": "三方互通打开时，这个操作需要用户在对话里说的原话（userWords）。这次没有原话，什么都没做。请先问用户，用户同意后把他说的那句话原样填进 userWords 再调用（不要改写，也不要替用户编）。"
+      }
+     },
+     "audit": [
+      {
+       "tool": "set_setting",
+       "tier": "confirm",
+       "outcome": "denied",
+       "code": "needs_user_words"
+      }
+     ],
+     "ops": []
+    },
+    "interconnect+words, dialog declined": {
+     "result": {
+      "ok": false,
+      "error": {
+       "code": "denied_by_user",
+       "message": "用户拒绝了这个请求。"
+      }
+     },
+     "dialogs": [
+      {
+       "title": "Claude 请求：打开「她自己的时间」的额度？",
+       "detail": "从：关　改为：大\n额度「大」：每周约 150 封信的用量，单件最多 100 封；用不完的最多带一周。\n打开后，在额度之内她会在你不在或闲着的时候自己写信，放进她的文件夹，用的是你的 Claude 用量，不再每次问你；超出额度的不做。\n一封信约等于 0.05 美元的等价用量（只量过一次，是估的）。你的订阅这一周用到约 75% 时，她自己起头的事先停。\n你和她聊天、通话，以及内心循环、心情调整员这些已有的后台调用，都不算进这本账。\n随时可以在控制窗口「她自己的时间」里调小、暂停或关掉，不用再确认。\n\n你在 Claude 里说：「好的，就这样做吧」\n这句话是 Claude 转过来的，soft hearts 没法核对；如果你没这么说过，请点「拒绝」。",
+       "toolTitle": "调整设置"
+      }
+     ],
+     "wordsUsed": [
+      {
+       "tool": "set_setting",
+       "item": "her_own_time_quota",
+       "value": "large",
+       "words": 8,
+       "dialog": "declined"
+      }
+     ],
+     "audit": [
+      {
+       "tool": "set_setting",
+       "tier": "confirm",
+       "outcome": "denied",
+       "code": "denied_by_user",
+       "words": 8
+      }
+     ],
+     "ops": []
+    },
+    "interconnect off, dialog allowed": {
+     "result": {
+      "ok": false,
+      "error": {
+       "code": "invalid_input",
+       "message": "没有这项设置，请先用 list_settings 查看。"
+      }
+     },
+     "audit": [
+      {
+       "tool": "set_setting",
+       "tier": "reversible",
+       "outcome": "invalid",
+       "code": "invalid_input"
+      }
+     ],
+     "ops": []
+    },
+    "interconnect off, dialog declined": "= interconnect off, dialog allowed",
+    "assistant (always a dialog)": {
+     "result": {
+      "ok": false,
+      "error": {
+       "code": "unavailable",
+       "message": "这个版本还没有「她自己的时间」。"
+      }
+     },
+     "dialogs": [
+      {
+       "title": "Claude 请求：打开「她自己的时间」的额度？",
+       "detail": "从：关　改为：大\n额度「大」：每周约 150 封信的用量，单件最多 100 封；用不完的最多带一周。\n打开后，在额度之内她会在你不在或闲着的时候自己写信，放进她的文件夹，用的是你的 Claude 用量，不再每次问你；超出额度的不做。\n一封信约等于 0.05 美元的等价用量（只量过一次，是估的）。你的订阅这一周用到约 75% 时，她自己起头的事先停。\n你和她聊天、通话，以及内心循环、心情调整员这些已有的后台调用，都不算进这本账。\n随时可以在控制窗口「她自己的时间」里调小、暂停或关掉，不用再确认。",
+       "toolTitle": "调整设置"
+      }
+     ],
+     "audit": [
+      {
+       "tool": "set_setting",
+       "tier": "confirm",
+       "outcome": "failed",
+       "code": "unavailable",
+       "approval": "dialog",
+       "via": "assistant"
+      }
+     ],
+     "ops": []
+    },
+    "her chat card": "= interconnect off, dialog allowed"
+   },
    "{\"id\":\"nope\",\"value\":true}": {
     "interconnect+words": {
      "result": {
@@ -59622,21 +60540,14 @@
       "ok": true,
       "result": {
        "requested": true,
-       "provider": "fish"
+       "provider": "system"
       }
      },
-     "dialogs": [
-      {
-       "title": "Claude 请求试听语音",
-       "detail": "语音方案：Drama 3。会用你的 Fish Audio 账号产生一次付费调用（这一句约几十个字节，计入本月上限）。\n试听内容：“你好，我会在这里，陪你度过平常的一天。”\n\n你在 Claude 里说：「好的，就这样做吧」\n这句话是 Claude 转过来的，soft hearts 没法核对；如果你没这么说过，请点「拒绝」。",
-       "toolTitle": "试听语音"
-      }
-     ],
      "notices": [
       {
        "tool": "voice_preview",
        "title": "试听语音",
-       "detail": "Drama 3（一次付费调用）"
+       "detail": "系统声音（免费）"
       }
      ],
      "wordsUsed": [
@@ -59644,8 +60555,7 @@
        "tool": "voice_preview",
        "item": "voice_preview",
        "value": null,
-       "words": 8,
-       "dialog": "allowed"
+       "words": 8
       }
      ],
      "audit": [
@@ -59653,7 +60563,7 @@
        "tool": "voice_preview",
        "tier": "confirm",
        "outcome": "allowed",
-       "approval": "dialog",
+       "approval": "user-words",
        "words": 8
       }
      ],
@@ -59671,13 +60581,13 @@
       "ok": true,
       "result": {
        "requested": true,
-       "provider": "fish"
+       "provider": "system"
       }
      },
      "dialogs": [
       {
        "title": "Claude 请求试听语音",
-       "detail": "语音方案：Drama 3。会用你的 Fish Audio 账号产生一次付费调用（这一句约几十个字节，计入本月上限）。\n试听内容：“你好，我会在这里，陪你度过平常的一天。”",
+       "detail": "语音方案：系统声音（免费）。\n试听内容：“你好，我会在这里，陪你度过平常的一天。”",
        "toolTitle": "试听语音"
       }
      ],
@@ -63828,6 +64738,13 @@
      "doc": "I-065: the control window on one page (the same move as her 「带我去」); navigation only. I-173: `focus` flashes one item there."
     },
     {
+     "name": "ownTimeView",
+     "kind": "method",
+     "optional": true,
+     "type": "() => OwnTimeView | null",
+     "doc": "I-247 step 2: her own time as the page shows it (read only: list_settings' ownTime)."
+    },
+    {
      "name": "partsOff",
      "kind": "method",
      "optional": true,
@@ -63945,6 +64862,13 @@
      "type": "(patch: Partial<MusicSettings>, guard: AgentCommitGuard) => Promise<void>"
     },
     {
+     "name": "setOwnTimeQuota",
+     "kind": "method",
+     "optional": true,
+     "type": "(level: \"large\" | \"medium\" | \"off\" | \"small\", guard: AgentCommitGuard) => Promise<boolean>",
+     "doc": "I-247 step 2: her own time's quota, after the channel's own words and dialog for a raise (the host does not ask again)."
+    },
+    {
      "name": "setPerception",
      "kind": "method",
      "optional": true,
@@ -64026,7 +64950,7 @@
      "name": "settingChanged",
      "kind": "method",
      "optional": true,
-     "type": "(id: \"always_on_top\" | \"breath\" | \"chat_model\" | \"click_through\" | \"crisis_region\" | \"developer_mode\" | \"drama3_monthly_limit\" | \"experience_journal\" | \"feed_recognition\" | \"follow_mouse\" | \"fps\" | \"local_asr\" | \"mood_judge\" | \"music_always_dance\" | \"music_strength\" | \"new_reactions\" | \"pause_talk\" | \"pet_visible\" | \"physics_chest\" | \"physics_hair\" | \"physics_quality\" | \"pose_sensing\" | \"proactive_talk\" | \"proactive_vision\" | \"read_aloud\" | \"readout_volume\" | \"realer_emotions\" | \"recycle_bin_days\" | \"self_look\" | \"slow_warm_up\" | \"ui_language\" | \"unbound_default_place\" | \"user_activity\" | \"voice_call\" | \"voice_first_chunk\" | \"voice_input\" | \"voice_mood_influence\" | \"voice_provider\" | \"voice_rate\", previous: boolean | null | number | string, value: boolean | null | number | string, via: \"agent\" | \"chat\") => void",
+     "type": "(id: \"always_on_top\" | \"breath\" | \"chat_model\" | \"click_through\" | \"crisis_region\" | \"developer_mode\" | \"drama3_monthly_limit\" | \"experience_journal\" | \"feed_recognition\" | \"follow_mouse\" | \"fps\" | \"her_own_time_quota\" | \"local_asr\" | \"mood_judge\" | \"music_always_dance\" | \"music_strength\" | \"new_reactions\" | \"pause_talk\" | \"pet_visible\" | \"physics_chest\" | \"physics_hair\" | \"physics_quality\" | \"pose_sensing\" | \"proactive_talk\" | \"proactive_vision\" | \"read_aloud\" | \"readout_volume\" | \"realer_emotions\" | \"recycle_bin_days\" | \"self_look\" | \"slow_warm_up\" | \"ui_language\" | \"unbound_default_place\" | \"user_activity\" | \"voice_call\" | \"voice_first_chunk\" | \"voice_input\" | \"voice_mood_influence\" | \"voice_provider\" | \"voice_rate\", previous: boolean | null | number | string, value: boolean | null | number | string, via: \"agent\" | \"chat\") => void",
      "doc": "体验记录: a setting this channel (or a chat card, `via`) changed: its id, old and new value. Never throws to the caller."
     },
     {
@@ -64105,7 +65029,7 @@
      "name": "forget",
      "kind": "method",
      "optional": false,
-     "type": "(characterId: string, characterName: string, parts: (\"chat\" | \"profile\")[], guard: AgentCommitGuard) => Promise<{ entries: RecycleSummary[]; empty: (\"chat\" | \"profile\")[]; failed: (\"chat\" | \"profile\")[] }>"
+     "type": "(characterId: string, characterName: string, parts: (\"chat\" | \"profile\")[], guard: AgentCommitGuard) => Promise<{ entries: RecycleSummary[]; empty: (\"chat\" | \"profile\")[]; failed: (\"chat\" | \"profile\")[]; herWriting?: boolean; notRemoved?: string[] }>"
     },
     {
      "name": "list",
@@ -64117,7 +65041,7 @@
      "name": "restore",
      "kind": "method",
      "optional": false,
-     "type": "(entryId: string, guard: AgentCommitGuard) => Promise<{ restored: RecycleSummary; count: number; replaced: RecycleSummary | null }>"
+     "type": "(entryId: string, guard: AgentCommitGuard) => Promise<{ restored: RecycleSummary; count: number; replaced: RecycleSummary | null; said?: readonly string[] }>"
     },
     {
      "name": "setDays",
@@ -64249,6 +65173,13 @@
      "kind": "property",
      "optional": false,
      "type": "MusicSettings | null"
+    },
+    {
+     "name": "ownTimeQuota",
+     "kind": "property",
+     "optional": true,
+     "type": "\"large\" | \"medium\" | \"off\" | \"small\" | null",
+     "doc": "I-247 step 2: her own time's quota (off / small / medium / large); null when unknown."
     },
     {
      "name": "physics",
@@ -64400,6 +65331,13 @@
      "kind": "property",
      "optional": false,
      "type": "Record<\"movie\" | \"music\", boolean>"
+    },
+    {
+     "name": "systemAudioRhythmOnly",
+     "kind": "property",
+     "optional": true,
+     "type": "boolean",
+     "doc": "T-651: the computer's sound is on for the rhythm alone (「和她一起听」 without words, I-016); absent or false otherwise."
     }
    ]
   },

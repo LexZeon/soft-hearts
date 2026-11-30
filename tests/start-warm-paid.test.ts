@@ -13,7 +13,9 @@ import { LONG_CHAT_KNOBS, type LongChatKnobs } from '../shared/behaviors/long-ch
 import type { SessionRestartEntry } from '../electron/brain/long-chat/prewarm';
 import { StartWarmer, warmsOnStart, type StartOpeningInput } from '../electron/brain/long-chat/start-warm';
 import { startOpeningInput } from '../electron/brain/long-chat/start-opening';
-import type { ClaudeChatProcess } from '../electron/brain/claude-process';
+import { ClaudeChatProcess, ClaudeTurnError, type ClaudeProcessOptions } from '../electron/brain/claude-process';
+import { ClaudeStartGate } from '../electron/brain/claude-start-gate';
+import { launchClaude } from '../electron/brain/claude-launch';
 import { manualClock } from './helpers/manual-clock';
 import { fake } from './helpers/prewarm-fake-claude';
 
@@ -399,4 +401,44 @@ test('startOpeningInput: persona, relationship lines, note and window; no person
   assert.deepEqual(startOpeningInput({ ...ports, relationship: () => '', note: () => null, window: () => null }), { basePersona: persona, openingContext: null, openingNote: null, history: [] });
   const relaxed = { language: 'zh-CN' as const };
   assert.deepEqual(startOpeningInput({ ...ports, relaxed: () => relaxed as never })?.openingMemory, { date: '今天', text: '一件事' });
+});
+
+// ---- 2026-11-27 packaged smoke (docs/claude/2026-11-27-packaged-smoke-fake-claude-start.md): a throwaway process with no use is never launched ----
+
+test('the spare takes its first turn while the throwaway process waits (as at the cold start gate): the throwaway is never launched', async () => {
+  const f = await fake();
+  const held: { release: (() => void) | null } = { release: null };
+  const hold = new Promise<void>(resolve => { held.release = resolve; });
+  const launched: string[] = [];
+  let waiting = 0;
+  // The throwaway process borrows the spare's folder (options.directory); it waits here as it would behind the spare at a cold gate.
+  const startProcess = async (options: ClaudeProcessOptions) => {
+    if (options.directory) { waiting++; await hold; }
+    return ClaudeChatProcess.start({ ...options, spawn: (file, args, launch) => { launched.push(options.directory ? 'throwaway' : 'own'); return launchClaude(file, args, launch); } });
+  };
+  const h = harness(f.script, {}, { startProcess });
+  try {
+    h.chat.prewarm('start');
+    await h.spareUp();
+    await until(() => waiting === 1); // the warm began; its process has not been launched yet
+    assert.equal(await h.say('你好'), '第1轮回复。');
+    held.release!();
+    await wait(200);
+    assert.deepEqual(launched, ['own'], 'only the spare was launched; the throwaway process had no use and never started');
+    assert.equal((await roles(f)).warm.length, 0, 'no hidden request');
+    assert.equal(warmState(h.chat), null);
+  } finally { held.release?.(); h.chat.dispose(); await f.cleanup(); }
+});
+
+test('ClaudeChatProcess.start: unwanted once the gate let it go, nothing is launched and the gate is let go for the next one', async () => {
+  const gate = new ClaudeStartGate({ timers: { set: () => ({}), clear: () => {} } });
+  const launches: string[] = [];
+  const spawn = () => { launches.push('launched'); throw new Error('must not launch'); };
+  await assert.rejects(ClaudeChatProcess.start({ binary: 'claude', model: 'haiku', systemPrompt: '你在一个桌面陪伴应用里。', spawn, gate, wanted: () => false }),
+    (error: unknown) => error instanceof ClaudeTurnError && error.kind === 'closed');
+  assert.deepEqual(launches, []);
+  // A cold gate whose holder never let go would keep the next caller waiting (its hold limit never fires on these timers).
+  const next = await Promise.race([gate.enter({ holdMs: 1000 }), wait(500).then(() => null)]);
+  assert.ok(next, 'the pass was released');
+  next.release();
 });

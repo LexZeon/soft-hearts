@@ -1,0 +1,12 @@
+{
+  "soft-hearts-gem-chat": "agy's working folder (the Windows Public folder, no user name): per-conversation files only",
+  "s-*-": "one agy conversation's folder (the custom agent file), removed when it ends",
+  "deny-*-*.json": "one agy conversation's deny list, removed when it ends",
+  "sh-gem-acl-*-*.txt": "OS temp file: the working folder's permissions read back, removed at once",
+  "System32": "Windows system tools (the working folder is made private with them)",
+  "whoami.exe": "Windows system tools (the working folder is made private with them)",
+  "icacls.exe": "Windows system tools (the working folder is made private with them)",
+  "log-*-*.log": "one agy process's own log (--log-file), read for the conversation ids it created, removed when it ends (history.ts)",
+  "forget-*-*": "a note of one agy conversation of ours to delete from the user's agy history (its id only), removed once deleted (history.ts)",
+  "agy-chat": "only in a maintainers' harness (the packaging smoke): agy's working folder inside its isolated profile (process.ts harnessPlaceholder)"
+}

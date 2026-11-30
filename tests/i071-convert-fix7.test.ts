@@ -9,6 +9,7 @@ import { findCandidateNames } from '../electron/cards/character-convert/addresse
 import { glossaryDeviations, translationProblems, type NameMap } from '../electron/cards/character-convert/translate';
 import { CONVERSION_EXTRA_BY_LABELS, checkConversionExtra, enforceExtraBy } from '../shared/cards/character-convert';
 import { fullWidthChinese } from '../shared/foundation/fullwidth-punctuation';
+import { ASSISTANT_NAME } from '../shared/foundation/assistant-name';
 
 // ---- 1. her name inside a left-out form ---------------------------------------------------------------------------------------------
 
@@ -47,8 +48,8 @@ test('a find by the assistant says where: persona, or her memories; the user\'s 
   assert.deepEqual(extra.map(item => item.by), ['assistant', 'assistant-memory']);
   assert.equal(checkConversionExtra([], [{ kind: 'alias', from: '橙子', to: '', by: 'user' }], corpus, persona)[0]!.by, 'user');
   assert.equal(checkConversionExtra([], [{ kind: 'alias', from: '橙子', to: '' }], corpus, persona)[0]!.by, undefined);
-  assert.equal(CONVERSION_EXTRA_BY_LABELS.assistant, 'Claude 在人设里找到的');
-  assert.equal(CONVERSION_EXTRA_BY_LABELS['assistant-memory'], 'Claude 在记忆里找到的');
+  assert.equal(CONVERSION_EXTRA_BY_LABELS.assistant, `${ASSISTANT_NAME} 在人设里找到的`);
+  assert.equal(CONVERSION_EXTRA_BY_LABELS['assistant-memory'], `${ASSISTANT_NAME} 在记忆里找到的`);
 });
 
 // ---- 3. candidate ranking -----------------------------------------------------------------------------------------------------------

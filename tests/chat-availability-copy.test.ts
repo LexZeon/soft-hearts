@@ -5,6 +5,7 @@ import { CLAUDE_FAILURE_KINDS } from '../shared/brain/claude-failure';
 import { ENGLISH_UI_COPY } from '../shared/foundation/ui-copy.en';
 import { ENGLISH_OUTAGE_UI_COPY } from '../shared/foundation/ui-copy.outage.en';
 import { OUTAGE_LINE_KINDS, describeOutage, formatResumeTime, genericOutageLine, outageDisplayText } from '../shared/brain/chat-availability';
+import { SLOT_AGENTS } from '../shared/foundation/edition.mjs';
 
 afterEach(() => setUiLanguage('zh-CN'));
 const NOW = Date.UTC(2026, 10, 2, 18, 0); // 02:00 on Nov 3 in Shanghai
@@ -46,7 +47,7 @@ test('the reset time is told in the machine\'s own clock: today, tomorrow, or a 
 
 test('plain-language status: a reason, what to do, and the expected time when it was read', () => {
   const quota = describeOutage({ kind: 'quota', resumeAt: Date.UTC(2026, 10, 3, 5, 20) }, NOW, SH);
-  assert.equal(quota.reason, 'Claude 的使用额度暂时用完了');
+  assert.equal(quota.reason, `${SLOT_AGENTS.chat.name} 的使用额度暂时用完了`);
   assert.equal(quota.hint, '预计 13:20 恢复。');
   assert.deepEqual(quota.actions, ['retry']);
   assert.match(describeOutage({ kind: 'quota' }, NOW, SH).hint, /没有读到恢复时间/);

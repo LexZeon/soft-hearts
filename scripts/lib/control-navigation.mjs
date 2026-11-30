@@ -1,5 +1,15 @@
-/** The control window's top-level pages in sidebar order. tests/control-navigation-roots.test.ts keeps it equal to src/settings/control-navigation-state.ts. */
-export const CONTROL_ROOTS = Object.freeze(['chat', 'characters', 'appearance', 'memory', 'providers', 'agent', 'assistant', 'privacy']);
+import { EDITION, editionHas } from '../../shared/foundation/edition.mjs';
+
+/** Every top-level page of the control window in sidebar order, before the edition takes away what it lacks. */
+export const ALL_CONTROL_ROOTS = Object.freeze(['chat', 'characters', 'appearance', 'memory', 'providers', 'agent', 'assistant', 'privacy']);
+/** I-246 shared pieces (item 9): the page a feature an edition may lack lives on (the same map as src/settings/control-navigation-state.ts PAGE_NEEDS). */
+export const CONTROL_PAGE_NEEDS = Object.freeze({ agent: 'tasks', assistant: 'assistant' });
+/** The top-level pages an edition has (its edition file's `lacks` takes pages away, never adds one). */
+export function controlRootsFor(edition = EDITION) {
+  return Object.freeze(ALL_CONTROL_ROOTS.filter(id => !Object.hasOwn(CONTROL_PAGE_NEEDS, id) || editionHas(CONTROL_PAGE_NEEDS[id], edition)));
+}
+/** This edition's top-level pages in sidebar order. tests/control-navigation-roots.test.ts keeps it equal to src/settings/control-navigation-state.ts. */
+export const CONTROL_ROOTS = controlRootsFor();
 const CONTROL_PAGES = new Set(CONTROL_ROOTS);
 
 /**

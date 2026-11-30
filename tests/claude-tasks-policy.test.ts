@@ -11,6 +11,7 @@ import {
   TASK_PERMISSION_TOOL, TASK_SYSTEM_PROMPT, TaskStreamReader, taskArguments, taskMcpConfig, taskSettingsJson, verifyTaskInit,
 } from '../electron/safety/claude-tasks/process';
 import { ClaudeStreamReader, claudeArguments } from '../electron/brain/claude';
+import { SLOT_AGENTS } from '../shared/foundation/edition.mjs';
 
 async function folders() {
   const root = await realpath(await mkdtemp(path.join(os.tmpdir(), 'r20-policy-')));
@@ -61,6 +62,75 @@ test('a symlink (or, on Windows without symlink rights, a junction) inside the f
   } finally { await f.cleanup(); }
 });
 
+// 2026-11-26 sweep (a whole-repository review by another model family, lead #20; docs/claude/2026-11-26-sweep-safety-privacy.md): a link whose
+// target does not exist yet used to be read as "a new file in the folder", so the approval said 新建文件 while the write would follow the
+// link outside. The link itself is now read (not followed) and its target judged.
+test('sweep #20: a dangling link that points outside the folder is denied, on a real disk', async t => {
+  const f = await folders();
+  try {
+    let request: { tool_name: string; input: Record<string, unknown> };
+    try {
+      await symlink(path.join(f.outside, 'new.txt'), path.join(f.folder, 'out.txt'), 'file');
+      request = { tool_name: 'Write', input: { file_path: path.join(f.folder, 'out.txt'), content: 'x' } };
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EPERM') throw error;
+      // Windows without symlink rights: a junction to a folder that does not exist yet, then a file below it.
+      try { await symlink(path.join(f.outside, 'later'), path.join(f.folder, 'out'), 'junction'); }
+      catch { t.skip('Windows does not permit test link creation'); return; }
+      request = { tool_name: 'Write', input: { file_path: path.join(f.folder, 'out', 'new.txt'), content: 'x' } };
+    }
+    const write = { folder: f.folder, mode: 'workspace-write' as const };
+    assert.deepEqual(await classifyPermission(request, write), { kind: 'deny', message: DENY_OUTSIDE });
+    assert.deepEqual(await classifyPermission({ tool_name: 'Read', input: request.input }, { ...write, mode: 'read-only' }), { kind: 'deny', message: DENY_OUTSIDE });
+  } finally { await f.cleanup(); }
+});
+
+/** A small disk with links: `links` maps a link to its target as written (relative to the link's folder or absolute). */
+function linkedFs(files: Record<string, string>, links: Record<string, string>): PolicyFs {
+  const missing = (file: string) => Object.assign(new Error(`ENOENT ${file}`), { code: 'ENOENT' });
+  const follow = (file: string, hops = 0): string => {
+    if (hops > 20) throw Object.assign(new Error('ELOOP'), { code: 'ELOOP' });
+    const parts = file.split('/').filter(Boolean);
+    let at = '';
+    for (const part of parts) {
+      at = `${at}/${part}`;
+      if (links[at] !== undefined) at = follow(path.posix.resolve(path.posix.dirname(at), links[at]), hops + 1);
+    }
+    return at || '/';
+  };
+  const exists = (real: string) => real === '/' || Object.keys(files).some(name => name === real || name.startsWith(`${real}/`));
+  return {
+    realpath: async file => { const real = follow(file); if (!exists(real)) throw missing(file); return real; },
+    readlink: async file => { if (links[file] === undefined) throw Object.assign(new Error('EINVAL'), { code: links[file] === undefined && exists(file) ? 'EINVAL' : 'ENOENT' }); return links[file]; },
+    readText: async file => { try { const real = follow(file); return files[real] ?? null; } catch { return null; } },
+  };
+}
+
+test('sweep #20: dangling links are judged by their target, and the approval names where the write really lands', async () => {
+  const files = { '/work/a.txt': 'a\n', '/work/.claude/settings.json': '{}\n', '/outside/secret.txt': 's\n' };
+  const fs = linkedFs(files, {
+    '/work/out.txt': '../outside/new.txt', // dangling, outside
+    '/work/abs.txt': '/outside/deep/new.txt', // dangling, outside, absolute
+    '/work/later': '/outside/later', // a dangling folder link with a file below it
+    '/work/hook.txt': '.git/hooks/pre-commit', // dangling, inside, and sensitive
+    '/work/notes.txt': '.claude/settings.json', // an existing link to a sensitive file inside
+    '/work/loop': 'loop',
+  });
+  const write = { folder: '/work', mode: 'workspace-write' as const, platform: 'linux' as const, fs };
+  for (const file of ['out.txt', 'abs.txt', 'later/new.txt', 'loop'])
+    assert.deepEqual(await classifyPermission({ tool_name: 'Write', input: { file_path: file, content: 'x' } }, write), { kind: 'deny', message: DENY_OUTSIDE }, file);
+  const hook = await classifyPermission({ tool_name: 'Write', input: { file_path: 'hook.txt', content: 'x' } }, write);
+  assert.ok(hook.kind === 'ask', 'a link to a new file inside the folder still asks');
+  if (hook.kind !== 'ask') return;
+  assert.equal(hook.approval.files?.[0].path, path.posix.join('.git', 'hooks', 'pre-commit'), 'the approval names the real file, not the link');
+  assert.match(hook.approval.permissionWarning ?? '', /以后在这个文件夹里运行的工具/);
+  const notes = await classifyPermission({ tool_name: 'Edit', input: { file_path: 'notes.txt', old_string: '{}', new_string: '{"x":1}' } }, write);
+  assert.ok(notes.kind === 'ask' && notes.approval.files?.[0].path === path.posix.join('.claude', 'settings.json') && /以后在这个文件夹里运行的工具/.test(notes.approval.permissionWarning ?? ''));
+  // Ordinary paths are unchanged: a new file and an existing one, by the names the task used.
+  const created = await classifyPermission({ tool_name: 'Write', input: { file_path: 'sub/new.txt', content: 'x' } }, write);
+  assert.ok(created.kind === 'ask' && created.approval.files?.[0].path === path.posix.join('sub', 'new.txt') && /新建文件/.test(created.approval.files[0].diff));
+});
+
 test('file changes inside the folder ask with path and a short diff; outside or read-only are denied without asking', async () => {
   const f = await folders();
   try {
@@ -89,14 +159,14 @@ test('every shell command asks and shows the exact command; background, network 
   const bash = await classifyPermission({ tool_name: 'Bash', input: { command: 'ls -la', description: 'List files' } }, context);
   assert.deepEqual(bash.kind === 'ask' && { kind: bash.approval.kind, command: bash.approval.command, cwd: bash.approval.workingDirectory }, { kind: 'command', command: 'ls -la', cwd: '/srv/project' });
   const windows = await classifyPermission({ tool_name: 'PowerShell', input: { command: 'Get-ChildItem' } }, { ...context, folder: 'C:\\project', platform: 'win32', fs: identityFs });
-  assert.ok(windows.kind === 'ask' && /Windows 上 Claude Code 没有沙箱/.test(windows.approval.permissionWarning ?? ''));
+  assert.ok(windows.kind === 'ask' && new RegExp(`Windows 上 ${SLOT_AGENTS.tasks.program.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} 没有沙箱`).test(windows.approval.permissionWarning ?? ''));
   assert.deepEqual(await classifyPermission({ tool_name: 'Bash', input: { command: 'sleep 9', run_in_background: true } }, context), { kind: 'deny', message: DENY_BACKGROUND });
   assert.deepEqual(await classifyPermission({ tool_name: 'Bash', input: { command: '' } }, context), { kind: 'deny', message: DENY_TOOL });
   for (const tool of ['WebFetch', 'WebSearch']) assert.deepEqual(await classifyPermission({ tool_name: tool, input: { url: 'https://example.com' } }, context), { kind: 'deny', message: DENY_NETWORK });
   for (const tool of ['Task', 'Agent', 'mcp__soft-hearts-task__approve', 'mcp__other__x', '']) assert.deepEqual(await classifyPermission({ tool_name: tool, input: {} }, context), { kind: 'deny', message: DENY_TOOL });
 });
 
-const identityFs: PolicyFs = { realpath: async file => file, readText: async () => null };
+const identityFs: PolicyFs = { realpath: async file => file, readlink: async () => { throw Object.assign(new Error("EINVAL"), { code: "EINVAL" }); }, readText: async () => null };
 
 test('Windows paths: case-insensitive containment, UNC, device paths and alternate data streams are refused', async () => {
   assert.equal(isWithin('C:\\Users\\me\\Project', 'c:\\users\\ME\\project\\src\\a.ts', 'win32'), true);

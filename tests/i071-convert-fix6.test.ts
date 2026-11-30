@@ -12,6 +12,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { ClaudeFailureError, streamClaude } from '../electron/brain/claude';
 import { CONVERSION_CLAUDE_LIMITS } from '../electron/cards/character-convert/model';
+import { ASSISTANT_NAME } from '../shared/foundation/assistant-name';
 import { MAX_CANDIDATES_PEOPLE, MAX_CANDIDATES_QUOTED, findCandidateNames } from '../electron/cards/character-convert/addresses';
 import { ConversionCallError, askModel, batches, plannedCalls, type MemoryItem } from '../electron/cards/character-convert/translate';
 import { conversionSummary } from '../electron/cards/character-convert/tools';
@@ -157,7 +158,7 @@ test('a batch that fails twice stops the conversion with the plain message, and 
   const before = await filesOf(directory);
   const done = await convert(fixture);
   assert.equal(done.state, 'failed');
-  assert.match(done.error!, /^Claude 这次回得太慢，等了很久没有新内容。原来的角色一点没动，也没有留下半成品；直接再转一次就行，刚才选的名字可以照用。$/);
+  assert.match(done.error!, new RegExp(`^${ASSISTANT_NAME} 这次回得太慢，等了很久没有新内容。原来的角色一点没动，也没有留下半成品；直接再转一次就行，刚才选的名字可以照用。$`));
   assert.doesNotMatch(done.error!, /^Claude 回复超时，已停止。$/);
   assert.match(String(conversionSummary(done).note), /原来的角色一点没动/);
   const after = await filesOf(directory);

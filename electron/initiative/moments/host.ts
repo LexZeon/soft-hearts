@@ -77,6 +77,17 @@ export interface MomentHostPorts {
    * while this host's gate is open (nobody typing, no chat turn under way, ...); `settled` says whether that turn happened.
    */
   closeCut?: { readonly waiting: boolean; take(characterId?: string): { id: number; line: string } | null; live(id: number): boolean; settled(id: number, happened: boolean): void };
+  /**
+   * I-247 (electron/initiative/her-folder/own.ts): a folder of her own. `ask` is the fact for the ask moment when its own floor allows it now
+   * (lowest priority); `reply` the fact of the user's tap on her card (first, once); `live` says before each try whether it is still worth
+   * saying; `ended` hears how it ended and, when her line was delivered, the line (only to see whether she asked; never kept).
+   */
+  ownFolder?: {
+    ask(characterId: string, now: number): string | null;
+    reply(characterId: string): string | null;
+    live(kind: 'own-folder' | 'own-folder-reply', characterId: string): boolean;
+    ended(kind: 'own-folder' | 'own-folder-reply', characterId: string, outcome: MomentOutcome, why: MomentWhy | undefined, said: string | undefined): void;
+  };
   journal?(row: MomentJournalRow): void;
 }
 
@@ -86,6 +97,8 @@ interface Pending {
   lastWhy: MomentWhy | null;
   /** 'offered': the inner loop owns the cue (cueId) and tells done(). */
   phase: 'waiting' | 'offered';
+  /** I-247: her delivered line, handed to the her-folder module at the end (never journaled or kept). */
+  said?: string;
   cueId: string | null;
   offeredAt: number;
 }
@@ -185,10 +198,11 @@ export class MomentHost {
   }
 
   /** The inner loop finished the cue it took for a moment: her line was delivered, or it ended without one. */
-  done(cueId: string, delivered: boolean): void {
+  done(cueId: string, delivered: boolean, said?: string): void {
     const p = this.pending;
     if (!p || p.cueId !== cueId) return;
     if (delivered) {
+      if (p.moment.kind === 'own-folder' && typeof said === 'string') p.said = said.slice(0, 2000); // I-247: did she ask? (own.ts reads it once)
       if ((p.moment.kind === 'reminder' || p.moment.kind === 'her-alarm') && p.moment.reminderId) { try { this.ports.reminders?.fired(p.moment.reminderId, this.now()); } catch { /* the in-memory state already moved */ } }
       if (p.moment.kind === 'screen') this.lastScreenSpoke = this.now();
       this.end(p, 'spoke');
@@ -255,6 +269,9 @@ export class MomentHost {
       const taken = this.read(() => cut.take(characterId), null); // I-209 step 2: only the one whose reply was cut
       if (taken) return { ...make('close-cut', { closeCut: taken.line }, { quietOk: true, budget: false }), cutId: taken.id };
     }
+    // I-247: the user just tapped her folder card: the fact, once (her answer to the user's own act: no budget roll, no cooldown).
+    const replied = this.read(() => this.ports.ownFolder?.reply(characterId) ?? null, null);
+    if (replied) return make('own-folder-reply', { ownFolder: replied }, { budget: false, until: now + 30 * 60_000 });
     // #13: a reminder whose time came (it waits for you to come back; too late and it is missed).
     const reminders = this.ports.reminders;
     if (reminders) {
@@ -323,6 +340,9 @@ export class MomentHost {
     // I-189: what the local pose watchers noticed (information only; the same gate, interval and hourly cap as every moment).
     const posed = this.read(() => this.ports.pose?.(now) ?? null, null);
     if (posed) return make(posed.kind, posed.facts);
+    // I-247: one day together and no folder of her own yet: the fact, once a day until she has asked once (own.ts has the floor).
+    const own = this.read(() => this.ports.ownFolder?.ask(characterId, now) ?? null, null);
+    if (own) return make('own-folder', { ownFolder: own });
     return null;
   }
 
@@ -344,11 +364,14 @@ export class MomentHost {
     }
     // I-203: the user's next chat turn already heard the facts of this cut (close-cut.ts turnLine): no immediate turn after that.
     if (p.moment.kind === 'close-cut' && p.moment.cutId !== undefined && !this.read(() => this.ports.closeCut?.live(p.moment.cutId!) === true, false)) return this.end(p, 'skipped', 'user');
+    // I-247: the switch went off or she has asked meanwhile; or a chat turn already carried the user's answer.
+    if ((p.moment.kind === 'own-folder' || p.moment.kind === 'own-folder-reply') && !this.read(() => this.ports.ownFolder?.live(p.moment.kind as 'own-folder', p.moment.characterId) === true, false))
+      return this.end(p, 'skipped', p.moment.kind === 'own-folder' ? 'switch' : 'user');
     const why = this.gate();
     if (why) { p.lastWhy = why; p.nextTryAt = now + this.knobs.ask.retrySeconds * 1000; return; }
     this.asking = p; this.outcome = null; this.claimed = false; p.cueId = null;
     let made = false;
-    try { made = this.ports.askSpeech(p.moment.kind === 'reminder' || p.moment.kind === 'close-cut' ? 'promise' : 'capped') === true; } catch { made = false; } // I-203: a cut is not autonomous: no cooldown
+    try { made = this.ports.askSpeech(p.moment.kind === 'reminder' || p.moment.kind === 'close-cut' || p.moment.kind === 'own-folder-reply' ? 'promise' : 'capped') === true; } catch { made = false; } // I-203: a cut is not autonomous: no cooldown; I-247: nor her answer to the user's tap
     const claimed = this.claimed, outcome = this.outcome;
     this.asking = null; this.claimed = false; this.outcome = null;
     if (made && claimed && outcome === 'inner') { p.phase = 'offered'; p.offeredAt = now; return; }
@@ -371,6 +394,7 @@ export class MomentHost {
   private end(p: Pending, outcome: MomentOutcome, why?: MomentWhy): void {
     if (this.pending === p) this.pending = null;
     if (p.moment.kind === 'close-cut' && p.moment.cutId !== undefined) { const id = p.moment.cutId; this.read(() => { this.ports.closeCut?.settled(id, outcome === 'spoke'); return true; }, false); } // I-203: not said: her next chat turn hears it
+    if (p.moment.kind === 'own-folder' || p.moment.kind === 'own-folder-reply') { const kind = p.moment.kind, said = p.said; p.said = undefined; this.read(() => { this.ports.ownFolder?.ended(kind, p.moment.characterId, outcome, why, said); return true; }, false); } // I-247
     this.journal({ characterId: p.moment.characterId, kind: p.moment.kind, outcome, ...(why ? { why } : {}), ...(p.moment.facts.screen ? { screen: p.moment.facts.screen } : {}) });
   }
 

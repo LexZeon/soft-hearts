@@ -5,24 +5,28 @@
 // wireInitiativeTogether after wireInitiativeLook and then registers the four stores made here (猜拳, 牵手拉钩, 我们的小东西, 留给你的)
 // with the data map (registerPrivacyStores('initiative', …), still in initiative-wiring.ts).
 // No module-level side effects: nothing here runs on import.
-import { dialog, shell } from 'electron';
+import { app, dialog, shell } from 'electron';
 import { t } from '../../shared/foundation/ui-language';
 import { baseCardName, cardLanguageOf, compileCharacterPersona, personalizeLanguageContext } from '../../shared/cards';
 import { HerFolderHost, quickLineWithClaude, TakeMeThere } from '../initiative';
 import { createRps } from '../initiative/rps/wiring';
 import { createKeepsake } from '../initiative/her-folder/keepsake-wiring';
+import { createOwnTime } from '../initiative/own-time/wiring';
+import { ownTimeRaiseConfirmation } from '../../shared/initiative/own-time-confirm';
+import { voiceCallOn } from './voice-cleanup-wiring';
 import { createGive } from '../initiative/give/wiring';
 import { createHands } from '../initiative/hands/wiring';
 import { chatAvailability, claudeCallsInFlight } from '../brain';
 import { localDateKey, type SpecialDayHost } from '../memory';
 import { createSpecialDay, recycleSingle, recycleStores, takeOurThing, upcoming, userProfileManagement, userProfiles } from './memory-wiring';
 import { createFeedRecognition, userActivity } from './senses-wiring';
-import { broadcast, showControls, windows } from './shell-wiring';
+import { broadcast, setOwnTimeTray, showControls, updateTray, windows } from './shell-wiring';
 import { proactiveSpeechGate, readStageLine, type InitiativeNeeds } from './initiative-wiring';
 import { proactiveChatFor } from './proactive-chat-wiring';
 import { impulse, innerLoopHost } from './initiative-inner-loop-wiring';
 import { createGameLines, herPlay, playShown, sendPlay } from './unbound-games-wiring'; // batch B: out in full-screen Unbound her games go to her window there
 import { connectUnboundGames, unboundCloseOn } from './unbound-wiring';
+import { herOwnFolderPorts } from './her-own-folder-wiring';
 
 // ---- state other parts read (re-exported by initiative-wiring.ts; live bindings) ----
 export let rps!: ReturnType<typeof createRps>;
@@ -30,6 +34,8 @@ export let feeding!: ReturnType<typeof createFeedRecognition>;
 export let takeMeThere!: TakeMeThere;
 export let herFolder!: HerFolderHost;
 export let keepsake!: ReturnType<typeof createKeepsake>;
+/** I-247 step 2: her own time (the quota, the ledger, the letters she writes inside it). */
+export let ownTime!: ReturnType<typeof createOwnTime>;
 export let specialDay!: SpecialDayHost;
 export let give!: ReturnType<typeof createGive>;
 export let hands!: ReturnType<typeof createHands>;
@@ -78,13 +84,24 @@ export function wireInitiativeTogether(given: InitiativeNeeds): void {
   herFolder = new HerFolderHost({ profileDirectory: () => needs.store ? needs.store.directory : null, characterId: () => journalCharacterId(), journal: input => { needs.appJournal.record(input); },
     pickFolder: async defaultPath => { const picked = await dialog.showOpenDialog(needs.controls!, { title: t("选择她的文件夹"), defaultPath: defaultPath ?? undefined, properties: ["openDirectory", "createDirectory"] }); return picked.canceled ? null : picked.filePaths[0] ?? null; },
     openPath: folder => shell.openPath(folder), broadcast: view => { const { controls } = needs; /* read when called */ if (controls && !controls.isDestroyed()) controls.webContents.send('desk:her-folder', view); },
-    sendNote: (owner, view) => windows().find(win => win.webContents.id === owner)?.webContents.send('desk:her-folder-note', view) });
+    sendNote: (owner, view) => windows().find(win => win.webContents.id === owner)?.webContents.send('desk:her-folder-note', view),
+    sendCard: (owner, view) => windows().find(win => win.webContents.id === owner)?.webContents.send('desk:her-folder-note', view), own: herOwnFolderPorts(() => needs, { app, dialog, shell }) }); // I-247: she may ask for a folder of her own (switch default off); the card beside her, the app creates it
   // I-050 第 2 步 (electron/initiative/her-folder/keepsake.ts): special days (only with 「允许记录」 on) and now and then one more thing; her light line goes through the opening choice and the inner loop.
   keepsake = createKeepsake({ folder: herFolder, moment: (kind, id, key) => { needs.companion?.mood.moments.note(kind, id, key); }, directory: () => needs.store ? needs.store.directory : null, characterId: () => needs.companion.mood.get().characterId,
     profile: () => userProfileManagement?.get() ?? null, speechLanguage: () => cardLanguageOf(needs.characterCards.getActive()), persona: () => compileCharacterPersona(needs.characterCards.getActive()), mood: () => needs.companion.mood.get(), talk: () => needs.store?.current.proactiveTalk,
     model: () => needs.store.current.provider.kind === 'claude' ? needs.store.current.provider.model : '',
     calm: () => { const { exiting, pending } = needs; // read when called (AppPorts.keepsakeCalm, word for word)
       return !exiting && !innerLoopHost.loop.asleep() && userActivity?.view()?.state !== 'busy' && userActivity?.presence().interrupt !== 'no' && !proactiveSpeechGate.busy && ![...pending.values()].some(task => task.kind === 'chat') && claudeCallsInFlight() === 0 && chatAvailability.isAvailable(); } });
+  // I-247 step 2 (electron/initiative/own-time/): her own time. Quota off by default; a raise from the page asks here (the app's own dialog); only her own call's cost goes in its ledger.
+  ownTime = createOwnTime({ folder: herFolder, keepsake, directory: () => needs.store ? needs.store.directory : null, characterId: () => needs.companion?.mood.get().characterId ?? null,
+    language: () => cardLanguageOf(needs.characterCards.getActive()) === 'en' ? 'en' : 'zh-CN', personality: () => needs.companion.mood.get().parameters.weights, talk: () => needs.store?.current.proactiveTalk,
+    live: { exiting: () => needs.exiting, asleep: () => innerLoopHost.loop.asleep(), chatting: () => voiceCallOn() || [...needs.pending.values()].some(task => task.kind === 'chat'), // read when called: a chat or a call goes first
+      userBusy: () => userActivity?.view()?.state === 'busy' || userActivity?.presence().interrupt === 'no', limitHit: () => !chatAvailability.isAvailable(), callsInFlight: () => claudeCallsInFlight(), speechBusy: () => proactiveSpeechGate.busy },
+    confirmRaise: async (from, to) => { const { controls } = needs; /* read when called */ const text = ownTimeRaiseConfirmation(from, to, (source, ...values) => t(source, Object.fromEntries(values.map((value, index) => [String(index), String(value)]))));
+      const options = { type: 'question' as const, title: `soft hearts · ${text.title}`, message: text.title, detail: text.detail, buttons: [t('取消'), from === 'off' ? t('打开') : t('调大')], defaultId: 0, cancelId: 0, noLink: true };
+      return (controls && !controls.isDestroyed() ? await dialog.showMessageBox(controls, options) : await dialog.showMessageBox(options)).response === 1; },
+    changed: () => { herFolder.refresh(); try { updateTray(); } catch { /* before the tray exists */ } } });
+  setOwnTimeTray(() => ownTime.quota() === 'off' ? null : { label: ownTime.paused() ? t('继续她自己的时间') : t('暂停她自己的时间'), click: () => { void ownTime.setPaused(!ownTime.paused()); } }); // I-247 step 2: the tray's pause (only while the quota is on)
   // I-059 (electron/memory/special-day/): the user's birthday or an anniversary, only while her folder is off: one hint on the first daytime turn, or one line of her own before the user has talked.
   specialDay = createSpecialDay({ folder: herFolder, directory: () => needs.store ? needs.store.directory : null, characterId: () => journalCharacterId(), profile: () => userProfileManagement?.get() ?? null,
     persona: () => compileCharacterPersona(needs.characterCards.getActive()), recentChat: proactiveChatFor(() => needs), mood: () => needs.companion.mood.get(), model: () => needs.store.current.provider.kind === 'claude' ? needs.store.current.provider.model : '',

@@ -1,6 +1,6 @@
 {
-  "name": "soft-hearts-next",
-  "version": "0.2.1",
+  "name": "soft-hearts-gem",
+  "version": "0.2.2",
   "private": true,
   "description": "A small, modular MMD desktop companion",
   "license": "MIT",
@@ -54,9 +54,9 @@
     "playwright": "^1.56.0"
   },
   "build": {
-    "artifactName": "soft-hearts-next-${version}-${os}-${arch}.${ext}",
-    "appId": "io.softhearts.next",
-    "productName": "soft hearts next",
+    "artifactName": "soft-hearts-gem-${version}-${os}-${arch}.${ext}",
+    "appId": "io.softhearts.gem",
+    "productName": "soft hearts gem",
     "directories": {
       "output": "release"
     },
@@ -75,19 +75,23 @@
       { "from": "scripts/soft-hearts-assistant-mcp.mjs", "to": "agent-channel/soft-hearts-assistant-mcp.mjs" },
       { "from": "scripts/agent-channel-wire.mjs", "to": "agent-channel/agent-channel-wire.mjs" },
       { "from": "shared/safety/agent-channel-catalog.json", "to": "agent-channel/agent-channel-catalog.json" },
+      { "from": "shared/foundation", "to": "shared/foundation", "filter": ["edition.json", "edition.mjs", "edition-features.mjs"] },
       { "from": "docs", "to": "assistant-docs/docs", "filter": ["character-card-guide.md", "character-cards.md", "data-map.md", "knobs.md", "touching-her.md", "voice-design-guide.md", "release-notes/v0.1.0.md", "release-notes/v0.2.0.md", "release-notes/v0.2.1.md"] }
     ],
     "win": {
-      "target": "portable"
+      "target": "portable",
+      "icon": "assets/icons/soft-hearts.ico"
     },
     "mac": {
       "target": "zip",
       "category": "public.app-category.entertainment",
-      "minimumSystemVersion": "13.0"
+      "minimumSystemVersion": "13.0",
+      "icon": "assets/icons/soft-hearts.png"
     },
     "linux": {
       "target": "tar.gz",
-      "category": "Game"
+      "category": "Game",
+      "icon": "assets/icons/soft-hearts.png"
     }
   }
 }

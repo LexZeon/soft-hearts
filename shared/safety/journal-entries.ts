@@ -12,7 +12,7 @@ import { finite, has, round, type JournalTranslate } from '../foundation/journal
 import { AGENT_SETTINGS, AGENT_SETTING_STATE_LABELS, AGENT_TOOLS, type AgentSettingId } from './agent-channel';
 import { PART_OFF_REASON, isPartUnit, partLabel, unitLabel } from '../foundation/part-health';
 import { LINK_FAILURES, LINK_FAILURE_WORDS, LINK_RECORD_STATES, LINK_STATE_REASON, LINK_TRIGGERS, LINK_UNREADABLE, LINK_UNREADABLE_WORDS, plainVersion, smallCount, type LinkFailure, type LinkRecordState, type LinkTrigger, type LinkUnreadable } from './claude-link-diag';
-import { ASSISTANT_NAME } from '../foundation/assistant-name';
+import { SLOT_AGENTS } from '../foundation/edition.mjs';
 
 const SETTING_IDS = AGENT_SETTINGS.map(spec => spec.id);
 /** How a setting changed: the channel, a chat card, or (click-through, I-223) the settings page, the tray's rescue, 恢复桌宠, 恢复默认设置. */
@@ -69,7 +69,7 @@ export type SafetyJournalInput =
 export function safetyJournalReason(entry: SafetyJournalInput): string {
   switch (entry.type) {
     case 'setting': return SETTING_VIA_REASON[entry.via];
-    case 'agent-words': return entry.dialog === 'declined' ? `照你的原话，${ASSISTANT_NAME} 请求了一件要你同意的事，你在弹窗里没有允许` : `照你的原话，${ASSISTANT_NAME} 做了一件要你同意的事`;
+    case 'agent-words': return entry.dialog === 'declined' ? `照你的原话，${SLOT_AGENTS.channel.name} 请求了一件要你同意的事，你在弹窗里没有允许` : `照你的原话，${SLOT_AGENTS.channel.name} 做了一件要你同意的事`;
     case 'claude-link': return LINK_STATE_REASON[entry.state];
     case 'part-off': return entry.failure.startsWith('start:') ? '一部分这次没能启动，单独关掉了，别的照常' : '一部分连续出错，单独关掉了，别的照常';
   }

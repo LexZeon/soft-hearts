@@ -41,11 +41,13 @@ export interface InitiativeDesktopAPI {
   getHerFolder(): Promise<import('../initiative').HerFolderView>;
   chooseHerFolder(): Promise<import('../initiative').HerFolderView>;
   turnOffHerFolder(): Promise<import('../initiative').HerFolderView>;
-  restoreHerFolderItem(actionId: string): Promise<import('../initiative').HerFolderView>;
+  /** I-247: also the page's own-folder requests (the switch that lets her ask, 收回), so the preload does not grow. */
+  restoreHerFolderItem(actionId: string | import('./her-own-folder').HerFolderControlRequest | import('./own-time').OwnTimeControlRequest): Promise<import('../initiative').HerFolderView>;
   openHerFolder(): Promise<boolean>;
-  openHerFolderFromNote(request: { noteId: string }): Promise<boolean>;
+  /** I-247: also a tap on her own folder's card (its id and a closed answer; never a path), so the preload does not grow. */
+  openHerFolderFromNote(request: { noteId: string } | import('./her-own-folder').HerOwnFolderAnswer): Promise<boolean>;
   onHerFolder(callback: (view: import('../initiative').HerFolderView) => void): () => void;
-  onHerFolderNote(callback: (view: import('../initiative').HerFolderNoteView) => void): () => void;
+  onHerFolderNote(callback: (view: import('../initiative').HerFolderNoteView | import('./her-own-folder').HerOwnFolderCardView) => void): () => void;
   /**
    * I-086 她也照顾你 (electron/initiative/give/): the companion window hears her offers and picture cards (desk:give), answers once per offer (taken /
    * not taken / interrupted), hands over the one picture rendered from her own stage, and asks to save a picture (the host opens the

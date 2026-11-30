@@ -438,10 +438,8 @@ p {
   transform: rotate(15deg);
 }
 .preview-bottom {
-  position: absolute;
-  left: 20px;
-  right: 20px;
-  bottom: 43px;
+  position: relative;
+  margin: 0 20px;
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -473,6 +471,8 @@ p {
 }
 .view-actions {
   display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   gap: 5px;
 }
 .view-actions button {
@@ -488,10 +488,22 @@ p {
 }
 /* The two footnotes (try-out status, camera hint) stack in one box; each used to sit at the same
    absolute spot, so their text was drawn on top of each other. */
-.preview-footnotes {
+.preview-lower {
   position: absolute;
-  bottom: 8px;
   left: 0;
+  right: 0;
+  bottom: 8px;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  pointer-events: none;
+}
+.preview-lower .preview-bottom {
+  pointer-events: auto;
+}
+.preview-footnotes {
+  position: static;
   width: 100%;
   display: flex;
   flex-direction: column;
@@ -500,6 +512,8 @@ p {
 }
 .preview-footnote {
   width: 100%;
+  box-sizing: border-box;
+  padding: 0 14px;
   text-align: center;
   color: #5b6d80;
   font-size: 9px;
@@ -1318,8 +1332,7 @@ dialog p {
     display: none;
   }
   .preview-bottom {
-    left: 14px;
-    right: 14px;
+    margin: 0 14px;
   }
   .preview-bottom strong {
     max-width: 145px;

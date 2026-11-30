@@ -12,9 +12,12 @@ import test from 'node:test';
 import { linkClaudeCode, type ClaudeCodeLinkOptions, type ClaudeRun } from '../electron/safety/agent-channel/claude-code-link';
 import { InterconnectStore } from '../electron/safety/agent-channel/interconnect';
 
-const NAME = 'soft-hearts-next';
-const SPARE = 'soft-hearts-next-update';
-const PROFILE = 'Q:\\Synthetic Profiles\\soft-hearts-claude';
+import { EDITION } from '../shared/foundation/edition.mjs';
+/** I-246 step 4: the product's names come from the edition file (scripts/dev/edition-literals.mjs). */
+const PRODUCT = EDITION.product;
+const NAME = `${PRODUCT.channelServers.stable}`;
+const SPARE = `${PRODUCT.channelServers.stable}-update`;
+const PROFILE = `Q:\\Synthetic Profiles\\${PRODUCT.profileFolders.stable}`;
 const launch = (version: string, profile = PROFILE) => ({
   command: 'Q:\\Synthetic Installs\\OneDrive - 验证\\soft hearts ' + version + '\\soft hearts.exe',
   args: ['Q:\\Synthetic Installs\\OneDrive - 验证\\soft hearts ' + version + '\\resources\\agent-channel\\soft-hearts-mcp.mjs', '--profile', profile],
@@ -190,7 +193,7 @@ const currentAndSpare = { [NAME]: CURRENT_LINE, [SPARE]: CURRENT_LINE };
 const currentOnly = { [NAME]: CURRENT_LINE };
 const failures: Failure[] = [
   { id:'F01',step:1,kind:'refusal',state:'failed',remains:previousOnly,pending:false,why:/原来的登记没动/ },
-  { id:'F02',step:2,kind:'refusal',state:'failed',remains:both,pending:true,why:/原来的 soft-hearts-next 没动；现在先用临时名字/ },
+  { id:'F02',step:2,kind:'refusal',state:'failed',remains:both,pending:true,why:new RegExp(`原来的 ${PRODUCT.channelServers.stable} 没动；现在先用临时名字`) },
   { id:'F03',step:3,kind:'refusal',state:'failed',remains:spareOnly,pending:true,why:/临时名字/ },
   { id:'F04',step:4,kind:'refusal',state:'updated',remains:currentAndSpare,pending:true,why:/没能删掉/ },
   { id:'F05',step:1,kind:'before-timeout',state:'failed',remains:previousOnly,pending:true,why:/没能确认/ },
@@ -251,7 +254,7 @@ test('B01 old executable unavailable, a refused formal remove must keep the new 
   sim.setFault({ at:2, kind:'refusal' });
   const result = await sim.invoke();
   assert.equal(result.state, 'failed');
-  assert.match(result.message, /先用临时名字 soft-hearts-next-update 接着这个版本/);
+  assert.match(result.message, new RegExp(`先用临时名字 ${PRODUCT.channelServers.stable}-update 接着这个版本`));
   const failure = sim.last();
   assert.deepEqual(failure.entries, { github: REST, [NAME]: OLD_LINE, [SPARE]: CURRENT_LINE });
   assert.equal(failure.pending, true, 'the mark stays while the spare is kept');

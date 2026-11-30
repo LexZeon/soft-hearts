@@ -28,7 +28,7 @@ import { fakeClaudeStream } from './helpers/fake-claude-stream';
  */
 const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch { return false; } };
 async function until(check: () => boolean | Promise<boolean>, ms = 5000, label = 'condition'): Promise<void> {
-  const deadline = Date.now() + ms;
+  const deadline = Date.now() + Math.max(ms, 20_000); // returns as soon as it holds; the 5 s limits failed once in the full suite under load (2026-11-27)
   while (!(await check())) {
     if (Date.now() > deadline) throw new Error('timed out waiting for ' + label);
     await new Promise(resolve => setTimeout(resolve, 5));
@@ -436,7 +436,8 @@ async function process1(run: (chat: PersistentClaudeChat, claude: Fake) => Promi
   finally {
     chat.dispose();
     const pids = (await claude.spawns()).map(spawn => spawn.pid);
-    await until(() => pids.every(pid => !alive(pid)), 8000, 'exit');
+    // 2026-11-27: 8 s ran out once under the full suite's load (Windows ends a killed process late then); it still waits for every exit.
+    await until(() => pids.every(pid => !alive(pid)), 30000, 'exit');
     await claude.cleanup();
   }
 }

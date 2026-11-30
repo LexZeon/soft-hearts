@@ -47,7 +47,7 @@ export abstract class WindowStageMotions extends WindowStageGames {
     this.motions.gatesChanged(blocked, false);
   }
   /** 她的动作 (T-211): played once on this model, and her answer goes back to the host (window-motions.ts). */
-  async playHerAction(value: unknown): Promise<void> { await this.motions.playHerAction(value); }
+  async playHerAction(value: unknown): Promise<void> { await this.motions.playHostAction(value); } // the preview does not act for her (window-motions.ts hostCues)
 
   /** E1: what this model can show of a recipe (the buttons grey out only when nothing can). */
   expressionSupport(recipe: ExpressionRecipe): ExpressionSupport {

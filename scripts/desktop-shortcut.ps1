@@ -1,5 +1,5 @@
 #Requires -Version 5.1
-# One desktop shortcut that starts soft hearts next from this source folder (the same thing a double-click on
+# One desktop shortcut that starts soft hearts gem from this source folder (the same thing a double-click on
 # start-soft-hearts.cmd does). docs/claude/2026-11-26-install-flow-options-shortcut.md
 #   -Action Create   make the shortcut (default). Exit 0 ok, 2 a different shortcut of that name exists (nothing changed), 1 error.
 #   -Action Remove   delete it, but only a shortcut that carries this script's marker (the Description below). Exit 0 ok or nothing there.
@@ -14,11 +14,11 @@ param(
     [string]$DesktopFolder = [Environment]::GetFolderPath('Desktop'),
     [string]$ProjectRoot = (Split-Path -Parent $PSScriptRoot),
     [string]$IconPath = '',
-    [string]$Name = 'soft hearts next.lnk',
+    [string]$Name = 'soft hearts gem.lnk',
     [switch]$Force
 )
 $ErrorActionPreference = 'Stop'
-$marker = 'soft hearts next - starts the source folder it points to (made by scripts/desktop-shortcut.ps1)'
+$marker = 'soft hearts gem - starts the source folder it points to (made by scripts/desktop-shortcut.ps1)'
 
 try {
     if (-not $DesktopFolder -or -not (Test-Path -LiteralPath $DesktopFolder -PathType Container)) { throw "The folder for the shortcut does not exist: $DesktopFolder" }
@@ -52,8 +52,8 @@ try {
     $shortcut.WorkingDirectory = $ProjectRoot
     $shortcut.WindowStyle = 7  # minimised: the cmd's console does not sit in front of her for the twenty seconds it stays open
     $shortcut.Description = $marker
-    # Icon: -IconPath if given, else the project's own assets\icons\soft-hearts.ico (a plain black placeholder until 0.2.1,
-    # scripts/make-placeholder-icon.mjs), else the prepared Electron program's icon. A missing file is never an error.
+    # Icon: -IconPath if given, else the project's own assets\icons\soft-hearts.ico (the app icon, I-253, drawn by
+    # scripts/make-app-icon.mjs), else the prepared Electron program's icon. A missing file is never an error.
     $iconCandidates = @($IconPath, (Join-Path $ProjectRoot 'assets\icons\soft-hearts.ico'), (Join-Path $ProjectRoot 'node_modules\electron\dist\electron.exe'))
     foreach ($candidate in $iconCandidates) {
         if ($candidate -and (Test-Path -LiteralPath $candidate -PathType Leaf)) { $shortcut.IconLocation = $candidate + ',0'; break }
@@ -62,6 +62,6 @@ try {
     Write-Host "Desktop shortcut '$Name' is in $DesktopFolder and starts $ProjectRoot. Deleting it is harmless."
     exit 0
 } catch {
-    [Console]::Error.WriteLine("soft hearts next desktop shortcut: $($_.Exception.Message)")
+    [Console]::Error.WriteLine("soft hearts gem desktop shortcut: $($_.Exception.Message)")
     exit 1
 }

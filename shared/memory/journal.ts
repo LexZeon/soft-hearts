@@ -142,7 +142,13 @@ export const JOURNAL_TYPES = ['mood-event', 'mood-label', 'boredom', 'longing', 
   // 2026-11-25 the app was started from inside a Claude Code session: that session's endpoint and credential variable names left out of her processes, once per run. Never a value.
   'claude-env-dropped',
   // 2026-11-25 只有插话会打断她: a change that waited for her to finish (which kind, what she was doing). Closed words only.
-  'setting-deferred'] as const;
+  'setting-deferred',
+  // 2026-11-27 I-246 step 4: one model turn ended (her chat or a small call) and what it cost when known: tokens and the equivalent cost. Numbers only, never a word.
+  'turn-usage',
+  // 2026-11-28 I-246: her chat may still be in the user's own agent's history (left: the deletion kept failing; unsure: not deleted). Closed words only, never an id or a word.
+  'agent-history',
+  // 2026-11-28 I-246 third batch: an edition's chat block changed her chat model by itself (which agent, from, to, why in a closed word). Never a failure text.
+  'chat-model-switched'] as const;
 export type JournalType = (typeof JOURNAL_TYPES)[number];
 
 /** What a caller hands to the writer (no time, no reason: the writer adds the time, this module the reason). */

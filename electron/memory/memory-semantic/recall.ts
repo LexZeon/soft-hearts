@@ -80,11 +80,23 @@ export class SemanticRecall {
       pending = this.deps.store.load(characterId).catch(() => new CharacterVectors()).then(vectors => {
         const existing = this.loaded.get(characterId);
         if (existing) return existing;
+        this.dropGone(vectors);
         this.loaded.set(characterId, vectors); return vectors;
       }).finally(() => this.loading.delete(characterId));
       this.loading.set(characterId, pending);
     }
     return pending;
+  }
+
+  /**
+   * T-293 (Codex, checked on main 2026-11-26): entries whose memory is no longer in the archive leave a set as it is read, so a vector left by
+   * a crash between a memory's deletion and its vector's (or read just before a deletion) is never offered, and goes from the file at the
+   * next save. Nothing changes when the archive cannot be read.
+   */
+  private dropGone(vectors: CharacterVectors): void {
+    let live: Set<string>;
+    try { live = new Set(this.deps.archive.noteSegments(this.now()).map(segment => segment.id)); } catch { return; }
+    for (const id of [...vectors.entries.keys()]) if (!live.has(id)) { vectors.entries.delete(id); vectors.dirty = true; }
   }
 
   // ---- asking (the user's line) ----
@@ -187,8 +199,13 @@ export class SemanticRecall {
         try { made = await this.deps.embed(work.map(item => item.text)); } catch { this.stats.failed++; return 0; }
         if (made.length !== work.length) { this.stats.failed++; return 0; }
         // The scope or the switch may have changed while the model worked: what came back is kept only for the scope it was made for.
-        work.forEach((item, index) => { vectors.entries.set(item.segment.id, { scope: cur.scope, signature: item.segment.source, vector: made[index]! }); });
-        vectors.dirty = true; this.stats.embedded += work.length;
+        // T-293: and only for a memory that is still there with the same text (one deleted meanwhile gets no vector back).
+        work.forEach((item, index) => {
+          const still = this.safe<NoteSegmentText | null>(() => this.deps.archive.noteSegment(item.segment.id, this.now()), null);
+          if (still?.info.source !== item.segment.source) return;
+          vectors.entries.set(item.segment.id, { scope: cur.scope, signature: item.segment.source, vector: made[index]! });
+          vectors.dirty = true; this.stats.embedded++;
+        });
       }
       const remaining = stale.length - work.length;
       if (vectors.dirty && (remaining <= 0 || now - vectors.lastSavedAt >= this.knobs.pace.saveSeconds * 1000)) await this.save(cur.characterId, vectors);
@@ -198,6 +215,8 @@ export class SemanticRecall {
   }
 
   private async save(characterId: string, vectors: CharacterVectors): Promise<void> {
+    // T-293: her vectors were forgotten while the model worked (her memories deleted, the model removed): that set is never written back.
+    if (this.loaded.get(characterId) !== vectors) return;
     vectors.dirty = false; vectors.lastSavedAt = this.now();
     try { await this.deps.store.save(characterId, vectors); this.stats.saved++; } catch { vectors.dirty = true; }
   }

@@ -1,6 +1,7 @@
 // I-021 (docs/claude/2026-11-04-memory-notes.md): the note section of one memory in 聊天记忆.
 export const ENGLISH_MEMORY_NOTES_UI_COPY: Readonly<Record<string, string>> = {
   '她的笔记': 'Her note',
+  '还在写': 'Still being written', '完整': 'Complete', '写到一半停了': 'Stopped partway', '出错了': 'Error', '被新的消息打断': 'Interrupted by a newer message',
   '提到的人：': 'People mentioned: ',
   '提到的事：': 'Things mentioned: ',
   '你当时的心情：': 'How you felt: ',

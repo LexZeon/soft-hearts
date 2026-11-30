@@ -15,6 +15,10 @@ import { CLAUDE_FOLLOW_UP_HEADER, CLAUDE_SESSION_SYSTEM_PROMPT, composeSessionPr
 import { FAKE_CLAUDE_MARKER, FAKE_CLAUDE_REPLY, FOLLOW_UP_MARKER, REACTION_JUDGE_OPENING, createFakeClaude, parseConversation, readFakeClaudeLogs, verifyArguments } from '../scripts/lib/fake-claude.mjs';
 import { reactionSystemPrompt } from '../shared/behaviors/reactions/choose';
 
+import { EDITION } from '../shared/foundation/edition.mjs';
+import { skipUnlessClaudeCode } from './helpers/edition-skips';
+/** I-246 step 4: the product's names come from the edition file (scripts/dev/edition-literals.mjs). */
+const PRODUCT = EDITION.product;
 const helper = await import(new URL('../scripts/lib/smoke-isolation.mjs', import.meta.url).href);
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const fakeScript = path.join(root, 'scripts', 'lib', 'fake-claude.mjs');
@@ -52,7 +56,7 @@ test('fake marks an I-037 reaction judge by the opening words of the real judge 
   assert.ok(!JSON.stringify(start(reactionSystemPrompt())).includes(REACTION_JUDGE_OPENING), 'the log never carries the prompt text');
 });
 
-test('fake accepts exactly the app\'s companion chat argv and refuses any weakened isolation flag', () => {
+test('fake accepts exactly the app\'s companion chat argv and refuses any weakened isolation flag', { skip: skipUnlessClaudeCode('chat') }, () => {
   const persistent = claudeArguments({ model: 'haiku' }, CLAUDE_SESSION_SYSTEM_PROMPT);
   assert.deepEqual(verifyArguments(persistent), { ok: true, model: 'haiku', systemPromptLength: CLAUDE_SESSION_SYSTEM_PROMPT.length });
   const perMessage = verifyArguments(claudeArguments({ model: '' }));
@@ -146,7 +150,7 @@ function interposer(launch?: ClaudeLaunch, overrides: Record<string, string> = {
   const inner: ClaudeLaunch = launch ?? ((...args) => { launches.push(args); return { pid: 2 } as unknown as ClaudeChild; });
   return { context, module, hook: (file, args, options) => installed(file, args, options, inner), calls, launches, expected };
 }
-const chatOptions = (env: Record<string, string> = {}) => ({ cwd: path.join(os.tmpdir(), 'soft-hearts-claude', 'claude-chat', 'session-abc'), shell: false as const, windowsHide: true as const,
+const chatOptions = (env: Record<string, string> = {}) => ({ cwd: path.join(os.tmpdir(), `${PRODUCT.profileFolders.stable}`, 'claude-chat', 'session-abc'), shell: false as const, windowsHide: true as const,
   stdio: ['pipe', 'pipe', 'pipe'] as ['pipe', 'pipe', 'pipe'], env: { PATH: 'synthetic', NO_COLOR: '1', DISABLE_AUTOUPDATER: '1', ...env } });
 
 test('interposer routes only the placeholder\'s exact chat launch, through the app\'s launch hook, to the fake, unchanged options, sealed', () => {
@@ -281,10 +285,64 @@ test('only the harness can install the fake: no product source, bundle input or 
   const shipped = [...build.files, ...build.extraResources.map((entry: { from: string }) => entry.from)];
   assert.ok(shipped.every((entry: string) => !entry.startsWith('scripts/lib') && !entry.includes('fake-claude') && entry !== 'scripts/**/*'), 'The fake is never packaged.');
   // The harness itself is pinned to the trusted updater's bytes, and changing it never counts as a production change.
-  assert.deepEqual(helper.SMOKE_HARNESS_FILES, ['scripts/smoke.mjs', 'scripts/lib/smoke-isolation.mjs', 'scripts/lib/fake-claude.mjs']);
+  assert.deepEqual(helper.SMOKE_HARNESS_FILES, ['scripts/smoke.mjs', 'scripts/lib/smoke-isolation.mjs', 'scripts/lib/fake-claude.mjs', 'scripts/lib/smoke-stand-in.mjs', 'scripts/lib/smoke-interposer.mjs',
+    'scripts/lib/smoke-chat-shape.mjs']); // I-246: the edition's chat stand-in; the interposer in its own file; the chat checks by process shape
   const rows = [['electron/brain/claude.ts', 'a'.repeat(64)], ['scripts/lib/fake-claude.mjs', 'b'.repeat(64)]];
   helper.assertRuntimeSourceEquivalence(rows, [rows[0], ['scripts/lib/fake-claude.mjs', 'c'.repeat(64)]]);
   assert.throws(() => helper.assertRuntimeSourceEquivalence(rows, [['electron/brain/claude.ts', 'd'.repeat(64)], rows[1]]));
   // Importing the module (as this test and the harness do) starts nothing: it only runs behind its marker argument.
   assert.notEqual(process.argv[2], FAKE_CLAUDE_MARKER);
+});
+
+// 2026-11-27 (docs/claude/2026-11-27-packaged-smoke-fake-claude-start.md): the receipt check tells a launch the app ended before it ran
+// (closed, printed nothing) from one still under way or one that printed without a receipt.
+test('launchesAccountedFor: a receipt, or ended before it ran (closed, silent); anything else waits', () => {
+  const entry = (index: number, ended: { closed: boolean; printed: number } | null) => ({ index, ended });
+  const log = (index: number, start: boolean) => ({ index, start: start ? { argvOk: true } : null });
+  const verdict = helper.launchesAccountedFor(
+    [entry(0, { closed: true, printed: 3 }), entry(1, { closed: true, printed: 0 }), entry(2, { closed: true, printed: 0 })],
+    [log(0, true), log(2, false)]);
+  assert.deepEqual(verdict, { done: true, started: [0], endedBeforeStart: [1, 2], waiting: [], unknown: [] });
+  const cases: Array<[string, ReturnType<typeof entry>[], ReturnType<typeof log>[]]> = [
+    ['still starting (not closed, no receipt)', [entry(0, { closed: false, printed: 0 })], []],
+    ['closed after it printed, but no receipt', [entry(0, { closed: true, printed: 1 })], [log(0, false)]],
+    ['no life recorded at all', [entry(0, null)], []],
+    ['a receipt the count does not know yet', [], [log(0, true)]],
+  ];
+  for (const [label, spawned, logs] of cases) assert.equal(helper.launchesAccountedFor(spawned, logs).done, false, label);
+});
+
+test('the interposer records what the app saw of each launch: a process ended at once closes silent; a live one is waited for', { timeout: 20_000 }, async () => {
+  const owned = await realpath(await mkdtemp(path.join(os.tmpdir(), 'soft-hearts-smoke-fake-')));
+  const children: ClaudeChild[] = [];
+  try {
+    const fakeLog = path.join(owned, 'fake-claude'), folder = path.join(owned, 'claude-chat', 'session-a');
+    await mkdir(fakeLog); await mkdir(folder, { recursive: true });
+    const rig = interposer(launchClaudeOffMain, { claudePlaceholder: path.join(owned, 'claude-placeholder.exe'), fakeLog });
+    const args = claudeArguments({ model: 'haiku' }, CLAUDE_SESSION_SYSTEM_PROMPT), options = { ...chatOptions(), cwd: folder, env: { ...process.env } };
+    const state = () => runInContext('globalThis.__safeSmokeClaude', rig.context).spawned.map((record: { index: number; life: { closed: boolean; printed: number } }) =>
+      ({ index: record.index, ended: { closed: record.life.closed, printed: record.life.printed } }));
+    const until = async (predicate: () => boolean) => { const end = Date.now() + 15_000;
+      while (!predicate()) { assert.ok(Date.now() < end, 'timed out'); await new Promise(resolve => setTimeout(resolve, 20)); } };
+    const ended = rig.hook(rig.expected.claudePlaceholder, args, options);
+    children.push(ended);
+    ended.terminate!(); // as the app ends a throwaway it no longer needs, the moment after launching it
+    const live = rig.hook(rig.expected.claudePlaceholder, args, options);
+    children.push(live);
+    assert.equal(helper.launchesAccountedFor(state(), readFakeClaudeLogs(fakeLog).spawns).done, false, 'neither is accounted for yet');
+    await until(() => state()[0].ended.closed);
+    await until(() => helper.launchesAccountedFor(state(), readFakeClaudeLogs(fakeLog).spawns).done);
+    const verdict = helper.launchesAccountedFor(state(), readFakeClaudeLogs(fakeLog).spawns);
+    assert.ok(verdict.started.includes(1), 'the live one has its receipt');
+    assert.ok(verdict.started.includes(0) || verdict.endedBeforeStart.includes(0), 'the ended one: a receipt if it got that far, else ended before it ran');
+    assert.equal(state()[0].ended.printed, 0);
+    live.stdin.write(claudeInput({ prompt: opening('你好') })); // it answers: what it prints is counted
+    await until(() => state()[1].ended.printed > 0);
+    live.terminate!();
+    await until(() => state()[1].ended.closed);
+  } finally {
+    for (const child of children) child.terminate?.(); // a failed check never leaves a fake running
+    await new Promise(resolve => setTimeout(resolve, 300));
+    await rm(owned, { recursive: true, force: true });
+  }
 });

@@ -15,6 +15,10 @@ import { setUiLanguage } from '../shared/foundation/ui-language';
 import { uiText } from '../src/foundation/ui-language';
 import { AgentChannelPanel } from '../src/safety/AgentChannelPanel';
 
+import { EDITION, SLOT_AGENTS } from '../shared/foundation/edition.mjs';
+const PROGRAM = SLOT_AGENTS.channel.program;
+/** I-246 step 4: the product's names come from the edition file (scripts/dev/edition-literals.mjs). */
+const PRODUCT = EDITION.product;
 const AT = new Date(2026, 10, 10, 7, 30).getTime();
 const USER = 'yourname';
 const plain = (source: string, ...items: readonly unknown[]) => source.replace(/\{(\d+)\}/g, (_, i: string) => String(items[Number(i)]));
@@ -31,18 +35,18 @@ test('Claude Code version: only a plain three-number version survives, from `cla
 });
 
 test('link failures become a category: the 2.1.319 refusal is "arguments", a timeout is "timeout", the text itself is never kept', () => {
-  const real = '没能自动接上你的 Claude Code（Invalid environment variable format: soft-hearts-next-dev, environment variables should be added as: -e KEY1=value1 -e KEY2=value2）。可以复制下面的命令自己运行一次。';
+  const real = `没能自动接上你的 Claude Code（Invalid environment variable format: ${PRODUCT.channelServers.development}, environment variables should be added as: -e KEY1=value1 -e KEY2=value2）。可以复制下面的命令自己运行一次。`;
   assert.equal(classifyLinkFailure(real), 'arguments');
   assert.equal(classifyLinkFailure('没能自动接上你的 Claude Code（没有在时限内结束）。可以复制下面的命令自己运行一次。'), 'timeout');
   assert.equal(classifyLinkFailure('没能自动接上你的 Claude Code（spawn C:\\Users\\yourname\\x\\claude.exe ENOENT）。'), 'cannot-start');
   assert.equal(classifyLinkFailure('没能自动接上你的 Claude Code（EACCES: permission denied, open .claude.json）。'), 'permission');
   assert.equal(classifyLinkFailure('没能自动接上你的 Claude Code（退出码 1）。'), 'exit-code');
-  assert.equal(classifyLinkFailure('没能在配置目录里记下改动进度，为了不弄丢登记，这次没有改 soft-hearts-next。'), 'journal');
-  assert.equal(classifyLinkFailure('soft-hearts-next 刚被别的登记占用了（不是这个配置自动登记的），没有动它。'), 'name-taken');
-  assert.equal(classifyLinkFailure('没能把 soft-hearts-next 改成这个版本（退出码 1）。原来的登记没动。'), 'repoint');
+  assert.equal(classifyLinkFailure(`没能在配置目录里记下改动进度，为了不弄丢登记，这次没有改 ${PRODUCT.channelServers.stable}。`), 'journal');
+  assert.equal(classifyLinkFailure(`${PRODUCT.channelServers.stable} 刚被别的登记占用了（不是这个配置自动登记的），没有动它。`), 'name-taken');
+  assert.equal(classifyLinkFailure(`没能把 ${PRODUCT.channelServers.stable} 改成这个版本（退出码 1）。原来的登记没动。`), 'repoint');
   assert.equal(classifyLinkFailure('something nobody anticipated'), 'other');
   assert.equal(classifyLinkFailure(undefined), 'other');
-  for (const failure of LINK_FAILURES) assert.ok(linkExplanation('failed', failure).includes('没能自动接上你的 Claude Code'));
+  for (const failure of LINK_FAILURES) assert.ok(linkExplanation('failed', failure).includes(`没能自动接上你的 ${PROGRAM}`));
 });
 
 // ------------------------------------------------------------------ the journal line
@@ -69,12 +73,13 @@ test('journal line: closed state, failure only on failed, a hostile version is d
 test('journal line reads in both languages and holds no path or command', () => {
   const entry = buildJournalEntry({ type: 'claude-link', characterId: null, state: 'failed', failure: 'arguments', version: '2.1.319', trigger: 'manual' }, AT)!;
   const zh = describeJournalEntry(entry, plain);
-  assert.match(zh, /内部通道没能接上你的 Claude Code（Claude Code 不认我们给它的命令参数/);
+  assert.match(zh, new RegExp(`内部通道没能接上你的 ${PROGRAM}（${PROGRAM} 不认我们给它的命令参数`));
   assert.match(zh, /Claude Code 2\.1\.319，你点了重新接上/);
   setUiLanguage('en');
   try {
     const en = describeJournalEntry(entry, uiText);
-    assert.match(en, /could not link to your Claude Code \(Claude Code rejected the command arguments/);
+    const program = SLOT_AGENTS.channel.program.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    assert.match(en, new RegExp(`could not link to your ${program} \\(${program} rejected the command arguments`));
     assert.ok(!/[\u4e00-\u9fff]/u.test(en), en);
     const unknown = describeJournalEntry(buildJournalEntry({ type: 'claude-link', characterId: null, state: 'linked', trigger: 'auto' }, AT)!, uiText);
     assert.match(unknown, /linked \(version unknown, automatic check\)/);
@@ -100,9 +105,9 @@ function input(over: Partial<DiagnosticsInput> = {}): DiagnosticsInput {
 
 test('the block: versions, system, channel and link state with its explanation, the last problems with times', () => {
   const text = formatDiagnostics(input());
-  assert.match(text, /^soft hearts diagnostics\napp: 0\.9\.4 \(commit cf3c35ba1234\), channel stable\nsystem: Windows 11 10\.0\.28000, arm64\nClaude Code: 2\.1\.319\n/);
+  assert.match(text, new RegExp(`^soft hearts diagnostics\\napp: 0\\.9\\.4 \\(commit cf3c35ba1234\\), channel stable\\nsystem: Windows 11 10\\.0\\.28000, arm64\\n${PROGRAM}: 2\\.1\\.319\\n`));
   assert.match(text, /internal channel: 三方互通 on, channel open/);
-  assert.match(text, /link state: failed \(arguments\)\nlink meaning: 没能自动接上你的 Claude Code：Claude Code 不认我们给它的命令参数/);
+  assert.match(text, new RegExp(`link state: failed \\(arguments\\)\\nlink meaning: 没能自动接上你的 ${PROGRAM}：${PROGRAM} 不认我们给它的命令参数`));
   assert.match(text, new RegExp(`link last checked: ${diagnosticTime(AT - 60_000)}`));
   assert.match(text, /recent problems \(last 4, oldest first\):/);
   const list = text.split('\n').filter(line => line.startsWith('- '));
@@ -116,7 +121,7 @@ test('unknowns say unknown, a link never checked says so, a journal that is off 
     os: { platform: 'plan9', release: 'weird', arch: 'mips' } }));
   assert.match(text, /app: unknown \(commit unknown\), channel unknown/);
   assert.match(text, /system: unknown OS unknown version, unknown arch/);
-  assert.match(text, /Claude Code: unknown/);
+  assert.match(text, new RegExp(`${PROGRAM}: unknown`));
   assert.match(text, /link state: not checked in this run/);
   assert.match(text, /the experience log is off, so none are listed/);
   assert.equal(formatDiagnostics(input({ entries: [] })).includes('recent problems: none in the recent log'), true);
@@ -192,8 +197,8 @@ async function withHost(t: test.TestContext, linker: () => Promise<{ state: any;
 
 test('a finished link check is handed to the journal with a category and the version, and the diagnostics block carries it', async t => {
   const checks: unknown[] = [];
-  const message = '没能自动接上你的 Claude Code（Invalid environment variable format: soft-hearts-next）。可以复制下面的命令自己运行一次。';
-  const host = await withHost(t, async () => ({ state: 'failed', name: 'soft-hearts-next', message, claudeVersion: '2.1.319' }), checks);
+  const message = `没能自动接上你的 Claude Code（Invalid environment variable format: ${PRODUCT.channelServers.stable}）。可以复制下面的命令自己运行一次。`;
+  const host = await withHost(t, async () => ({ state: 'failed', name: `${PRODUCT.channelServers.stable}`, message, claudeVersion: '2.1.319' }), checks);
   await host.init();
   await host.relinkClaudeCode();
   assert.deepEqual(checks, [{ state: 'failed', failure: 'arguments', version: '2.1.319', trigger: 'manual', at: AT }]);
@@ -205,7 +210,7 @@ test('a finished link check is handed to the journal with a category and the ver
   assert.match(text, /app: 0\.9\.4 \(commit cf3c35ba12\), channel dev/);
   assert.match(text, /system: Windows 11 10\.0\.22631, x64/);
   assert.match(text, /link state: failed \(arguments\)/);
-  assert.ok(!text.includes('Invalid environment') && !text.includes('soft-hearts-next'), text);
+  assert.ok(!text.includes('Invalid environment') && !text.includes(`${PRODUCT.channelServers.stable}`), text);
 });
 
 test('a linker that throws is a failed check; a journal that throws never undoes the check', async t => {

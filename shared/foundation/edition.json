@@ -1,0 +1,69 @@
+{
+  "about": "What this edition is: the names the user sees and the user's data lives under, and which agent is plugged into each slot of the brain interface, with its model names; and the features this edition does not have at all (lacks: words from a closed list that only take a feature away). Names only: no switch, default or limit can be written here (shared/foundation/edition.mjs refuses any other field). An edition of soft hearts replaces the values; nothing that reads them changes.",
+  "schema": 1,
+  "id": "gem",
+  "product": {
+    "name": "soft hearts gem",
+    "packageName": "soft-hearts-gem",
+    "appId": "io.softhearts.gem",
+    "profileFolders": {
+      "stable": "soft-hearts-gem",
+      "development": "soft-hearts-gem-dev"
+    },
+    "shortcuts": {
+      "stable": "soft hearts gem - 稳定版.lnk",
+      "development": "soft hearts gem - 最新开发版.lnk",
+      "source": "soft hearts gem.lnk"
+    },
+    "channelServers": {
+      "stable": "soft-hearts-gem",
+      "development": "soft-hearts-gem-dev"
+    }
+  },
+  "agents": {
+    "antigravity": {
+      "name": "Antigravity",
+      "program": "Antigravity CLI",
+      "command": "agy",
+      "models": {
+        "chat": "gemini-4-hydrogen-low",
+        "chatLabel": "Hydrogen low (agy) · 3.5 Flash-Lite (API key)",
+        "small": "gemini-4-hydrogen-low",
+        "picture": "gemini-4-hydrogen-low",
+        "choices": {
+          "gemini-4-hydrogen": "Gemini 4 Hydrogen low",
+          "gemini-4-hydrogen-medium": "Gemini 4 Hydrogen medium",
+          "gemini-4-hydrogen-high": "Gemini 4 Hydrogen high"
+        }
+      }
+    },
+    "gemini": {
+      "name": "Gemini",
+      "program": "Gemini API",
+      "command": "gemini-api",
+      "signIn": "api-key",
+      "models": {
+        "chat": "gemini-3.5-flash-lite",
+        "chatLabel": "Gemini 3.5 Flash-Lite",
+        "small": "gemini-3.5-flash-lite",
+        "picture": "gemini-3.5-flash-lite",
+        "choices": {
+          "gemini-4-hydrogen": "Gemini 4 Hydrogen low",
+          "gemini-4-hydrogen-medium": "Gemini 4 Hydrogen medium",
+          "gemini-4-hydrogen-high": "Gemini 4 Hydrogen high"
+        },
+        "pictures": ["gemini-4-hydrogen", "gemini-4-hydrogen-medium", "gemini-4-hydrogen-high"]
+      }
+    }
+  },
+  "slots": {
+    "chat": "antigravity",
+    "smallCalls": "antigravity",
+    "channel": "antigravity",
+    "tasks": "gemini"
+  },
+  "lacks": [
+    "tasks",
+    "assistant"
+  ]
+}

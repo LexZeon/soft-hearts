@@ -6,6 +6,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { resolveInstalledDesktopChannel } from '../electron/desktop-channel';
 
+import { EDITION } from '../shared/foundation/edition.mjs';
+/** I-246 step 4: the product's names come from the edition file (scripts/dev/edition-literals.mjs). */
+const PRODUCT = EDITION.product;
 const hash = (bytes: string | Buffer) => createHash('sha256').update(bytes).digest('hex');
 async function fixture() {
   const temporary = await mkdtemp(path.join(os.tmpdir(), 'soft-native-channel-'));
@@ -16,7 +19,7 @@ async function fixture() {
   const install = async (channel: 'stable' | 'development', versionId: string) => {
     const versionRoot = path.join(root, 'release', channel, versionId), bundle = path.join(versionRoot, 'win-arm64-unpacked');
     await mkdir(path.join(bundle, 'resources'), { recursive: true });
-    const executable = path.join(bundle, 'soft hearts next.exe'), asar = path.join(bundle, 'resources', 'app.asar');
+    const executable = path.join(bundle, `${PRODUCT.name}.exe`), asar = path.join(bundle, 'resources', 'app.asar');
     await writeFile(executable, 'synthetic executable bytes, never run'); await writeFile(asar, 'synthetic raw archive bytes');
     const manifest = { version: 1, entryKind: 'native-product-v1', channel, versionId, platform: 'win32', arch: 'arm64',
       executable: path.relative(root, executable).replaceAll('\\', '/'), exeSha256: hash(await readFile(executable)), asarSha256: hash(await readFile(asar)) };
@@ -102,7 +105,7 @@ test('a managed install of the Codex executable name or a profile reference to t
 });
 
 test('unmanaged portable launches preserve the original path; requested managed channels require a managed product', () => {
-  const input = { executable: path.resolve('portable/soft hearts next.exe'), packaged: true, platform: 'win32', defaultProfile: path.resolve('default') };
+  const input = { executable: path.resolve(`portable/${PRODUCT.name}.exe`), packaged: true, platform: 'win32', defaultProfile: path.resolve('default') };
   assert.equal(resolveInstalledDesktopChannel(input), null);
   assert.throws(() => resolveInstalledDesktopChannel({ ...input, requestedChannel: 'stable' }), /outside an immutable/);
   assert.equal(resolveInstalledDesktopChannel({ ...input, platform: 'darwin' }), null);

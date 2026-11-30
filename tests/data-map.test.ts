@@ -3,6 +3,7 @@
 // 'delete' row from real stores, only for her; "允许记录" off clears its rows; (iii) a card export carries nothing private; (iv, now in tests/experience-backup-data-map.test.ts: the maintainer's
 // profile backup carries every row marked "in backup") and the Chinese record shows exactly this table.
 import assert from 'node:assert/strict';
+import { existsSync, readFileSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -11,6 +12,7 @@ import { CharacterCardStore } from '../electron/cards/character-cards';
 import { forgetCharacterMemories, forgettableProviderScopes } from '../electron/cards/character-forget';
 import { CharacterResponseService, CharacterResponseStore } from '../electron/cards/character-response';
 import { CompanionService, memoryProviderScope } from '../electron/brain/companion';
+import { EDITION_ROWS } from '../electron/foundation/data-map-rows-edition';
 import { DATA_MAP, characterForgetIds, recordingOffIds, recycleIds, renderDataMapMarkdown, type DataStoreRow } from '../electron/foundation/data-map';
 import type { RecycleRegistry } from '../electron/memory/recycle/ports';
 import { FeedRecognitionStore } from '../electron/senses/feed-recognition/store';
@@ -23,10 +25,27 @@ import { RpsStore } from '../electron/initiative/rps/store';
 import { SongMemoryHost } from '../electron/senses/song-memory';
 import { UpcomingStore } from '../electron/memory/upcoming/store';
 import { UserProfileStore, userProfileScopeId } from '../electron/memory/user-profile';
+import { DEVELOPMENT_PROFILE_FOLDER, STABLE_PROFILE_FOLDER } from '../scripts/lib/app-identity.mjs';
 import { defaultCharacterMoodTemplate } from '../shared/cards/character-cards';
+import { EDITION } from '../shared/foundation/edition.mjs';
+import { skipUnlessClaudeEdition } from './helpers/edition-skips';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
+const PRODUCT = EDITION.product;
 const rows: readonly DataStoreRow[] = DATA_MAP;
+
+/**
+ * I-246 (gem found it, 2026-11-28): names an edition's own chat block writes outside the profile (its working folder, the system tools it
+ * runs), each with why, in scripts/editions/<edition id>/not-profile-data.json; none on the Claude edition. They join the list below and
+ * are held to it the same way (a name the code no longer has fails too).
+ */
+function editionNotProfileData(): Record<string, string> {
+  const file = path.join(ROOT, 'scripts', 'editions', EDITION.id, 'not-profile-data.json');
+  if (!existsSync(file)) return {};
+  const listed: unknown = JSON.parse(readFileSync(file, 'utf8'));
+  assert.ok(listed && typeof listed === 'object' && !Array.isArray(listed) && Object.values(listed).every(why => typeof why === 'string' && why.length >= 10), `${file}: names with why`);
+  return listed as Record<string, string>;
+}
 
 // ---- (i) the scan: every persisted name in the code is in the table ----
 
@@ -39,8 +58,8 @@ const NOT_PROFILE_DATA: Readonly<Record<string, string>> = {
   '*-manifest.json': 'desktop channel manifests (workspace)', '.local/desktop-entry-maintenance': 'workspace maintenance folder', 'receipt-*.json': 'workspace maintenance receipts',
   '.local': 'the app folder\'s own .local folder (workspace)', 'first-language.txt': 'I-219: the install-time language hint in the app folder (.local), read once and deleted; not profile data',
   'desktop-profile.json': 'workspace release file', 'desktop-development-profile.json': 'workspace release file',
-  'soft-hearts-claude': 'the profile folder name itself', 'soft-hearts-claude-dev': 'the profile folder name itself',
-  'soft-hearts-claude/assistant': 'OS temp folder of the assistant', 'soft-hearts-claude/components': 'components (outside the profile: row components)',
+  [PRODUCT.profileFolders.stable]: 'the profile folder name itself', [PRODUCT.profileFolders.development]: 'the profile folder name itself',
+  [`${PRODUCT.profileFolders.stable}/assistant`]: 'OS temp folder of the assistant', [`${PRODUCT.profileFolders.stable}/components`]: 'components (outside the profile: row components)',
   'soft-hearts-diagnostics': 'outside the profile: row color-block-log',
   'near-misses.jsonl': 'row color-block-log (outside)', 'started.json': 'row color-block-log (outside)', 'README.txt': 'row color-block-log (outside)',
   'asr': 'component folder (outside)', 'asr/asr-v*': 'component folder (outside)', 'pose-v*': 'component folder (outside)', 'face': 'component folder (outside)',
@@ -66,6 +85,7 @@ const NOT_PROFILE_DATA: Readonly<Record<string, string>> = {
   '.*.tmp': 'a temporary file in the folder the user chose for her (outside the profile)', '.*.restore.tmp': 'a temporary file in the folder the user chose for her',
   '.staging-*-v*-*': 'component staging (outside)',
   'soft-hearts-wait': 'OS temp folder of a launch waiting for a quitting instance (I-182; its own Chromium data, never the profile)',
+  ...editionNotProfileData(),
 };
 
 function globRegex(pattern: string): RegExp {
@@ -128,7 +148,10 @@ function topLevelArgs(src: string, open: number): string[] {
   return args;
 }
 /** Every file or folder name the main-process code may persist: path.join literals, *_FILE / *_FOLDER constants, JSON file names. */
-function namesIn(src: string): string[] {
+function namesIn(text: string): string[] {
+  // I-246: the profile folder names come from the edition file through these constants; read them as the names they are.
+  const src = text.replace(/\bSTABLE_PROFILE_FOLDER\b(?!\s*[:=])/g, `'${STABLE_PROFILE_FOLDER}'`)
+    .replace(/\bDEVELOPMENT_PROFILE_FOLDER\b(?!\s*[:=])/g, `'${DEVELOPMENT_PROFILE_FOLDER}'`);
   const out: string[] = [];
   for (let at = src.indexOf('path.join('); at >= 0; at = src.indexOf('path.join(', at + 1)) {
     const args = topLevelArgs(src, at + 'path.join'.length).slice(1);
@@ -197,7 +220,9 @@ test('I-144 the recycle column: every row a deletion removes is kept by the bin 
     else assert.equal(row.recycleWhy, undefined, row.id);
     if (row.recycle === 'take') assert.ok(row.holdsUserData || row.characterForget === 'with-card' || row.id === 'memory-scopes' || row.id === 'upcoming-marks', row.id);
   }
-  assert.deepEqual(rows.filter(row => row.recycle === 'skip').map(row => row.id), ['watch-screens', 'reminders', 'voiceprint']); // Unbound v1 step 3: a voiceprint is deleted for good; I-188: a reminder too
+  // I-246 fifth batch: the pin is about the shared rows; an edition block's own rows (data-map-rows-edition.ts) follow every rule above.
+  const shared = rows.filter(row => !(EDITION_ROWS as readonly DataStoreRow[]).some(own => own.id === row.id));
+  assert.deepEqual(shared.filter(row => row.recycle === 'skip').map(row => row.id), ['watch-screens', 'reminders', 'voiceprint']); // Unbound v1 step 3: a voiceprint is deleted for good; I-188: a reminder too
   assert.equal(rows.some(row => row.characterForget === 'pending' || row.recordingOff === 'pending'), false, 'every 待用户定 of 2026-11-16 is decided');
 });
 
@@ -398,8 +423,15 @@ test('(iii) exporting a card never carries a private row, a path or the profile 
 
 // ---- the record shows exactly this table ----
 
-test('docs/data-map.md shows the current table', async () => {
+test('docs/data-map.md shows the current table', { skip: skipUnlessClaudeEdition() }, async () => {
   const doc = await readFile(path.join(ROOT, 'docs', 'data-map.md'), 'utf8');
   assert.ok(doc.replace(/\r\n/g, '\n').includes(renderDataMapMarkdown()),
     'regenerate the table: node node_modules/tsx/dist/cli.mjs scripts/dev/data-map-table.ts, and paste it into docs/data-map.md');
+});
+
+test('I-246 fifth batch: an edition block\'s own rows are in the table, with ids of their own; the Claude edition has none', () => {
+  const own = EDITION_ROWS as readonly DataStoreRow[];
+  for (const row of own) assert.ok(rows.includes(row), `${row.id} is in the data map`);
+  assert.equal(new Set(rows.map(row => row.id)).size, rows.length, 'no edition row takes a shared row\'s id');
+  if (EDITION.id === 'claude') assert.equal(own.length, 0, 'the Claude edition keeps nothing of an edition block');
 });

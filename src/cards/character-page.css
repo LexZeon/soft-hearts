@@ -101,6 +101,7 @@
 .recently-deleted-list li { display:flex; flex-wrap:wrap; align-items:center; gap:8px; line-height:1.7; }
 .recently-deleted-list li span { flex:1 1 220px; overflow-wrap:anywhere; }
 .recently-deleted-list button.danger { color:#e3a89a; }
+.recently-deleted-list li .character-tile-confirm { flex:1 1 100%; }
 .recently-deleted output:empty { display:none; }
 
 /* I-208 档案: one character's archive under the wall (read only). */

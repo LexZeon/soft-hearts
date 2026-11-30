@@ -1,5 +1,5 @@
 import type { AgentCallOutcome, AgentExposedTier, AgentPolicyTier } from '../../../shared/safety/agent-channel';
-import { ASSISTANT_NAME } from '../../../shared/foundation/assistant-name';
+import { SLOT_AGENTS } from '../../../shared/foundation/edition.mjs';
 
 export type AgentErrorCode =
   | 'channel_off' | 'unknown_tool' | 'invalid_input' | 'not_exposed' | 'unavailable'
@@ -68,7 +68,7 @@ export function dialogWordsLine(words: string, decline = '拒绝'): string {
   // Only reachable from a caller that skipped the length check: say plainly that the rest is missing instead of cutting silently.
   const shown = chars.length > AGENT_DIALOG_WORDS_LIMIT
     ? `${chars.slice(0, AGENT_DIALOG_WORDS_LIMIT).join('')}……（后面还有 ${chars.length - AGENT_DIALOG_WORDS_LIMIT} 字没显示）` : plain;
-  return `你在 ${ASSISTANT_NAME} 里说：「${shown}」\n这句话是 ${ASSISTANT_NAME} 转过来的，soft hearts 没法核对；如果你没这么说过，请点「${decline}」。`;
+  return `你在 ${SLOT_AGENTS.channel.name} 里说：「${shown}」\n这句话是 ${SLOT_AGENTS.channel.name} 转过来的，soft hearts 没法核对；如果你没这么说过，请点「${decline}」。`;
 }
 
 /**
@@ -326,7 +326,7 @@ export class AgentToolRegistry {
     const notice = (_prepared: unknown) => {
       try { this.options.notice?.(definition!.name, definition!.title, detail); } catch { /* A missing window must not block the notice-less path. */ }
     };
-    if (!this.isEnabled()) return finish('denied', failure('channel_off', `soft hearts 的内部通道已关闭。请在控制窗口「隐私与设置」→「${ASSISTANT_NAME} 内部通道」打开“允许 ${ASSISTANT_NAME} 通过内部通道操作 soft hearts”。`));
+    if (!this.isEnabled()) return finish('denied', failure('channel_off', `soft hearts 的内部通道已关闭。请在控制窗口「隐私与设置」→「${SLOT_AGENTS.channel.name} 内部通道」打开“允许 ${SLOT_AGENTS.channel.name} 通过内部通道操作 soft hearts”。`));
     if (!definition) return finish('invalid', failure('unknown_tool', '没有这个工具。'));
     let prepared: unknown;
     let userWords = '';
@@ -345,7 +345,7 @@ export class AgentToolRegistry {
       return finish('invalid', error instanceof AgentToolError ? failure(error.code, error.message) : failure('invalid_input', '参数不正确。'));
     }
     if (!live()) return closed();
-    if (tier === 'never') return finish('denied', failure('not_exposed', `这个操作不开放给 ${ASSISTANT_NAME}。`));
+    if (tier === 'never') return finish('denied', failure('not_exposed', `这个操作不开放给 ${SLOT_AGENTS.channel.name}。`));
     // I-014 + I-025: with 三方互通 on, the user's own words in the conversation are the consent: the call
     // must carry them (userWords) or nothing happens; no dialog either way. The notice shows what happened.
     // 敏感操作弹窗: a sensitive one (alwaysConfirm, or alwaysConfirmFor this request) still needs the words and then

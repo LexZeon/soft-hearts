@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { lstat, readFile, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { withPlainIdList } from './lnk-plain-path';
-import { appUserModelId, isOwnExecutable, isOwnShortcut, shortcutName, type DesktopChannel } from '../scripts/lib/app-identity.mjs';
+import { PRODUCT_NAME, appUserModelId, isOwnExecutable, isOwnShortcut, shortcutName, type DesktopChannel } from '../scripts/lib/app-identity.mjs';
 
 /** Created only after the host has verified its own immutable bundle and profile. */
 export interface VerifiedDesktopEntry {
@@ -53,7 +53,7 @@ export class DesktopShortcutError extends Error {
   }
 }
 
-const DESCRIPTIONS: Record<DesktopChannel, string> = { stable: 'soft hearts next · 稳定版', development: 'soft hearts next · 最新开发版' };
+const DESCRIPTIONS: Record<DesktopChannel, string> = { stable: PRODUCT_NAME + ' · 稳定版', development: PRODUCT_NAME + ' · 最新开发版' };
 const MAX_LINK_BYTES = 1024 * 1024;
 /** A replaced link travels back inside the receipt; real links are a few KB. */
 const MAX_PREVIOUS_BYTES = 32 * 1024;

@@ -15,6 +15,8 @@ class Element {
   className = '';
   textContent = '';
   disabled = false;
+  hidden = false;
+  type = '';
   dataset: Record<string, string> = {};
   private fieldValue = '';
   readonly classList = { add: (...names: string[]) => { this.className = [...new Set([...this.className.split(' ').filter(Boolean), ...names])].join(' '); } };
@@ -239,4 +241,61 @@ test('I-021: a note written meanwhile shows up on refresh, a count change leaves
   const g = fixture();
   try { await g.panel.init(); openOldRecord(g.root); await flush(); assert.ok(!all(g.root).some(node => node.id === 'memory-note')); }
   finally { g.restore(); }
+});
+
+// 2026-11-26 (owner: "可以，提示一句"): after a chat is deleted, one plain sentence says her look-backs and diary may still mention it. Nothing of hers is
+// deleted or marked. It shows once per deletion, after it is done (not as another dialog), and only when the host says something of hers exists.
+const SENTENCE = '她写过的回顾和日记里可能还提到这段，可以去那里删。';
+const residueOf = (root: Element): Element => all(root).find(node => node.className.split(' ').includes('memory-residue'))!;
+const shown = (root: Element): string => { const node = residueOf(root); return node.hidden ? '' : all(node).slice(1).map(child => child.textContent).join(''); };
+async function deleteOpenRecord(root: Element): Promise<void> { byId(root, 'memory-delete').click(); byId(root, 'memory-delete').click(); await flush(); }
+
+test('2026-11-26: deleting a chat while her writing exists says once where it may still be mentioned; "那里" leads to her diary and look-backs', async () => {
+  const opened: string[] = [], removed: string[] = [];
+  const f = fixture({ async remove(id) { removed.push(id); return { herWriting: true }; }, openHerWriting: () => { opened.push('diary'); } });
+  try {
+    await f.panel.init(); openOldRecord(f.root); await flush();
+    assert.equal(shown(f.root), '', 'nothing before a deletion');
+    byId(f.root, 'memory-delete').click(); await flush();
+    assert.equal(shown(f.root), '', 'the confirmation step is not the place for it: it comes after the deletion is done');
+    byId(f.root, 'memory-delete').click(); await flush();
+    assert.deepEqual(removed, [summary.id]);
+    assert.equal(shown(f.root), SENTENCE);
+    const link = all(residueOf(f.root)).find(node => node.tagName === 'button')!;
+    assert.equal(link.textContent, '那里'); link.click();
+    assert.deepEqual(opened, ['diary']);
+    openOldRecord(f.root); await flush();
+    assert.equal(shown(f.root), '', 'the next thing the user does clears it');
+    await deleteOpenRecord(f.root);
+    assert.equal(shown(f.root), SENTENCE, 'a second deletion says it again, still once (not doubled)');
+    assert.deepEqual(f.errors, []);
+  } finally { f.restore(); }
+});
+
+test('2026-11-26: no sentence when nothing of hers exists (the host says false, or says nothing); without a way to open the page "那里" is plain text', async () => {
+  for (const answer of [{ herWriting: false }, {}, undefined]) {
+    const f = fixture({ async remove() { return answer; } });
+    try { await f.panel.init(); openOldRecord(f.root); await flush(); await deleteOpenRecord(f.root); assert.equal(shown(f.root), '', JSON.stringify(answer)); assert.equal(residueOf(f.root).hidden, true); }
+    finally { f.restore(); }
+  }
+  const plain = fixture({ async remove() { return { herWriting: true }; } });
+  try {
+    await plain.panel.init(); openOldRecord(plain.root); await flush(); await deleteOpenRecord(plain.root);
+    assert.equal(shown(plain.root), SENTENCE);
+    assert.ok(!all(residueOf(plain.root)).some(node => node.tagName === 'button'), 'no link without a page to open');
+  } finally { plain.restore(); }
+});
+
+test('2026-11-26: a deletion that fails shows no sentence; the English sentence reads naturally and leaves no Chinese', async () => {
+  const failing = fixture({ async remove() { throw new Error('这次没删成'); } });
+  try { await failing.panel.init(); openOldRecord(failing.root); await flush(); await deleteOpenRecord(failing.root); assert.equal(shown(failing.root), ''); assert.equal(failing.errors.length, 1); }
+  finally { failing.restore(); }
+  registerUiMessages({ en: ENGLISH_TASKS_UI_COPY, 'zh-CN': {} }); setUiLanguage('en');
+  const f = fixture({ async remove() { return { herWriting: true }; }, openHerWriting: () => {} });
+  try {
+    await f.panel.init(); openOldRecord(f.root); await flush(); await deleteOpenRecord(f.root);
+    assert.equal(shown(f.root), 'Her look-backs and diary may still mention this chat; you can delete them there.');
+    assert.ok(!/[㐀-鿿]/u.test(shown(f.root)));
+    assert.equal(all(residueOf(f.root)).find(node => node.tagName === 'button')!.textContent, 'there');
+  } finally { f.restore(); setUiLanguage('zh-CN'); }
 });

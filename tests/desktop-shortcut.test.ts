@@ -8,9 +8,12 @@ import os from 'node:os';
 import path from 'node:path';
 import { DesktopShortcutError, installOwnDesktopShortcut, type DesktopShortcutDetails, type DesktopShortcutShell, type VerifiedDesktopEntry } from '../electron/desktop-shortcut';
 
+import { EDITION } from '../shared/foundation/edition.mjs';
+/** I-246 step 4: the product's names come from the edition file (scripts/dev/edition-literals.mjs). */
+const PRODUCT = EDITION.product;
 const digest = (value: string | Buffer) => createHash('sha256').update(value).digest('hex');
 const CODEX_LINKS = ['soft hearts.lnk', 'soft hearts - 完整交付版.lnk'];
-const LINKS = { stable: 'soft hearts next - 稳定版.lnk', development: 'soft hearts next - 最新开发版.lnk' } as const;
+const LINKS = { stable: `${PRODUCT.shortcuts.stable}`, development: `${PRODUCT.shortcuts.development}` } as const;
 type Channel = keyof typeof LINKS;
 
 async function fixture(run: (f: { entry: (channel: Channel) => VerifiedDesktopEntry; desktopDirectory: string; link: (channel: Channel) => string }) => Promise<void>): Promise<void> {
@@ -23,7 +26,7 @@ async function fixture(run: (f: { entry: (channel: Channel) => VerifiedDesktopEn
     const versionId = 'a'.repeat(64);
     const entry = (channel: Channel): VerifiedDesktopEntry => ({
       kind: 'verified-own-desktop-entry-v1', channel, workspaceRoot: root, desktopDirectory,
-      executable: path.join(root, 'release', channel, versionId, 'win-arm64-unpacked', 'soft hearts next.exe'),
+      executable: path.join(root, 'release', channel, versionId, 'win-arm64-unpacked', `${PRODUCT.name}.exe`),
       profile: path.join(root, 'profile 中文 & spaces'), versionId, manifestSha256: 'b'.repeat(64),
       asarSha256: 'c'.repeat(64), ownerMarker: 'd'.repeat(24),
     });
@@ -62,8 +65,8 @@ test('a missing channel link is created once with the exact verified details and
     const receipt = await installOwnDesktopShortcut(entry(channel), fake.shell);
     const executable = entry(channel).executable, args = '--soft-hearts-channel=' + channel;
     assert.deepEqual(fake.calls, [{ link: link(channel), operation: 'create', details: { target: executable, cwd: path.win32.dirname(executable), args,
-      description: channel === 'stable' ? 'soft hearts next · 稳定版' : 'soft hearts next · 最新开发版', icon: executable, iconIndex: 0,
-      appUserModelId: channel === 'stable' ? 'io.softhearts.next' : 'io.softhearts.next.dev' } }]);
+      description: channel === 'stable' ? `${PRODUCT.name} · 稳定版` : `${PRODUCT.name} · 最新开发版`, icon: executable, iconIndex: 0,
+      appUserModelId: channel === 'stable' ? `${PRODUCT.appId}` : `${PRODUCT.appId}.dev` } }]);
     assert.deepEqual(receipt, { kind: `native-${channel}-shortcut-v1`, channel, manifestSha256: 'b'.repeat(64), executable, shortcutPath: link(channel),
       shortcutSha256: digest(await readFile(link(channel))), targetPath: executable, arguments: args, previous: null });
     assert.deepEqual((await readdir(desktopDirectory)).sort(), [...before, LINKS[channel]].sort());

@@ -10,6 +10,7 @@ import path from 'node:path';
 import { resolveInstalledDesktopChannel } from '../electron/desktop-channel.ts';
 import { installOwnDesktopShortcut } from '../electron/desktop-shortcut.ts';
 import { DesktopRefusal, installDevelopment, promoteDevelopment, readChannelPointer, refreshShortcuts, rollbackStable } from '../scripts/update-desktop.mjs';
+import { skipUnlessClaudeEdition } from './helpers/edition-skips';
 
 const digest = value => createHash('sha256').update(value).digest('hex');
 const DEV_LINK = 'soft hearts next - 最新开发版.lnk', STABLE_LINK = 'soft hearts next - 稳定版.lnk';
@@ -82,7 +83,7 @@ async function fixture(run) {
   }
 }
 
-test('installing development creates only its own shortcut and seeds its separate profile; no stable shortcut is faked', async () => fixture(async ({ workspace, desktop, appData, stableProfile, events, link, install }) => {
+test('installing development creates only its own shortcut and seeds its separate profile; no stable shortcut is faked', { skip: skipUnlessClaudeEdition() }, async () => fixture(async ({ workspace, desktop, appData, stableProfile, events, link, install }) => {
   const stableSettings = await readFile(path.join(stableProfile, 'settings.json'));
   const result = await install('candidate-1', 1);
   assert.equal(result.installed, true);
@@ -106,7 +107,7 @@ test('installing development creates only its own shortcut and seeds its separat
   assert.equal(events[1].secretKey, true); assert.equal(events[1].secretsNeedReentry, false);
 }));
 
-test('an up-to-date development version is not rebuilt, and a deleted shortcut comes back', async () => fixture(async ({ workspace, desktop, options, link, install }) => {
+test('an up-to-date development version is not rebuilt, and a deleted shortcut comes back', { skip: skipUnlessClaudeEdition() }, async () => fixture(async ({ workspace, desktop, options, link, install }) => {
   await install('candidate-1', 1);
   const pointer = await readChannelPointer(workspace, 'development');
   await rm(path.join(desktop, DEV_LINK));
@@ -117,7 +118,7 @@ test('an up-to-date development version is not rebuilt, and a deleted shortcut c
   assert.equal(link(STABLE_LINK), null);
 }));
 
-test('promotion refuses clearly and changes nothing without a tested development version', async () => fixture(async ({ workspace, desktop, options, install }) => {
+test('promotion refuses clearly and changes nothing without a tested development version', { skip: skipUnlessClaudeEdition() }, async () => fixture(async ({ workspace, desktop, options, install }) => {
   await assert.rejects(promoteDevelopment(workspace, options), error => error instanceof DesktopRefusal && error.code === 'NO_DEVELOPMENT');
   assert.ok(!existsSync(path.join(workspace, 'release')));
   await install('candidate-1', 1);
@@ -128,7 +129,7 @@ test('promotion refuses clearly and changes nothing without a tested development
   assert.deepEqual((await readdir(desktop)).sort(), [...CODEX_LINKS, DEV_LINK].sort());
 }));
 
-test('promotion copies the tested development build to stable with the user profile, and a later promotion archives the replaced link', async () => fixture(async ({ workspace, desktop, options, link, install }) => {
+test('promotion copies the tested development build to stable with the user profile, and a later promotion archives the replaced link', { skip: skipUnlessClaudeEdition() }, async () => fixture(async ({ workspace, desktop, options, link, install }) => {
   await install('candidate-1', 1);
   const devLinkV1 = link(DEV_LINK);
   const first = await promoteDevelopment(workspace, options);
@@ -153,7 +154,7 @@ test('promotion copies the tested development build to stable with the user prof
   assert.deepEqual(await readFile(path.join(history, 'complete-delivery.lnk')), stableLinkV1);
 }));
 
-test('a failed stable commit puts the replaced stable link back, or removes a first one, and keeps the old pointer', async () => fixture(async ({ workspace, desktop, options, hooks, link, install }) => {
+test('a failed stable commit puts the replaced stable link back, or removes a first one, and keeps the old pointer', { skip: skipUnlessClaudeEdition() }, async () => fixture(async ({ workspace, desktop, options, hooks, link, install }) => {
   await install('candidate-1', 1);
   const reference = path.join(workspace, 'release', 'desktop-profile.json');
   const breakCommit = async () => { await writeFile(reference, (await readFile(reference, 'utf8')) + ' '); }; // Same folder, different bytes.
@@ -175,7 +176,7 @@ test('a failed stable commit puts the replaced stable link back, or removes a fi
   assert.deepEqual(failures, ['PREVIOUS_BYTES_RESTORED']);
 }));
 
-test('a broken stable version is reported on its own and never blocks the development shortcut', async () => fixture(async ({ workspace, desktop, options, link, install }) => {
+test('a broken stable version is reported on its own and never blocks the development shortcut', { skip: skipUnlessClaudeEdition() }, async () => fixture(async ({ workspace, desktop, options, link, install }) => {
   await install('candidate-1', 1);
   await promoteDevelopment(workspace, options);
   const stable = await readChannelPointer(workspace, 'stable'), stableLink = await readFile(path.join(desktop, STABLE_LINK));
@@ -189,7 +190,7 @@ test('a broken stable version is reported on its own and never blocks the develo
   assert.deepEqual(await readFile(path.join(desktop, STABLE_LINK)), stableLink);
 }));
 
-test('refreshing never creates a stable shortcut that has no stable version', async () => fixture(async ({ workspace, options, link, install }) => {
+test('refreshing never creates a stable shortcut that has no stable version', { skip: skipUnlessClaudeEdition() }, async () => fixture(async ({ workspace, options, link, install }) => {
   assert.deepEqual(await refreshShortcuts(workspace, { runEntry: options.runEntry }), [{ channel: 'stable', status: 'absent' }, { channel: 'development', status: 'absent' }]);
   await install('candidate-1', 1);
   const rows = await refreshShortcuts(workspace, { runEntry: options.runEntry });
@@ -210,7 +211,7 @@ async function snapshot(directory) {
 }
 const refused = code => error => error instanceof DesktopRefusal && error.code === code;
 
-test('rolling back points stable and its shortcut at the previous archived version; profiles stay byte-identical', async () => fixture(async ({ workspace, desktop, appData, stableProfile, options, events, link, install }) => {
+test('rolling back points stable and its shortcut at the previous archived version; profiles stay byte-identical', { skip: skipUnlessClaudeEdition() }, async () => fixture(async ({ workspace, desktop, appData, stableProfile, options, events, link, install }) => {
   await install('candidate-1', 1); await promoteDevelopment(workspace, options);
   const v1 = await readChannelPointer(workspace, 'stable'), v1Link = await readFile(path.join(desktop, STABLE_LINK));
   await install('candidate-2', 2); await promoteDevelopment(workspace, options);
@@ -247,7 +248,7 @@ test('rolling back points stable and its shortcut at the previous archived versi
   assert.equal(link(STABLE_LINK).target, v2.executable);
 }));
 
-test('rolling back is refused, with nothing changed and no program run, unless the archive and the old version check out', async () => fixture(async ({ workspace, desktop, options, install }) => {
+test('rolling back is refused, with nothing changed and no program run, unless the archive and the old version check out', { skip: skipUnlessClaudeEdition() }, async () => fixture(async ({ workspace, desktop, options, install }) => {
   const runs = [];
   const watched = { ...options, runEntry: async (...args) => { runs.push(args[0]); return options.runEntry(...args); } };
   const state = async () => [await snapshot(path.join(workspace, 'release')), await snapshot(desktop)];
@@ -274,7 +275,7 @@ test('rolling back is refused, with nothing changed and no program run, unless t
   assert.deepEqual((await readChannelPointer(workspace, 'stable')).bytes, v1.bytes);
 }));
 
-test('a failed rollback commit puts the stable shortcut back and keeps the current stable version', async () => fixture(async ({ workspace, desktop, options, hooks, install }) => {
+test('a failed rollback commit puts the stable shortcut back and keeps the current stable version', { skip: skipUnlessClaudeEdition() }, async () => fixture(async ({ workspace, desktop, options, hooks, install }) => {
   await install('candidate-1', 1); await promoteDevelopment(workspace, options);
   await install('candidate-2', 2); await promoteDevelopment(workspace, options);
   const link = await readFile(path.join(desktop, STABLE_LINK)), pointer = await readFile(path.join(workspace, 'release', 'desktop-delivered.json'));

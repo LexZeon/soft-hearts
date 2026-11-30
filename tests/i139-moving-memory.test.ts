@@ -281,6 +281,30 @@ test('handoff: an answer that arrives after the switch or consent went off is ne
   } finally { rmSync(r.dir, { recursive: true, force: true }); }
 });
 
+// 2026-11-26 sweep (a whole-repository review by another model family, lead #8; docs/claude/2026-11-26-sweep-safety-privacy.md): consent
+// was checked before the day mark was written and after the answer came, but not between: turning 「允许记录」 off while the mark was being
+// written still sent the chat.
+test('sweep #8: consent turned off (or the switch) while the day mark is written: nothing is sent; a record deleted then is not sent', async () => {
+  for (const turnOff of ['consent', 'switch'] as const) {
+    const r = rig({ now: { value: at(5, 9) }, answers: [CHOSEN] });
+    try {
+      const write = r.store.noteHandoff.bind(r.store);
+      r.store.noteHandoff = async (...args: Parameters<typeof write>) => { const done = await write(...args); if (turnOff === 'consent') r.state.consent = false; else r.state.enabled = false; return done; };
+      r.handoff.noteNewProcess(); await r.fire();
+      assert.equal(r.asks.length, 0, `${turnOff} off: the chat is not sent`);
+      assert.equal(r.store.current(scope), null);
+    } finally { rmSync(r.dir, { recursive: true, force: true }); }
+  }
+  const r = rig({ now: { value: at(5, 9) }, answers: ['{"keep":true}'] });
+  try {
+    const write = r.store.noteHandoff.bind(r.store);
+    r.store.noteHandoff = async (...args: Parameters<typeof write>) => { const done = await write(...args); r.state.messages = r.state.messages.filter(m => !m.content.includes('面试')); return done; };
+    r.handoff.noteNewProcess(); await r.fire();
+    assert.equal(r.asks.length, 1);
+    assert.doesNotMatch(r.asks[0]!.prompt, /面试/u, 'a record deleted while the mark was written does not go');
+  } finally { rmSync(r.dir, { recursive: true, force: true }); }
+});
+
 test('handoff: a slow call (150 ms of real time) is waited for by whenIdle, not by a guessed delay', async () => {
   const r = rig({ now: { value: at(5, 9) } });
   try {

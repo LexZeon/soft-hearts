@@ -11,6 +11,8 @@ import { pickTestEntry, parseTestPick, testPickPrompt, TEST_PICK_SYSTEM_PROMPT }
 import { INNER_LOOP_MODEL, quickLineWithClaude, type InnerLoopStream } from '../electron/initiative/inner-loop/model';
 import { buildTestEntries } from '../electron/safety/test-commands/entries';
 import { fakeTestDeps } from './helpers/test-command-fixtures';
+import { SLOT_AGENTS } from '../shared/foundation/edition.mjs';
+const AGENT = SLOT_AGENTS.chat.name;
 
 const settle = () => new Promise<void>(resolve => setImmediate(resolve));
 type Pick = NonNullable<ConstructorParameters<typeof TestCommandHost>[0]['pick']>;
@@ -108,8 +110,8 @@ test('no local match: one model call with the entry list; its pick runs the entr
   assert.deepEqual(h.fake.calls, ['herLife.start:thinking']);
   const texts = h.texts();
   assert.equal(texts.length, 3);
-  assert.match(texts[0], /本地没对上，正在请 Claude 帮忙找入口/u);
-  assert.match(texts[1], /Claude 帮忙选了“想事情”/u);
+  assert.match(texts[0], new RegExp(`本地没对上，正在请 ${AGENT} 帮忙找入口`, 'u'));
+  assert.match(texts[1], new RegExp(`${AGENT} 帮忙选了“想事情”`, 'u'));
   assert.match(texts[2], /已让她开始想事情/u);
   assert.deepEqual(h.written.map(item => JSON.parse(item.line)), [{ at: 1_234_567, entry: 'L2.thinking', via: 'claude' }]);
 });
@@ -118,7 +120,7 @@ test('the model finds nothing, answers with an id outside the list, or fails: a 
   for (const [pick, via, pattern] of [
     [async () => null, 'none', /没找到对应的入口/u],
     [async () => 'D1.delete-everything', 'none', /没找到对应的入口/u],
-    [async () => { throw new Error('offline'); }, 'error', /Claude 现在没能帮忙找入口/u],
+    [async () => { throw new Error('offline'); }, 'error', new RegExp(`${AGENT} 现在没能帮忙找入口`, 'u')],
   ] as [Pick, string, RegExp][]) {
     const h = harness({ pick });
     h.host.accept(7, '测试：随便来点什么');

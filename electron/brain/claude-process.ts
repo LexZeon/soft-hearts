@@ -4,6 +4,10 @@ import os from 'node:os';
 import path from 'node:path';
 import type { StreamEvent } from '../../shared/brain/stream-event';
 import { CLAUDE_EMPTY_MESSAGE, CLAUDE_FIRST_RESPONSE_TIMEOUT_MS, CLAUDE_REFUSED_MESSAGE, ClaudeStreamReader, claudeArguments, claudeEnvironment, claudeFailure, terminateClaude, type ClaudeUsage } from './claude';
+import { claudeBoardMessage, claudeOfflineDetail } from './claude';
+import { BOARD_DEADLINE_GRACE_MS, ChatBoardGuard, unsafeStop, type ChatTurnWatch } from './chat-slot/board';
+import { claudeStreamFacts } from './chat-slot/claude-code/facts';
+import { withLaunchEnvironment } from './chat-slot/launch';
 import type { ReplyIncident } from '../../shared/brain/chat-incident';
 import { PROFILE_FOLDER } from '../profile';
 import { CLAUDE_START_GATE, claudeStartGate, ClaudeStartPausedError, type ClaudeGatePass, type ClaudeStartGate } from './claude-start-gate';
@@ -32,6 +36,8 @@ export interface ClaudeProcessOptions {
   binary: string;
   /** Test seam only: arguments before Claude Code's own (tests run a script through node). The app never sets it. */
   binaryArgs?: readonly string[];
+  /** I-246 shared pieces: the chat slot's own plain variables (chat-slot/launch.ts ChatLaunch.env; never a key). The Claude Code block has none. */
+  launchEnv?: Readonly<Record<string, string>>;
   model: string;
   systemPrompt: string;
   turnTimeoutMs?: number;
@@ -53,6 +59,17 @@ export interface ClaudeProcessOptions {
   timers?: { set(callback: () => void, ms: number): unknown; clear(handle: unknown): void };
   /** Test seam only: the start gate (I-202, claude-start-gate.ts). The app always uses the shared one. */
   gate?: ClaudeStartGate;
+  /**
+   * Asked once more right before the process is launched, after the start gate let it go (docs/claude/, the 2026-11-27 packaged smoke record).
+   * False: its owner has no use for it any more (the paid prewarm's throwaway process whose spare took a turn or died while it waited at
+   * the gate), so nothing is launched and the start fails with 'closed'. Without it, the process is always launched.
+   */
+  wanted?: () => boolean;
+  /**
+   * I-246 step 2 (chat-slot/claude-code/slot.ts): told every stream event, after this process has handled it, so the chat socket's
+   * line can report it to the board. Never changes what this process does; a throw is ignored.
+   */
+  observe?: (event: Record<string, unknown>) => void;
 }
 
 /** How a turn ended. `superseded`: stopped early by supersede(); `output` is what Claude streamed before it stopped. */
@@ -76,6 +93,8 @@ interface Turn {
   written: boolean;
   /** I-202: the start gate's pass this turn holds until its first answer (null once answered, released, or before it was granted). */
   pass: ClaudeGatePass | null;
+  /** I-246 step 2: the board's watch over this turn (chat-slot/board.ts), the second line behind the reader. */
+  watch: ChatTurnWatch;
 }
 
 const defaultTimers = {
@@ -127,6 +146,8 @@ export class ClaudeChatProcess {
   /** Unknown stream kinds already journaled for this process (claude-stream-kinds.ts), shared by every turn's reader. */
   private readonly kinds = new Set<string>();
   private readonly gate: ClaudeStartGate;
+  /** I-246 step 2: the board's view of this conversation (chat-slot/board.ts): a clean start report seen, a safety stop. */
+  private readonly board: ChatBoardGuard;
   /**
    * I-202: the pass this process was started under. Cold, it holds the gate while the process starts (at most idleHoldMs while no turn
    * comes); the first turn takes it over (renewed to the full hold). Null once handed over, released, or when the process closed.
@@ -141,6 +162,8 @@ export class ClaudeChatProcess {
     try {
       const root = path.join(os.tmpdir(), PROFILE_FOLDER, 'claude-chat');
       await mkdir(root, { recursive: true, mode: 0o700 });
+      // The gate and the folder were waited for: a process its owner let go of meanwhile is not launched at all.
+      if (options.wanted && !options.wanted()) throw new ClaudeTurnError('这个进程已不需要。', 'closed'); // never shown: its owner catches it
       // An empty, throwaway folder: nothing for Claude Code to discover or read.
       const directory = options.directory ?? await mkdtemp(path.join(root, 'session-'));
       return new ClaudeChatProcess(options, directory, !!options.directory, pass);
@@ -153,8 +176,9 @@ export class ClaudeChatProcess {
     this.gate = options.gate ?? claudeStartGate;
     this.startPass = pass;
     this.timers = options.timers ?? defaultTimers;
+    this.board = new ChatBoardGuard({ timers: this.timers });
     this.child = (options.spawn ?? launchClaude)(options.binary, [...(options.binaryArgs ?? []), ...claudeArguments({ model: options.model }, options.systemPrompt)], {
-      cwd: directory, shell: false, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'], env: claudeEnvironment(),
+      cwd: directory, shell: false, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'], env: withLaunchEnvironment(claudeEnvironment(), options.launchEnv),
     });
     this.child.stdout.setEncoding('utf8');
     this.child.stderr.setEncoding('utf8');
@@ -220,6 +244,7 @@ export class ClaudeChatProcess {
     }, this.options.interruptGraceMs ?? 3_000);
     this.control = control;
     turn.superseding = true;
+    turn.watch.stopping(); // the grace above guards it now, as the first-response window does not
     if (!this.write(JSON.stringify({ type: 'control_request', request_id: request, request: { subtype: 'interrupt' } }) + '\n')) {
       this.close('crash');
       return false;
@@ -245,8 +270,13 @@ export class ClaudeChatProcess {
         else this.interrupt();
         turn.settle(signal.reason instanceof Error ? signal.reason : new Error('已停止。'));
       };
+      // I-246 step 2: the board's deadline is the reader's window plus a grace, so the stall check below always fires first.
+      const firstResponseMs = this.options.firstResponseTimeoutMs ?? CLAUDE_FIRST_RESPONSE_TIMEOUT_MS;
+      const watch = this.board.turn(firstResponseMs + BOARD_DEADLINE_GRACE_MS, () => {
+        if (this.turn === turn && turn.live && !turn.superseding) this.fail(claudeBoardMessage('no-answer'), 'failed', claudeOfflineDetail("no answer within the board's limit"));
+      });
       const turn: Turn = {
-        reader: new ClaudeStreamReader((type, text) => { if (turn.live) emit(type, text); }, { verified: this.verified, kinds: this.kinds }),
+        reader: new ClaudeStreamReader((type, text) => { if (turn.live && (type !== 'delta' || turn.watch.delta(text))) emit(type, text); }, { verified: this.verified, kinds: this.kinds }),
         live: true,
         ...(hooks ? { hooks } : {}),
         output: !hooks?.firstOutput,
@@ -255,8 +285,9 @@ export class ClaudeChatProcess {
         stall: null,
         written: false,
         pass: null,
+        watch,
         settle: (error, result) => {
-          if (settled) return;
+          if (settled || !turn.watch.end()) return; // one turn completes once (and the board's deadline goes with it)
           settled = true;
           turn.live = false;
           this.timers.clear(turn.timer);
@@ -283,6 +314,7 @@ export class ClaudeChatProcess {
           if (this.turn !== turn || !turn.live || turn.superseding || !turn.reader.noResponse(firstResponseMs)) return;
           this.fail(turn.reader.failure, 'failed', turn.reader.failureDetail);
         }, firstResponseMs);
+        turn.watch.start();
         if (!this.write(input)) turn.settle(new ClaudeTurnError(`${ASSISTANT_CLI_NAME} 进程已结束。`, 'crash'));
       };
       signal.addEventListener('abort', onAbort, { once: true });
@@ -396,6 +428,12 @@ export class ClaudeChatProcess {
     try { event = JSON.parse(line); } catch { return; }
     if (!event || typeof event !== 'object') return;
     noteStreamKind(this.kinds, event); // Also between turns, where no reader sees it (type and subtype only).
+    try { this.event(event); }
+    finally { if (this.options.observe) { try { this.options.observe(event); } catch { /* A listener never affects the process. */ } } }
+  }
+
+  /** One event of the stream, read in order (line() parses it, and tells `observe` once this is done). */
+  private event(event: Record<string, any>): void {
     if (event.type === 'control_response') {
       const response = event.response ?? {};
       const control = this.control;
@@ -425,6 +463,7 @@ export class ClaudeChatProcess {
       // another turn (X-087).
       if (event.type === 'result') { this.turn = null; this.finishDrain(); this.turnEnded(turn); return; }
       if (turn.reader.consumeEvent(event) === 'stop' && turn.reader.unsafe) this.close('unsafe');
+      else if (unsafeStop(this.board.see(claudeStreamFacts(event)))) this.close('unsafe'); // the board's second line
       return;
     }
     if (event.type === 'result' && turn.superseding && event.subtype !== 'success') {
@@ -436,6 +475,7 @@ export class ClaudeChatProcess {
       return;
     }
     const verdict = turn.reader.consumeEvent(event);
+    const board = turn.watch.see(claudeStreamFacts(event)); // I-246 step 2: the board sees what the reader saw
     if (turn.reader.initialized) this.verified = true;
     if (turn.reader.model !== null) this.reportedModel = turn.reader.model;
     if (!turn.output && verdict !== 'stop' && event.type === 'stream_event' && ['content_block_start', 'content_block_delta'].includes(event.event?.type)) {
@@ -446,6 +486,8 @@ export class ClaudeChatProcess {
       this.fail(turn.reader.failure || `${ASSISTANT_CLI_NAME} 未能完成回复。`, turn.reader.unsafe ? 'unsafe' : 'failed', turn.reader.failureDetail);
       return;
     }
+    // The board's second line: a stop the reader did not make (it never has to, while the reader's own checks stand).
+    if (board) { this.fail(claudeBoardMessage(board), unsafeStop(board) ? 'unsafe' : 'failed'); return; }
     if (event.type !== 'result') return;
     this.turn = null;
     this.lastUsage = turn.reader.usage;

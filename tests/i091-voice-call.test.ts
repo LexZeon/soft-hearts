@@ -457,6 +457,23 @@ test('turn clock: one line per turn from the last voiced moment; a turn cut shor
   assert.equal((sent[1] as any).firstSoundMs, null);
 });
 
+test('turn clock: her "嗯" that began before the cut is kept (I-257 step 0: it used to be lost); one before more speech is not', () => {
+  let now = 0; const sent: any[] = [];
+  const clock = new CallTurnClock(() => now, timing => sent.push(timing));
+  // the user stops at 0, her "嗯" begins at 440 ms, the cut comes at 520 ms: the "嗯" is this turn's, so her first sound was at 440 ms
+  clock.voiced(); now = 440; clock.filler(); now = 520; clock.endpoint('smart-turn'); now = 2000; clock.firstChar(); now = 2300; clock.firstSound();
+  assert.equal(sent[0].fillerMs, 440);
+  assert.equal(sent[0].endToSoundMs, 440);
+  assert.equal(sent[0].firstSoundMs, 2300 - 0);
+  // a "嗯" in a pause inside the sentence, then more speech: not this turn's filler
+  now = 5000; clock.voiced(); now = 5440; clock.filler(); now = 5600; clock.voiced(); now = 6200; clock.endpoint(); now = 8000; clock.firstSound();
+  assert.equal(sent[1].fillerMs, null);
+  assert.equal(sent[1].endToSoundMs, sent[1].firstSoundMs);
+  // a "嗯" before any speech was heard has nothing to be measured from
+  clock.flush(); now = 9000; clock.filler(); clock.voiced(); now = 9500; clock.endpoint(); clock.flush();
+  assert.equal(sent[2].fillerMs, null);
+});
+
 test('Claude timing during a call: warm or not and the first delta, recorded only while a call is on; the dev probe still sees everything', () => {
   let on = false, now = 0; const recorded: unknown[] = [], base: string[] = [];
   const tee = teeCallTiming({ dispatched: id => base.push('d:' + id), firstDelta: id => base.push('f:' + id) }, { on: () => on, record: (process, ms) => recorded.push([process, ms]) }, () => now);

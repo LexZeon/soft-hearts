@@ -105,6 +105,43 @@ test('a crash between the edit and the restore is undone on the next run', async
   fs.rmSync(r.dir, { recursive: true, force: true });
 });
 
+// 2026-11-26: a write-back that failed (file held by a sync client) used to delete the copy anyway and leave the file mutated.
+const failingWrites = { ...fs, writeFileSync: (p, ...rest) => { if (String(p).endsWith('gate.mjs')) throw Object.assign(new Error('EBUSY: resource busy or locked'), { code: 'EBUSY' }); return fs.writeFileSync(p, ...rest); } };
+const lyingWrites = { ...fs, writeFileSync: (p, ...rest) => { if (String(p).endsWith('gate.mjs')) return undefined; return fs.writeFileSync(p, ...rest); } }; // "succeeds" but nothing lands
+
+test('restore: a failed write-back keeps the pending copy and says so; the next run restores first', async () => {
+  const r = fakeRepo();
+  const before = r.srcBytes();
+  const applied = applyMutation(r.dir, mutation(), failingWrites);
+  assert.ok(applied.ok);
+  assert.throws(() => applied.restore(), /没能把 src\/gate\.mjs 恢复成原样/);
+  assert.ok(fs.existsSync(path.join(r.dir, '.local/mutate/pending.json')), 'the copy is still there');
+  assert.ok(!before.equals(r.srcBytes()), 'the file is still mutated (the disk refused)');
+  fs.mkdirSync(path.join(r.dir, 'scripts/dev/mutations'), { recursive: true });
+  fs.writeFileSync(path.join(r.dir, 'scripts/dev/mutations/demo.json'), JSON.stringify([mutation()]));
+  assert.equal(await quiet(() => main(['--check'], r.dir)), 0, 'the disk works again: restored before anything else');
+  assert.ok(before.equals(r.srcBytes()));
+  assert.ok(!fs.existsSync(path.join(r.dir, '.local/mutate/pending.json')));
+  fs.rmSync(r.dir, { recursive: true, force: true });
+});
+
+test('restore: a write that reports success but reads back different keeps the copy too', () => {
+  const r = fakeRepo();
+  const applied = applyMutation(r.dir, mutation(), lyingWrites);
+  assert.throws(() => applied.restore(), /没能把 src\/gate\.mjs 恢复成原样/);
+  assert.ok(fs.existsSync(path.join(r.dir, '.local/mutate/pending.json')));
+  fs.rmSync(r.dir, { recursive: true, force: true });
+});
+
+test('recover: when the recovery write fails the copy stays and the error is loud; a later working run restores it', () => {
+  const r = fakeRepo();
+  applyMutation(r.dir, mutation());
+  assert.throws(() => recoverPending(r.dir, failingWrites), /没能把/);
+  assert.ok(fs.existsSync(path.join(r.dir, '.local/mutate/pending.json')));
+  assert.equal(recoverPending(r.dir)?.restored, 'src/gate.mjs');
+  fs.rmSync(r.dir, { recursive: true, force: true });
+});
+
 test('a mutation in progress in another live process is left alone: a second run refuses instead of restoring under it', async () => {
   const r = fakeRepo();
   const original = r.srcBytes();

@@ -12,13 +12,13 @@ import { ASSISTANT_CHOICES_TOOL } from '../../../shared/safety/assistant';
 import type { AgentCallResult } from '../agent-channel/registry';
 import { AgentChannelServer } from '../agent-channel/transport';
 import { ASSISTANT_PIPE_PREFIX, assistantMcpConfig, type ShimLaunch } from './process';
-import { ASSISTANT_NAME } from '../../../shared/foundation/assistant-name';
+import { SLOT_AGENTS } from '../../../shared/foundation/edition.mjs';
 
 export interface McpToolDescriptor { name: string; title?: string; description: string; inputSchema: Record<string, unknown>; annotations?: Record<string, unknown> }
 
 const TIER_NOTE: Record<AgentToolDescriptor['tier'], string> = {
   read: '只读。',
-  reversible: `直接执行，soft hearts 会显示“由 ${ASSISTANT_NAME} 操作”。`,
+  reversible: `直接执行，soft hearts 会显示“由 ${SLOT_AGENTS.channel.name} 操作”。`,
   confirm: '需要用户确认：soft hearts 会弹窗，用户点“允许”才执行（拒绝或 120 秒不回应就不执行）。不需要用户原话，也不要替用户确认。',
 };
 

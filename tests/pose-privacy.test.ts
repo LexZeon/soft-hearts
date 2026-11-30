@@ -10,6 +10,9 @@ import type { PoseSensingView } from '../shared/senses/pose-signals';
 import { wiringSource } from './helpers/wiring-source';
 import { desktopApiSource } from './helpers/desktop-api-source';
 
+import { EDITION } from '../shared/foundation/edition.mjs';
+/** I-246 step 4: the product's names come from the edition file (scripts/dev/edition-literals.mjs). */
+const PRODUCT = EDITION.product;
 const frame = 'data:image/jpeg;base64,aGVsbG8=';
 
 /** Host with a stand-in component store and inference process; nothing is downloaded or forked for real. */
@@ -19,7 +22,7 @@ function hostRig(options: { installed?: boolean; supported?: boolean; developer?
     get installed() { return state.installed; }, working: false, downloadBytes: 170_023_451,
     get installedBytes() { return state.installed ? 132_492_252 : 0; },
     refresh: async () => state.installed,
-    runtimePaths: () => state.installed ? { runtimeEntry: 'C:\\L\\soft-hearts-claude\\components\\pose-v1\\win32-arm64\\runtime\\node_modules\\onnxruntime-node',
+    runtimePaths: () => state.installed ? { runtimeEntry: `C:\\L\\${PRODUCT.profileFolders.stable}\\components\\pose-v1\\win32-arm64\\runtime\\node_modules\\onnxruntime-node`,
       detector: 'C:\\L\\d.onnx', pose: 'C:\\L\\p.onnx', detectorSha256: 'a', poseSha256: 'b' } : null,
     readRoute: async () => null, writeRoute: async () => {}, clearRoute: async () => { state.cleared++; },
     install: async (_signal: AbortSignal, progress: (p: { stage: 'downloading'; done: number; total: number }) => void) => { state.installs++; progress({ stage: 'downloading', done: 50, total: 100 }); state.installed = true; },

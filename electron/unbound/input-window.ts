@@ -43,7 +43,7 @@ export interface InputBoxWiring {
   /** 2026-11-23: a key went into the box (electron/unbound/typing.ts typed). */
   typed?(): void;
   /** 2026-11-23: the panel's 「设为默认位置」 (electron/unbound/place-keeper.ts); absent: the panel shows nothing of it. */
-  place?: { look(): DefaultPlaceLook; set(on: boolean): DefaultPlaceLook | Promise<DefaultPlaceLook> };
+  place?: { look(): DefaultPlaceLook; set(on: unknown): DefaultPlaceLook | Promise<DefaultPlaceLook> };
   /** I-209 step 1: the panel's 「谁在场」 row (electron/unbound/company/host.ts); absent: the panel shows nothing of it. */
   company?: { look(): Promise<CompanyLook | null>; set(id: unknown, on: unknown): Promise<CompanyLook | null> };
   /** I-209 step 3: with several on stage, the name of the one whose box this is (the one you clicked); null alone: "对她说" as before. */
@@ -99,7 +99,7 @@ export class InputBoxWindow implements InputBoxPort {
     ipcMain.handle(UNBOUND_INPUT_CHANNELS.watch, event => { owner(event); return this.wiring.watch?.look() ?? null; });
     ipcMain.handle(UNBOUND_INPUT_CHANNELS.toggleWatch, async event => { owner(event); return this.wiring.watch ? this.wiring.watch.toggle() : null; });
     ipcMain.handle(UNBOUND_INPUT_CHANNELS.place, event => { owner(event); return this.wiring.place?.look() ?? null; });
-    ipcMain.handle(UNBOUND_INPUT_CHANNELS.setPlace, (event, on: unknown) => { owner(event); return this.wiring.place?.set(on === true) ?? null; });
+    ipcMain.handle(UNBOUND_INPUT_CHANNELS.setPlace, (event, on: unknown) => { owner(event); return this.wiring.place?.set(on) ?? null; }); // T-661: the place checks the type (place-panel.ts)
     ipcMain.handle(UNBOUND_INPUT_CHANNELS.company, async event => { owner(event); return this.wiring.company ? this.wiring.company.look() : null; }); // I-209
     ipcMain.handle(UNBOUND_INPUT_CHANNELS.setCompany, async (event, id: unknown, on: unknown) => { owner(event); return this.wiring.company ? this.wiring.company.set(id, on) : null; });
     this.unsubscribeScreen = this.wiring.screen?.subscribe(view => this.sendTo(UNBOUND_INPUT_CHANNELS.screenState, view)) ?? (() => {});

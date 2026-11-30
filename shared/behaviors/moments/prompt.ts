@@ -76,5 +76,7 @@ export function momentPromptLine(moment: Pick<Moment, 'kind' | 'facts'>): string
       return f.alarmNote && f.alarmWhy ? alarmWokeLine(f.alarmNote, f.alarmWhy, f.lateMinutes ?? 0) : '';
     case 'close-cut': // I-203: her interrupted kiss / hug, already as facts (shared/unbound/close-moments/frames.ts closeCutLine: no wording, no how to react)
       return typeof f.closeCut === 'string' ? f.closeCut.slice(0, 1600) : '';
+    case 'own-folder': case 'own-folder-reply': // I-247: already as facts (shared/initiative/her-own-folder.ts: what is true, never a wording)
+      return typeof f.ownFolder === 'string' ? f.ownFolder.slice(0, 800) : '';
   }
 }

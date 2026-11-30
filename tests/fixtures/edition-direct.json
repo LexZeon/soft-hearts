@@ -1,0 +1,48 @@
+{
+  "about": "A made-up edition used only by tests (I-246 step 4): its chat and small-call slots are plugged into an in-process direct block (tests/helpers/direct-chat-block.ts), the way deep's and open's editions will be.",
+  "schema": 1,
+  "id": "mumi",
+  "product": {
+    "name": "mumi garden",
+    "packageName": "mumi-garden",
+    "appId": "io.example.mumi",
+    "profileFolders": {
+      "stable": "mumi-garden-home",
+      "development": "mumi-garden-home-dev"
+    },
+    "shortcuts": {
+      "stable": "mumi garden - steady.lnk",
+      "development": "mumi garden - newest.lnk",
+      "source": "mumi garden.lnk"
+    },
+    "channelServers": {
+      "stable": "mumi-garden",
+      "development": "mumi-garden-dev"
+    }
+  },
+  "agents": {
+    "mumi-direct": {
+      "name": "Mumi",
+      "program": "Mumi Direct",
+      "command": "mumi",
+      "signIn": "api-key",
+      "models": {
+        "chat": "mumi-large",
+        "chatLabel": "Mumi Large",
+        "small": "mumi-small",
+        "picture": "mumi-small",
+        "choices": {
+          "mumi-mid": "Mumi Mid"
+        },
+        "pictures": ["mumi-large"]
+      }
+    }
+  },
+  "slots": {
+    "chat": "mumi-direct",
+    "smallCalls": "mumi-direct",
+    "channel": "mumi-direct",
+    "tasks": "mumi-direct"
+  },
+  "lacks": ["tasks", "assistant"]
+}

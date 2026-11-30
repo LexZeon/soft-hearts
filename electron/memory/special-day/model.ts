@@ -1,5 +1,5 @@
 import os from 'node:os';
-import { streamClaude, type ClaudeTask, type ClaudeUsage } from '../../brain';
+import { smallCall, type ClaudeTask, type ClaudeUsage } from '../../brain';
 import type { SpecialKind } from '../../../shared/memory/special-day';
 import type { CardLanguage } from '../../../shared/foundation/character-card';
 import { HER_VOICE_FORMAT_LINE, SPECIAL_DAY_LABELS_RELAXED, proactiveContextText, specialDaySituationRelaxed } from '../../../shared/brain';
@@ -36,7 +36,7 @@ function specialLineBody(input: { persona: string; moodWords: string; kind: Spec
   return `【角色】\n${input.persona}\n\n【此刻的心情】${input.moodWords}\n\n【情况】${day}。用户还没来找你说过话，你想先开口说一句。可以是祝福、一句小小的心意，也可以只是轻轻提一下，由你按自己的性格定。`;
 }
 
-export async function specialLineWithClaude(prompt: string, model: string, signal: AbortSignal, stream: SpecialLineStream = streamClaude, language: CardLanguage = 'zh-CN'): Promise<string> {
+export async function specialLineWithClaude(prompt: string, model: string, signal: AbortSignal, stream: SpecialLineStream = smallCall, language: CardLanguage = 'zh-CN'): Promise<string> {
   let text = '', overflow = false;
   await stream({ kind: 'chat', model, workingDirectory: os.tmpdir(), writable: false, prompt, imageDataUrls: [], systemPrompt: herVoiceRelaxed() ? herVoiceSystem(HER_VOICE_FORMAT_LINE, language === 'en' ? 'en' : null)
       : language === 'en' ? SPECIAL_DAY_SYSTEM_PROMPT_EN : SPECIAL_DAY_SYSTEM_PROMPT }, signal, (type, value) => {

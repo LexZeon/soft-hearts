@@ -88,7 +88,7 @@ export abstract class WindowStageFace extends WindowStageMotions {
    */
   speechBeatsRelease(reason: SpeechBeatRelease = 'ended'): void {
     if (reason === 'line') { this.face.speechBeatsLine(); return; }
-    if (reason === 'cancelled' || reason === 'new') this.motions.dropWaitingMouth();
+    this.motions.speechBeatsReleased(reason); // a cancelled or new reply drops the mouth shapes and (2026-11-26) the action waiting for a show
     this.mouthLog.release();
     this.face.speechBeatsRelease();
   }

@@ -1,0 +1,4 @@
+{
+ "count": 10,
+ "reason": "gem API key route (2026-11-29): 4 files are a seam for main (the key section's note per key agent: AgentKeyStatus.note from edition-blocks EDITION_KEY_NOTES; main adopts it with an empty table) plus its contract-surface golden; 2 shared tests assumed the tasks agent's name equals the chat agent's (gem's tasks slot holds its key agent, as deep's does) and now read the chat agent's name. Plus the gem public docs (2026-11-29): the two shared tests that pin Claude-edition wording (readme-homepage heading pair, public-snapshot START-HERE needles) had to follow the gem README and START-HERE; a job for main (make them edition-aware) Plus electron/brain/agent-key/service.ts and tests/agent-key.test.ts: the SOFT_HEARTS_<AGENT>_API_KEY change ported from main 767aafefb (2026-11-29), byte for byte main's; they drop out at the next sync with main."
+}

@@ -103,4 +103,6 @@ export const ENGLISH_UNBOUND_UI_COPY: Readonly<Record<string, string>> = {
   '这个 VRM 没有胸部的弹簧骨': 'This VRM has no spring bones for the chest',
   // I-199: the developer panel's status line (src/unbound/control-switch.ts): a full-screen program is in front, information only.
   '有全屏程序在前面（她照样在上面）': 'A full-screen program is in front (she stays on top of it)',
+  // 2026-11-26: the control window's preview is a look, not her (docs/claude/2026-11-26-preview-does-not-act.md).
+  '这里是试看，她本人在桌面上': 'This is a preview. She herself is on your desktop.',
 };

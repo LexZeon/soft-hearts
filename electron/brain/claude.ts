@@ -20,6 +20,11 @@ import { claudeSettingsArguments } from "./claude-settings";
 import { noteStreamKind } from "./claude-stream-kinds";
 import { claudeEnvironment } from "./claude-env";
 import { ASSISTANT_NAME, ASSISTANT_CLI_NAME } from '../../shared/foundation/assistant-name';
+import { BOARD_DEADLINE_GRACE_MS, ChatBoardGuard, unsafeStop, type BoardStop } from "./chat-slot/board";
+import type { ChatSlotWords } from "./chat-slot/contract";
+import { chatLaunch, provideChatLaunch, withLaunchEnvironment } from "./chat-slot/launch";
+import { CLAUDE_CODE_AGENT, CLAUDE_CODE_FIRST_RESPONSE_MS } from "./chat-slot/claude-code/descriptor";
+import { claudeStreamFacts } from "./chat-slot/claude-code/facts";
 
 /**
  * Companion chat through the user's own, unmodified Claude Code CLI.
@@ -83,7 +88,7 @@ export class ClaudeFailureError extends Error {
  * A retry with a status (busy, overloaded, 5xx) means the server is reachable and is waited for as before.
  */
 export const CLAUDE_OFFLINE_RETRY_ATTEMPTS = 2;
-export const CLAUDE_FIRST_RESPONSE_TIMEOUT_MS = 30_000;
+export const CLAUDE_FIRST_RESPONSE_TIMEOUT_MS = CLAUDE_CODE_FIRST_RESPONSE_MS; // the chat slot's value (chat-slot/claude-code/descriptor.ts)
 /** Shown only in developer mode; the user sees her own words and the "needs attention" panel. */
 export const CLAUDE_OFFLINE_MESSAGE = `连不上 ${ASSISTANT_NAME}，网络可能断开了，已停止。`;
 /** Classification text only (shared/brain/claude-failure.ts reads "Unable to connect to API" as `network`); never displayed. */
@@ -92,6 +97,16 @@ export const claudeOfflineDetail = (reason: string): string => `Unable to connec
 /** The app's own words for the two "no usable reply" endings; shown only in developer mode, classified as `other`. */
 export const CLAUDE_REFUSED_MESSAGE = `${ASSISTANT_NAME} 拒绝了这次请求。`;
 export const CLAUDE_EMPTY_MESSAGE = `${ASSISTANT_NAME} 没有返回文字。请检查 ${ASSISTANT_CLI_NAME} 登录状态。`;
+/** The safety stops' words: the reader's own, and the board's when the board is what stops a turn (chat-slot/board.ts). */
+export const CLAUDE_TOOLS_NOT_OFF_MESSAGE = `${ASSISTANT_CLI_NAME} 没能关闭全部工具，已停止。请运行 claude update 后重试。`;
+export const CLAUDE_NO_ISOLATION_MESSAGE = `${ASSISTANT_CLI_NAME} 未报告隔离状态，已停止。`;
+export const CLAUDE_TOOL_REQUEST_MESSAGE = `${ASSISTANT_NAME} 聊天通道意外请求了工具，已停止。`;
+/** I-246 step 2: this block's sentences on the chat socket (chat-slot/contract.ts ChatSlotWords), the same constants as above. */
+export const CLAUDE_BOARD_WORDS: ChatSlotWords = Object.freeze({ toolsAtStart: CLAUDE_TOOLS_NOT_OFF_MESSAGE, noStartReport: CLAUDE_NO_ISOLATION_MESSAGE,
+  toolWanted: CLAUDE_TOOL_REQUEST_MESSAGE, noAnswer: CLAUDE_OFFLINE_MESSAGE, empty: CLAUDE_EMPTY_MESSAGE });
+/** The board's stop in a Claude Code turn, in this block's words (developer mode only). */
+export const claudeBoardMessage = (why: BoardStop): string => why === 'tools-at-start' ? CLAUDE_TOOLS_NOT_OFF_MESSAGE
+  : why === 'tool-wanted' ? CLAUDE_TOOL_REQUEST_MESSAGE : why === 'no-answer' ? CLAUDE_OFFLINE_MESSAGE : CLAUDE_NO_ISOLATION_MESSAGE;
 
 /** Claude Code's `stop_reason` value (also in the API) for a reply the model refused to give. */
 const isRefusalReason = (value: unknown): boolean => typeof value === "string" && value.toLowerCase() === "refusal";
@@ -154,6 +169,10 @@ export async function findClaude(): Promise<string> {
     `未找到 ${ASSISTANT_CLI_NAME}。请先安装官方 ${ASSISTANT_CLI_NAME} 并运行 claude 完成登录，或把 CLAUDE_PATH 设为 claude.exe 的完整路径。`,
   );
 }
+
+// I-246 step 2: where the chat slot's program starts from (chat-slot/launch.ts): the user's own Claude Code, found as above, with
+// nothing in front of its own arguments. The chat paths ask chatLaunch(), never findClaude directly.
+provideChatLaunch(CLAUDE_CODE_AGENT, async () => ({ program: await findClaude(), leadingArgs: [] }));
 
 // The environment of every Claude Code process the app starts (a parent session's wiring, and its endpoint and credential
 // plumbing when the app was started from inside one, never go through): electron/brain/claude-env.ts.
@@ -294,7 +313,7 @@ export class ClaudeStreamReader {
       if (!tools || tools.length || !servers || servers.length) {
         this.initialized = false;
         this.unsafe = true;
-        this.failure = `${ASSISTANT_CLI_NAME} 没能关闭全部工具，已停止。请运行 claude update 后重试。`;
+        this.failure = CLAUDE_TOOLS_NOT_OFF_MESSAGE;
         return "stop";
       }
       this.initialized = true;
@@ -395,7 +414,7 @@ export class ClaudeStreamReader {
     if (!text) return "ok";
     if (!this.initialized) {
       // A safety stop already recorded is the real reason; what the process writes while it is being killed is not.
-      if (!this.unsafe) this.failure = `${ASSISTANT_CLI_NAME} 未报告隔离状态，已停止。`;
+      if (!this.unsafe) this.failure = CLAUDE_NO_ISOLATION_MESSAGE;
       this.unsafe = true;
       return "stop";
     }
@@ -409,7 +428,7 @@ export class ClaudeStreamReader {
   }
   private toolRequested(): "stop" {
     // An earlier safety stop keeps its reason (as in append).
-    if (!this.unsafe) this.failure = `${ASSISTANT_NAME} 聊天通道意外请求了工具，已停止。`;
+    if (!this.unsafe) this.failure = CLAUDE_TOOL_REQUEST_MESSAGE;
     this.unsafe = true;
     return "stop";
   }
@@ -486,7 +505,10 @@ async function runClaudeCall(task: ClaudeTask, signal: AbortSignal, emit: Emit, 
   if (simulated) throw simulated;
   claudeInput(task); // Validate before any process work.
   const args = claudeArguments(task);
-  const binary = binaryOverride ?? await findClaude();
+  // The chat slot's program and what goes in front of its arguments (chat-slot/launch.ts); a caller's own binary instead (tests).
+  const launch = binaryOverride === undefined ? await chatLaunch() : null;
+  const binary = binaryOverride ?? launch!.program;
+  if (launch?.leadingArgs.length) leadingArgs = [...launch.leadingArgs, ...leadingArgs];
   signal.throwIfAborted();
   // I-202: after the app starts or a long quiet stretch, one Claude Code process at a time until one has answered (claude-start-gate.ts).
   const pass = await enterGate(limits.gate ?? claudeStartGate, signal);
@@ -508,7 +530,7 @@ async function runClaudeCall(task: ClaudeTask, signal: AbortSignal, emit: Emit, 
     shell: false,
     windowsHide: true,
     stdio: ["pipe", "pipe", "pipe"],
-    env: claudeEnvironment(),
+    env: withLaunchEnvironment(claudeEnvironment(), launch?.env),
   });
   let stderr = "";
   let lineBuffer = "";
@@ -516,7 +538,8 @@ async function runClaudeCall(task: ClaudeTask, signal: AbortSignal, emit: Emit, 
   let stopping = false;
   // Once stopped, nothing more reaches the caller: on Windows taskkill takes a moment and the
   // process keeps writing until it is gone (found when these tests first ran on Windows).
-  const reader = new ClaudeStreamReader((type, text) => { if (!stopping && !signal.aborted) emit(type, text); });
+  // I-246 step 2: text also passes the board's watch (declared below with the first-response window), the second line behind the reader.
+  const reader = new ClaudeStreamReader((type, text) => { if (!stopping && !signal.aborted && (type !== "delta" || watch.delta(text))) emit(type, text); });
   const stop = () => {
     if (stopping || closed) return;
     stopping = true;
@@ -538,13 +561,27 @@ async function runClaudeCall(task: ClaudeTask, signal: AbortSignal, emit: Emit, 
   const firstResponseMs = limits.firstResponseTimeoutMs ?? CLAUDE_FIRST_RESPONSE_TIMEOUT_MS;
   const stall = setTimeout(() => { if (reader.noResponse(firstResponseMs)) stop(); }, firstResponseMs); // X2: offline
   stall.unref?.();
+  // The board (chat-slot/board.ts) sees every event the reader sees and stops only what the reader let through: a start report with
+  // tools, text before a clean one, a tool wanted, no answer at all a grace period after the reader's own window.
+  const board = new ChatBoardGuard();
+  const boardStop = (why: BoardStop) => {
+    if (!reader.failure) { reader.failure = claudeBoardMessage(why); if (why === "no-answer") reader.failureDetail = claudeOfflineDetail("no answer within the board's limit"); }
+    if (unsafeStop(why)) reader.unsafe = true;
+    stop();
+  };
+  const watch = board.turn(firstResponseMs + BOARD_DEADLINE_GRACE_MS, () => boardStop("no-answer"));
+  watch.start();
   signal.addEventListener("abort", stop, { once: true });
   let gateAnswered = false;
   const consume = (line: string) => {
     if (line.length > 2_000_000) { reader.failure ||= `${ASSISTANT_NAME} 返回的数据过大。`; stop(); return; }
-    const verdict = reader.consume(line);
+    let event: unknown = null;
+    try { event = JSON.parse(line); } catch { /* Not an event: the reader skips it too. */ }
+    const verdict = reader.consumeEvent(event as Record<string, any>);
+    const why = event && typeof event === "object" ? watch.see(claudeStreamFacts(event)) : watch.verdict;
     if (reader.apiStreamed && !gateAnswered) { gateAnswered = true; pass.answered(); }
     if (verdict === "stop") stop();
+    else if (why) boardStop(why);
   };
   child.stdout.setEncoding("utf8");
   child.stderr.setEncoding("utf8");
@@ -586,6 +623,7 @@ async function runClaudeCall(task: ClaudeTask, signal: AbortSignal, emit: Emit, 
   } finally {
     clock.clear(timeout);
     clearTimeout(stall);
+    watch.end(); // the call completes once; the board's deadline goes with it
     finished = true; clock.clear(idle);
     signal.removeEventListener("abort", stop);
     pass.release();

@@ -104,7 +104,7 @@ export interface InnerLoopHostOptions {
    * I-188 她认出的时刻 (electron/initiative/moments/host.ts): the moment a cue carries (focus 'moment'), its line for her prompt, and how the
    * opportunity ended. Omitted: the focus is refused, exactly as before.
    */
-  moment?: { current(characterId: string): { quietOk: boolean; night?: string } | null; promptLine(characterId: string): string; done(claimId: string, delivered: boolean): void };
+  moment?: { current(characterId: string): { quietOk: boolean; night?: string } | null; promptLine(characterId: string): string; done(claimId: string, delivered: boolean, said?: string): void };
   /** I-010 互动余额: the opening choice's soft cap (electron/brain/opening-host.ts OpeningBudget). Omitted: exactly as before. */
   budget?: OpeningBudget;
   /** I-066 你现在方便吗 (electron/brain/opening-host.ts OpeningHostOptions.presence). Omitted: exactly as before. */

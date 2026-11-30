@@ -12,6 +12,7 @@ import { ProfileViewGate } from '../src/memory/ProfileViewGate';
 import * as uiLanguage from '../src/foundation/ui-language';
 import { registerUiMessages, setUiLanguage } from '../shared/foundation/ui-language';
 import { ENGLISH_RECYCLE_UI_COPY } from '../shared/foundation/ui-copy.recycle.en';
+import { ASSISTANT_NAME } from '../shared/foundation/assistant-name';
 import { RECYCLE_ASSISTANT_OWNER, type RecycleBinView, type RecycleEntryKind, type RecycleSummary } from '../shared/foundation/recycle-bin';
 import type { TextMemorialView } from '../shared/memory/text-memorials';
 
@@ -82,12 +83,12 @@ test('itemAt puts the date in the words; bulk kinds show their count; the assist
   assert.equal(recycleKindText(entry('e', 'a', 'song-memory', { count: 3 })), '她记得的歌（3 首）');
   assert.equal(recycleKindText(entry('e', 'a', 'listen-raw', { count: 5 })), '一起听攒着的原文（5 段）');
   assert.equal(recycleKindText(entry('e', 'a', 'plans-all', { count: 4 })), '她记得的全部计划（4 件）');
-  assert.equal(recycleKindText(entry('e', 'a', 'assistant-chat', { count: 10 })), '和 Claude 助手的对话（10 条）');
+  assert.equal(recycleKindText(entry('e', 'a', 'assistant-chat', { count: 10 })), `和 ${ASSISTANT_NAME} 助手的对话（10 条）`);
   assert.equal(recycleKindText(entry('e', 'a', 'diary-all', { count: 0 })), '全部日记');
   // The existing kinds keep their words even when the host sends a date or a count.
   assert.equal(recycleKindText(entry('e', 'a', 'memory-note', { itemAt: DAY10, count: 3 })), '一条聊天笔记');
   const assistant = entry('e', RECYCLE_ASSISTANT_OWNER, 'assistant-chat', { count: 10 });
-  assert.equal(recycleWhat(assistant, true), '和 Claude 助手的对话（10 条）');
+  assert.equal(recycleWhat(assistant, true), `和 ${ASSISTANT_NAME} 助手的对话（10 条）`);
   assert.doesNotMatch(recycleEntryLine(assistant, true, NOW), /「/);
   assert.match(recycleEntryLine(entry('e', 'a', 'diary-day', { itemAt: DAY10 }), true, NOW), /^「小桃」的11月10日的日记 · 删除于 /);
 });

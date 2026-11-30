@@ -174,7 +174,7 @@ async function sendWith(options: { developer: boolean; content: string; handled?
   const input = { value: options.content };
   const wrapper = `const claudeTasksOffered=()=>false;let activeChat=null,attachments=initialAttachments,history=[],reply='',activeUser=null,assistantNode=null;`
     + `const isPet=false,settings={provider:{kind:'claude'},voice:{}},characterState=null;const replyPresentation={interrupt(){return null}};const crypto={randomUUID:()=>'guard-id'};const $=()=>input;const speech={stop(){},prewarm(){}};`
-    + `const syncBodyInputGate=()=>{},setChatBusy=()=>{},renderAttachments=()=>{};const userProfilePanel={messageExpectation:()=>null};const saveBeforeSend=async()=>true;`
+    + `const greetingHold={flush(){}};const syncBodyInputGate=()=>{},setChatBusy=()=>{},renderAttachments=()=>{};const userProfilePanel={messageExpectation:()=>null};const saveBeforeSend=async()=>true;`
     + `const onStream=event=>log.push('stream:'+event.type);const window={desktop:{noteUserInput:async()=>{log.push('noteUserInput')},sharedAttachments:async()=>[],`
     + `runTestCommand:async text=>{log.push('runTestCommand');if(rejects)throw new Error('ipc down');return {handled,id:'cmd-1'}},chat:async value=>{requests.push(value)}}};${js};return {send:()=>sendChat(true),pending:()=>sendGuard.pending};`;
   const api = new Function('input', 'log', 'requests', 'initialAttachments', 'handled', 'rejects', 'immersiveDeveloperMode', 'asksTestCommand', 'testNotes', 'notify',

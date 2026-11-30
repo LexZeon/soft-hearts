@@ -1,0 +1,45 @@
+{
+ "note": "I-246 step 1, proof 3 (tests/edition-fake.test.ts): under a made-up edition the collector of tests/helpers/edition-words.ts may still find the Claude edition's names only in these places, each with why. 'names': which names the rule allows ('agent' = Claude / Claude Code, 'product' = the product, folder and id names, 'any' = both). A rule no leftover uses fails the test, so the list cannot hide anything. The copy tables on screen (section ui) must have none. The repository's own tools are not collected at all (tests/helpers/edition-words.ts USER_PATH_SCRIPTS).",
+ "rules": [
+  {
+   "id": "claude-names-list",
+   "names": "agent",
+   "where": [
+    "rendered:electron/",
+    "rendered:shared/",
+    "rendered:src/"
+   ],
+   "listedIn": "scripts/dev/claude-names-allowlist.json",
+   "why": "electron/, shared/ and src/ say Claude only in the files of scripts/dev/claude-names-allowlist.json, each with its class and reason and a count that can only go down (tests/claude-names.test.mjs): copy-table keys and window markup that t() and uiMarkup swap at the last step (the ui section of the same run shows the swap on every key), her prompts (rewording per edition, plan section 7 line 2: a later step gives each edition its own sentences), text matched against Claude Code's own output, worker code that cannot import"
+  },
+  {
+   "id": "edition-copies",
+   "names": "product",
+   "where": [
+    "channel",
+    "exports:shared/safety/agent-channel.ts",
+    "exports:shared/safety/index.ts"
+   ],
+   "why": "the channel catalog's server name (shared/safety/agent-channel-catalog.json) is plain data: scripts/lib/edition-copies.mjs checks it against the edition file and --write rewrites it, shown under the made-up edition in tests/edition-file.test.ts"
+  },
+  {
+   "id": "install-client",
+   "names": "agent",
+   "where": [
+    "rendered:scripts/claude-discovery.mjs",
+    "rendered:scripts/setup.mjs",
+    "rendered:scripts/setup-platform.mjs"
+   ],
+   "why": "the install scripts' search for the client program and their messages about it (group 5 of the brain interface; I-246 steps 2-4: which client an edition installs and checks)"
+  },
+  {
+   "id": "provenance",
+   "names": "product",
+   "where": [
+    "rendered:electron/actions/motion-library.ts",
+    "rendered:scripts/verify-bundled-assets.mjs"
+   ],
+   "why": "the bundled motion pack names this project as its source (the pack id soft-hearts-next, checked byte for byte against assets/bundled): credit for where the motions came from, the same for every edition, not this edition's name"
+  }
+ ]
+}

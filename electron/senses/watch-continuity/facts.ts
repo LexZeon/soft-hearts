@@ -24,6 +24,7 @@ const LOST_WORDS: Readonly<Record<WatchLostWhy, string>> = {
   'source-gone': '共享的那个窗口或屏幕不在了（共享的开关没有被他关）',
   unexplained: '没有哪一处说得出原因（不是他关的）',
 };
+const SHARE_CLOSED_WORDS = '共享的那个窗口不在了，应用已经把屏幕共享关上了（不是他关的）';
 const NOT_RESUMED_WORDS: Readonly<Record<WatchNotResumedWhy, string>> = {
   'turned-off': '这期间他把一起看或屏幕共享关了',
   'screen-gone': '屏幕共享已经不开着了',
@@ -31,11 +32,12 @@ const NOT_RESUMED_WORDS: Readonly<Record<WatchNotResumedWhy, string>> = {
   changed: '这期间换了角色或对话',
 };
 
-export interface LossFacts { cause: WatchLostWhy; at: number; lastedMs: number }
+/** `shareClosed`: the app turned the screen share off because the shared window was gone (I-252). */
+export interface LossFacts { cause: WatchLostWhy; at: number; lastedMs: number; shareClosed?: boolean }
 /** The facts of a lost share, for her one immediate turn (and her next turn when that one could not be said). */
 export function lossFacts(loss: LossFacts): string {
   const lasted = loss.lastedMs >= 1_000 ? `这次一起看一共看了 ${spanWords(loss.lastedMs)}。` : '';
-  return `一起看屏幕在 ${clockWords(loss.at)} 断了，原因：${LOST_WORDS[loss.cause]}。${lasted}`.trim();
+  return `一起看屏幕在 ${clockWords(loss.at)} 断了，原因：${loss.shareClosed === true && loss.cause === 'source-gone' ? SHARE_CLOSED_WORDS : LOST_WORDS[loss.cause]}。${lasted}`.trim();
 }
 
 export interface AwayFacts { awayMs: number; resumed: boolean; notResumed?: WatchNotResumedWhy }

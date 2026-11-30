@@ -1,4 +1,7 @@
 import * as uiCopy from '../src/foundation/ui-language';
+import { effectiveWindowUi, readWindowUi, windowUiStorage } from '../shared/stage';
+import { handWrittenToolbarMarkup } from '../src/stage/window-controls/legacy-toolbar';
+import { SENSE_DOTS_MARKUP, morePanelMarkup, toolbarInnerMarkup } from '../src/stage/window-controls/registry';
 const { uiText, uiHtml, uiMarkup, uiTemplate } = uiCopy;
 import {test} from 'node:test';
 import {strict as assert} from 'node:assert';
@@ -11,7 +14,7 @@ function render(path:string,name:string): string {
   const ast=ts.createSourceFile(path,source,ts.ScriptTarget.Latest,true,ts.ScriptKind.TS);
   const fn=ast.statements.find(n=>ts.isFunctionDeclaration(n)&&n.name?.text===name);assert.ok(fn);
   const code=transformSync(fn.getText(ast).replace(/^export\s+/,''),{loader:'ts'}).code;
-  const f=new Function('uiText','uiHtml','uiMarkup','uiTemplate','icon', 'button', 'toggle', 'number', 'range', 'renderControlNavigation', `${code}; return ${name}`).bind(null, uiText, uiHtml, uiMarkup, uiTemplate)(()=>'',(id:string)=>`<button id="${id}" type="button"></button>`,()=>'',()=>'',()=>'',()=>'');
+  const f=new Function('uiText','uiHtml','uiMarkup','uiTemplate','icon', 'button', 'toggle', 'number', 'range', 'renderControlNavigation', 'effectiveWindowUi','readWindowUi','windowUiStorage','handWrittenToolbarMarkup','toolbarInnerMarkup','SENSE_DOTS_MARKUP','morePanelMarkup', `${code}; return ${name}`).bind(null, uiText, uiHtml, uiMarkup, uiTemplate)(()=>'',(id:string)=>`<button id="${id}" type="button"></button>`,()=>'',()=>'',()=>'',()=>'',effectiveWindowUi,readWindowUi,windowUiStorage,handWrittenToolbarMarkup,toolbarInnerMarkup,SENSE_DOTS_MARKUP,morePanelMarkup);
   const app={innerHTML:''};f(app);return app.innerHTML;
 }
 function elements(html:string): {id:string; ancestors:string[]}[] {

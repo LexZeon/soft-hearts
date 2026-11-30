@@ -174,7 +174,9 @@ const markerBytes = Buffer.byteLength(JSON.stringify(buildJournalEntry({ type: '
 async function dayFile(t: TestContext, prefill: number) {
   const directory = path.join(await temp(t, 'sh-journal-cap-'), 'journal'), file = path.join(directory, `${DAY}.jsonl`);
   await mkdir(directory, { recursive: true });
-  await writeFile(file, Buffer.alloc(prefill, 0x20));
+  // Padding that ends like a written line (L-02 #3: a last line without its newline makes the next write start a fresh line).
+  const padding = Buffer.alloc(prefill, 0x20); padding[prefill - 1] = 0x0a;
+  await writeFile(file, padding);
   const writer = () => new JournalWriter({ directory: () => directory, enabled: () => true, clock: () => AT, localDay: () => DAY });
   const tail = async () => (await readFile(file)).subarray(-4_000).toString('utf8');
   return { file, writer, tail, size: async () => (await stat(file)).size };

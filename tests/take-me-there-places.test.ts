@@ -2,7 +2,7 @@
 // the user actually asked on 2026-11-19: the physics window, click-through mode, developer mode).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { TAKE_ME_THERE, matchTakeMeThere, type TakeMeThereId } from '../shared/initiative/take-me-there';
+import { TAKE_ME_THERE, matchTakeMeThere, takeMeThereLacking, type TakeMeThereId } from '../shared/initiative/take-me-there';
 import { TAKE_ME_THERE_PLACES } from '../shared/initiative/take-me-there-places';
 import { takeMeThereLeaf } from '../src/initiative/TakeMeThere';
 import { ControlNavigationState } from '../src/settings/control-navigation-state';
@@ -32,14 +32,15 @@ test('every new feature has its place, said the way people say it', () => {
     ['带我去独立表情', 'single-emoji'], ['带我去视线跟随', 'natural-motion'], ['打开登记我的脸', 'face-check'], ['带我去界面语言', 'ui-language'],
     ['带我去内部通道', 'agent-channel'], ['带我去体验记录', 'journal'], ['带我去主动找我说话', 'proactive-talk'],
   ];
-  for (const [text, id] of cases) assert.equal(matchTakeMeThere(text), id, text);
+  // A place of a feature this edition lacks (touching-help rides on the assistant's page) is never matched.
+  for (const [text, id] of cases) assert.equal(matchTakeMeThere(text), takeMeThereLacking(id) === null ? id : null, text);
 });
 
 test('older pages keep winning their own sentences', () => {
   assert.equal(matchTakeMeThere('打开摄像头'), 'camera');
   assert.equal(matchTakeMeThere('开一下屏幕共享'), 'screen');
-  assert.equal(matchTakeMeThere('打开 Claude 任务'), 'claude-tasks');
-  assert.equal(matchTakeMeThere('把你转成英文版'), 'convert-character');
+  assert.equal(matchTakeMeThere('打开 Claude 任务'), takeMeThereLacking('claude-tasks') === null ? 'claude-tasks' : null);
+  assert.equal(matchTakeMeThere('把你转成英文版'), takeMeThereLacking('convert-character') === null ? 'convert-character' : null);
 });
 
 test('chit-chat and refusals about the new things give no button', () => {
@@ -50,6 +51,7 @@ test('chit-chat and refusals about the new things give no button', () => {
 test('every new place opens a real page of the control window, on its own entry', () => {
   for (const id of Object.keys(TAKE_ME_THERE_PLACES)) {
     const leaf = takeMeThereLeaf(id);
+    if (takeMeThereLacking(id as TakeMeThereId) !== null) continue; // never offered here; its page may be gone with the feature
     assert.ok(leaf, `${id} -> ${TAKE_ME_THERE[id as TakeMeThereId].leafId} must be a leaf of the control navigation`);
     assert.equal(new ControlNavigationState().navigate(leaf.page, leaf.target)?.leafId, leaf.id, id);
   }

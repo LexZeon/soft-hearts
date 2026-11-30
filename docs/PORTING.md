@@ -2,6 +2,8 @@
 
 <p align="right"><a href="#zh"><img src="images/lang-zh.svg" alt="中文" height="30"></a></p>
 
+> **2026-11-29, gem edition:** this branch is soft hearts gem, the Antigravity edition. The text below describes the Claude edition (the `main` branch). On this branch the chat slot is the user's own Antigravity CLI (`agy`) instead of `claude`: `shared/foundation/edition.json` names the agent, its command and its models, and `electron/brain/chat-slot/antigravity/` is the block that talks to it (it cannot see pictures). This edition has no task execution and no Claude assistant. Where the text below says `claude` or Claude Code for chat, read the Antigravity CLI; the safety floor is the same.
+
 **Summary**
 
 - soft hearts is **made for Claude and for Windows**: chat goes through the Claude Code on the user's own computer, and the desktop behaviour is tuned for Windows. Other models and systems are **not tested, not maintained, not guaranteed**.
@@ -342,6 +344,8 @@ For pointers aimed at agents, start at `docs/FOR-AGENTS.md`.
 <p align="right"><a href="#top"><img src="images/lang-en.svg" alt="English" height="30"></a></p>
 
 # 移植指南：别的模型、macOS、Linux
+
+> **2026-11-29，gem 版：** 这个分支是 soft hearts gem，Antigravity 版。下面的内容讲的是 Claude 版（`main` 分支）。在这个分支上，聊天插口接的是用户自己的 Antigravity CLI（`agy`），不是 `claude`：`shared/foundation/edition.json` 写着是哪个 agent、它的命令和型号，`electron/brain/chat-slot/antigravity/` 是和它说话的那一块（它看不了图片）。这一版没有任务执行，也没有 Claude 助手。下面凡是为聊天写着 `claude` 或 Claude Code 的地方，请读成 Antigravity CLI；安全底线不变。
 
 **摘要**
 

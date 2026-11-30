@@ -1,0 +1,48 @@
+{
+  "about": "A made-up edition used only by tests (I-246 step 4): the Claude edition with every product name changed and nothing else, to check that a test reads the names from the edition file (scripts/dev/edition-literals.mjs).",
+  "schema": 1,
+  "id": "rename",
+  "product": {
+    "name": "one garden",
+    "packageName": "one-garden",
+    "appId": "io.example.one",
+    "profileFolders": {
+      "stable": "one-garden-home",
+      "development": "one-garden-home-dev"
+    },
+    "shortcuts": {
+      "stable": "one garden - steady.lnk",
+      "development": "one garden - newest.lnk",
+      "source": "one garden.lnk"
+    },
+    "channelServers": {
+      "stable": "one-garden",
+      "development": "one-garden-dev"
+    }
+  },
+  "agents": {
+    "claude-code": {
+      "name": "Claude",
+      "program": "Claude Code",
+      "command": "claude",
+      "models": {
+        "chat": "opus",
+        "chatLabel": "Opus",
+        "small": "haiku",
+        "picture": "haiku",
+        "choices": {
+          "sonnet": "Sonnet",
+          "haiku": "Haiku"
+        },
+        "pictures": ["opus", "sonnet", "haiku"]
+      }
+    }
+  },
+  "slots": {
+    "chat": "claude-code",
+    "smallCalls": "claude-code",
+    "channel": "claude-code",
+    "tasks": "claude-code"
+  },
+  "lacks": []
+}

@@ -2,6 +2,7 @@ import test from 'node:test'; import assert from 'node:assert/strict'; import { 
 import { PersonalizeAuthoring, languageResearchPrompt } from '../electron/cards/personalize-authoring';
 import { parseLanguageStudy, AUTHORING_OUTPUT_LIMIT, type LanguageResearchRequest } from '../shared/cards/personalize-authoring';
 import { emptyLanguageRules } from '../shared/cards/personalize-language';
+import { SLOT_AGENTS } from '../shared/foundation/edition.mjs';
 const study = (tone = '短句，温和') => ({ observations:[{quote:'你好呀',finding:'有亲切的句尾语气'}],inferences:['可能偏好温和短句，仍待确认'],questions:['这个语气是日常习惯还是特定场景？'],insufficient:'单句无法判断完整语言习惯',rules:{...emptyLanguageRules(),tone} });
 const deferred = () => { let resolve!:()=>void; const promise = new Promise<void>(done=>{resolve=done;});return{promise,resolve}; };
 function fixture() {
@@ -43,7 +44,7 @@ test('card, connection, context and saved revision changes reject late output wi
 });
 test('wrong owner, revision, non-Claude connection and card are denied before any transport or discovery',async()=>{
  const f=fixture(),s=f.open();await assert.rejects(f.service.research(8,f.request(s)));await assert.rejects(f.service.research(7,f.request(s,{revision:3})));
- assert.throws(()=>f.service.open(7,f.b,0));f.provider(false);assert.throws(()=>f.open(),/Claude/);assert.equal(f.runs,0);
+ assert.throws(()=>f.service.open(7,f.b,0));f.provider(false);assert.throws(()=>f.open(),new RegExp(SLOT_AGENTS.chat.name));assert.equal(f.runs,0);
 });
 test('malformed, extra capability fields, fabricated evidence, markup and overlong replies fail closed; next attempt is explicit',async()=>{
  const f=fixture();for(const raw of ['bad',JSON.stringify({...study(),tool:'run'}),JSON.stringify({...study(),observations:[{quote:'未出现的引文',finding:'杜撰'}]}),JSON.stringify(study('<script>run()</script>')),'x'.repeat(AUTHORING_OUTPUT_LIMIT+1)]){

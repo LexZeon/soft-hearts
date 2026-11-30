@@ -2,8 +2,9 @@
 // 回收站 tile at the end of the character wall. Fake DOM, fake host; the host side is covered by the recycle-bin tests.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { RecentlyDeleted, recycleDaysLeft, recycleEntryLine, recycleRestoreNote, type RecycleApi } from '../src/foundation/recently-deleted';
+import { RecentlyDeleted, recycleDaysLeft, recycleEntryLine, recycleRestoreNote, recycleRestored, type RecycleApi } from '../src/foundation/recently-deleted';
 import { CharacterPage, type CharacterPageApi } from '../src/cards/CharacterPage';
+import { recycleToggleLabel } from '../src/cards/character-recycle-confirm';
 import type { RecycleBinView, RecycleSummary } from '../shared/foundation/recycle-bin';
 import type { CharacterRosterView } from '../shared/cards/character-roster';
 import { registerUiMessages, setUiLanguage } from '../shared/foundation/ui-language';
@@ -149,12 +150,22 @@ test('角色页: the last tile is 「回收站（N）」 and shows even when emp
   days.value = '0'; days.onchange!(); await flush();
   days.value = '2.5'; days.onchange!(); await flush();
   assert.deepEqual(bin.calls, ['days:14'], 'only whole days from 1 to 30 are sent');
-  // 永久删除 asks again: the first press only changes the button.
-  const forGood = (id: string) => all(rows().find(node => node.dataset.recycleEntry === id)!).find(node => node.dataset.recycle === 'delete-for-good')!;
+  // 永久删除 asks again in a real second step (2026-11-26 sweep): the first press opens a confirm row below; the button pressed stays and
+  // does nothing more, so a quick double click (the second click lands where the first did) deletes nothing.
+  const inRow = (id: string, name: string) => all(rows().find(node => node.dataset.recycleEntry === id)!).find(node => node.dataset.recycle === name);
+  const forGood = (id: string) => inRow(id, 'delete-for-good')!;
+  assert.equal(inRow('c2', 'confirm-delete-for-good'), undefined, 'no confirm button before the first press');
   forGood('c2').onclick!();
-  assert.equal(forGood('c2').textContent, '确认永久删除（不能撤回）');
-  assert.deepEqual(bin.calls, ['days:14'], 'nothing deleted yet');
+  assert.equal(forGood('c2').textContent, '永久删除', 'the pressed button is not turned into the confirm button');
+  assert.equal(forGood('c2').disabled, true);
   forGood('c2').onclick!(); await flush();
+  assert.deepEqual(bin.calls, ['days:14'], 'a double click deletes nothing');
+  assert.equal(inRow('c2', 'confirm-delete-for-good')!.textContent, '确认永久删除（不能撤回）');
+  inRow('c2', 'cancel-delete-for-good')!.onclick!();
+  assert.equal(inRow('c2', 'confirm-delete-for-good'), undefined, '取消 closes the confirm row');
+  assert.equal(forGood('c2').disabled, false);
+  forGood('c2').onclick!();
+  inRow('c2', 'confirm-delete-for-good')!.onclick!(); await flush();
   assert.deepEqual(bin.calls, ['days:14', 'delete:c2']);
   assert.deepEqual(rows().map(node => node.dataset.recycleEntry), ['c1']);
   assert.ok(all(f.root).some(node => node.textContent === '回收站（1）'));
@@ -169,6 +180,39 @@ test('角色页: the last tile is 「回收站（N）」 and shows even when emp
   f.page.dispose();
   assert.equal(bin.listeners.size, 0);
 }));
+
+test('角色页: the bin button says what it does now, and a successful 找回 says one plain sentence (an unsuccessful one keeps its own words)', async () => withDom(async () => {
+  const bin = fakeBin(view([entry('c1', 'a', 'character'), entry('c2', 'b', 'chat')]));
+  const f = pageFixture(bin);
+  await f.page.init();
+  const open = f.find('recycle', 'open');
+  const panel = all(f.root).find(node => node.id === 'character-recycle-panel')!;
+  const said = () => all(panel).find(node => node.className === 'hint' && node.attributes.role === 'status')?.textContent ?? '';
+  assert.equal(open.textContent, '打开回收站');
+  open.onclick!();
+  assert.equal(open.textContent, '收起回收站', 'opened: the button now closes it');
+  assert.equal(said(), '', 'nothing said before anything happened');
+  const restore = (id: string) => all(all(panel).find(node => node.dataset.recycleEntry === id)!).find(node => node.dataset.recycle === 'restore')!;
+  bin.setRestore(() => ({ failed: true, replaced: false }));
+  restore('c1').onclick!(); await flush();
+  assert.match(said(), /^有一部分没能找回/, 'a failed restore keeps the existing sentence');
+  bin.setRestore(() => ({ failed: false, replaced: false }));
+  restore('c1').onclick!(); await flush();
+  assert.equal(said(), '已经找回了，放回原来的地方。');
+  open.onclick!();
+  assert.equal(open.textContent, '打开回收站', 'closed again: back to the opening words');
+  assert.doesNotMatch(recycleRestored({ failed: true, replaced: false }), /已经找回了/, 'no success sentence when it failed');
+}));
+
+test('找回 success sentence and the toggle word exist in English', () => {
+  registerUiMessages({ en: ENGLISH_RECYCLE_UI_COPY, 'zh-CN': {} });
+  setUiLanguage('en');
+  try {
+    assert.equal(recycleRestored({ failed: false, replaced: false }), 'Restored. It is back where it was.');
+    assert.equal(recycleToggleLabel(true), 'Close the recycle bin');
+    assert.equal(recycleToggleLabel(false), 'Open the recycle bin');
+  } finally { setUiLanguage('zh-CN'); }
+});
 
 test('角色页: the delete question names the days and the recycle bin; the box lists what goes; the status says where it went', async () => withDom(async () => {
   const bin = fakeBin(view([], 9));

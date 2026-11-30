@@ -279,6 +279,8 @@ export const KEEPSAKE_TEXT_RELAXED = {
   saySpecial: 'say：当天你对这个人说的一句话，意思是去你的文件夹看看（口语，一句，不超过 20 个字，不要引号、括号和标点以外的符号）。',
   sayFree: 'say：如果你想顺口轻轻提一句（口语，一句，不超过 20 个字），写在这里；按你的性格，不想提就写空字符串 ""。',
   points: '这个人告诉过你的一些事（资料，只用来写得贴心，不要原样罗列）：',
+  // I-247 step 2: what becomes of one she makes on her own time (the same three closed words).
+  keepFree: 'keep：这份东西你想怎么处置，三选一："private"（自己留着）、"for-you"（以后给这个人，等这个人回来时你可能轻轻提一次）、"let-go"（写完就放下）。',
 } as const;
 
 /** Feed (喂食): her situation and how she may answer. */

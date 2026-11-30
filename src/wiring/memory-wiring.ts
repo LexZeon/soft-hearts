@@ -32,6 +32,7 @@ export async function mountMemoryPanels(): Promise<void> {
       read: (id, query) => window.desktop.readMemory(id, query),
       edit: (id, patch) => window.desktop.editMemory(id, patch),
       remove: id => window.desktop.deleteMemory(id),
+      openHerWriting: () => userProfilePanel?.open(), // in the sentence after a deletion opens her diary and look-backs
       recycle: window.desktop, currentCharacterId: () => characterState?.activeId ?? '',
       note: id => window.desktop.readMemoryNote(id), removeNote: id => window.desktop.deleteMemoryNote(id), // I-021: her note, read only; delete just the note
       config: () => window.desktop.getMemoryConfig(),

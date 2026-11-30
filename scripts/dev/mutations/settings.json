@@ -543,7 +543,7 @@
   "id": "I222-pin-written-at-load",
   "part": "settings",
   "file": "electron/settings/settings.ts",
-  "find": "      if (pin.fresh && !Array.isArray(raw)) {",
+  "find": "      if (pin.fresh && split) {",
   "replace": "      if (false) {",
   "what": "I-222：老配置第一次读入时不写钉住的值，要等下一次保存（中间崩溃或降级就丢）",
   "tests": [
@@ -570,6 +570,237 @@
   "what": "更新后删了旧文件夹：存着的预装模型读不到，舞台上就没有她（不换成这次安装自带的那份）",
   "tests": [
    "tests/update-bundled-model-identity.test.ts"
+  ]
+ },
+ {
+  "id": "L02-2-parse-set-aside",
+  "part": "settings",
+  "file": "electron/settings/settings.ts",
+  "find": "Read not, therefore not \"no settings\": set it aside.\n      await this.setAside(file);\n",
+  "replace": "Read not, therefore not \"no settings\": set it aside.\n",
+  "what": "L-02 #2：半截的 settings.json 静默当成默认值，下一次保存把唯一一份覆盖（模型路径、人设、记忆分区、密钥密文一起没了）",
+  "tests": [
+   "tests/l02-settings-unreadable.test.ts"
+  ]
+ },
+ {
+  "id": "L02-2-invalid-set-aside",
+  "part": "settings",
+  "file": "electron/settings/settings.ts",
+  "find": "the bytes are kept aside for the user.\n      await this.setAside(file);\n",
+  "replace": "the bytes are kept aside for the user.\n",
+  "what": "L-02 #2：解析得了但本版用不了的 settings.json 用默认值启动后被下一次保存覆盖",
+  "tests": [
+   "tests/l02-settings-unreadable.test.ts"
+  ]
+ },
+ {
+  "id": "L02-2-object-only",
+  "part": "settings",
+  "file": "electron/settings/settings.ts",
+  "find": "      if (!raw || typeof raw !== \"object\" || Array.isArray(raw)) throw new Error(\"settings.json is not an object\");\n",
+  "replace": "",
+  "what": "L-02 #2：settings.json 是 null 时启动直接失败（读 raw.apiKeyEncrypted 抛错）",
+  "tests": [
+   "tests/l02-settings-unreadable.test.ts"
+  ]
+ },
+ {
+  "id": "L02-2-read-error-kept",
+  "part": "settings",
+  "file": "electron/settings/settings.ts",
+  "find": "      this.problem = { kind: \"kept-in-place\" };\n      this.log?.(\"settings.json: cannot be read; kept in place",
+  "replace": "      this.log?.(\"settings.json: cannot be read; kept in place",
+  "what": "L-02 #2：打不开的 settings.json（被占用、没权限）照样被默认值覆盖",
+  "tests": [
+   "tests/l02-settings-unreadable.test.ts"
+  ]
+ },
+ {
+  "id": "L02-2-rename-fail-kept",
+  "part": "settings",
+  "file": "electron/settings/settings.ts",
+  "find": "      this.problem = { kind: \"kept-in-place\" };\n      this.log?.(\"settings.json: unreadable and could not be set aside",
+  "replace": "      this.log?.(\"settings.json: unreadable and could not be set aside",
+  "what": "L-02 #2：读不出又挪不走的 settings.json 被下一次保存覆盖",
+  "tests": [
+   "tests/l02-settings-unreadable.test.ts"
+  ]
+ },
+ {
+  "id": "L02-2-refuse-save",
+  "part": "settings",
+  "file": "electron/settings/settings.ts",
+  "find": "    if (this.problem?.kind === \"kept-in-place\") throw new Error(UNREADABLE_SETTINGS_SAVE_REFUSED); // L-02 #2\n",
+  "replace": "",
+  "what": "L-02 #2：原文件留在原处时保存不拒绝，默认值写过去",
+  "tests": [
+   "tests/l02-settings-unreadable.test.ts"
+  ]
+ },
+ {
+  "id": "L02-2-tell-user",
+  "part": "settings",
+  "file": "electron/settings/unreadable-settings.ts",
+  "find": "  show(unreadableSettingsNotice(problem, tr, store.directory));\n",
+  "replace": "",
+  "what": "L-02 #2：设置被另存或拒绝保存时不告诉用户",
+  "tests": [
+   "tests/l02-settings-unreadable.test.ts"
+  ]
+ },
+ {
+  "part": "settings",
+  "id": "CX654-first-pin-write-plaintext",
+  "file": "electron/settings/memory-pin.ts",
+  "find": "const PLAINTEXT_KEY_FIELDS: readonly (readonly [string, string])[] = [['provider', 'apiKey'], ['voiceInput', 'apiKey'], ['tts', 'apiKey'], ['tts', 'fishApiKey']];",
+  "replace": "const PLAINTEXT_KEY_FIELDS: readonly (readonly [string, string])[] = [];",
+  "what": "旧配置第一次补写记忆标记时，把文件里的明文密钥字段原样写回磁盘（T-654）",
+  "tests": [
+   "tests/cx654-first-pin-write.test.ts"
+  ]
+ },
+ {
+  "part": "settings",
+  "id": "CX654-first-pin-write-refused-unknown",
+  "file": "electron/settings/settings.ts",
+  "find": "JSON.stringify(this.kept.writeInto(withStoredMemoryPin(split.known, pin.model)), null, 2)",
+  "replace": "JSON.stringify(withStoredMemoryPin(raw, pin.model), null, 2)",
+  "what": "旧配置第一次补写记忆标记时，把名字像密钥、保存时会被拒绝的不认识字段原样写回磁盘（T-654）",
+  "tests": [
+   "tests/cx654-first-pin-write.test.ts"
+  ]
+ },
+ {
+  "id": "L04-key-wrong-type-clears",
+  "part": "settings",
+  "file": "electron/settings/save-form.ts",
+  "find": "for (const field of KEY_FIELDS[section]) if (typeof copy[field] !== \"string\") copy[field] = KEY_SENTINEL;",
+  "replace": "",
+  "what": "保存设置时密钥字段错型或缺失被当成“清除”，已存的语音输入、百炼、Drama 3 密钥丢失",
+  "tests": [
+   "tests/l04-save-settings.test.ts"
+  ]
+ },
+ {
+  "id": "L04-keyed-section-wrong-type",
+  "part": "settings",
+  "file": "electron/settings/save-form.ts",
+  "find": "if (!isObject(form[section])) { delete form[section]; continue; }",
+  "replace": "if (!form[section]) continue;",
+  "what": "语音输入或朗读整段不是对象时被当成新设置，地址回默认、已存密钥丢失",
+  "tests": [
+   "tests/l04-save-settings.test.ts"
+  ]
+ },
+ {
+  "id": "L04-section-missing-resets",
+  "part": "settings",
+  "file": "electron/settings/save-form.ts",
+  "find": "for (const section of SECTIONS) if (!isObject(form[section])) form[section] = structuredClone(stored[section]);",
+  "replace": "",
+  "what": "表单缺少或错型的镜头、连接、桌宠、朗读声音、任务设置整段回到出厂值",
+  "tests": [
+   "tests/l04-save-settings.test.ts"
+  ]
+ },
+ {
+  "id": "L04-switch-invalid-resets",
+  "part": "settings",
+  "file": "electron/settings/save-form.ts",
+  "find": "for (const [field, valid] of Object.entries(SWITCHES)) if (!valid(form[field])) form[field] = stored[field];",
+  "replace": "",
+  "what": "表单缺少或错型的开关（主动说话、自己看一眼、内心节奏等）回到默认值",
+  "tests": [
+   "tests/l04-save-settings.test.ts"
+  ]
+ },
+ {
+  "id": "L04-array-form-accepted",
+  "part": "settings",
+  "file": "electron/settings/save-form.ts",
+  "find": "return Array.isArray(value) ? null : value;",
+  "replace": "return value;",
+  "what": "数组当成设置表单被接受，整份设置回到出厂值",
+  "tests": [
+   "tests/l04-save-settings.test.ts"
+  ]
+ },
+ {
+  "id": "L04-store-save-old-reader",
+  "part": "settings",
+  "file": "electron/settings/settings.ts",
+  "find": "const next = validateSettingsSave(value, this.current);",
+  "replace": "const next = validateSettings(value, this.current);",
+  "what": "SettingsStore.save 不经保存读法，坏值会清密钥、把设置打回出厂",
+  "tests": [
+   "tests/l04-save-settings.test.ts"
+  ]
+ },
+ {
+  "id": "L04-handler-old-reader",
+  "part": "settings",
+  "file": "electron/wiring/settings-wiring.ts",
+  "find": "const next = validateSettingsSave(value, store.current);",
+  "replace": "const next = validateSettings(value, store.current);",
+  "what": "保存设置的处理器不经保存读法，坏值会清密钥、把设置打回出厂",
+  "tests": [
+   "tests/wiring-golden.test.mjs"
+  ]
+ },
+ {
+  "id": "L02F-restore-skipped",
+  "part": "settings",
+  "file": "electron/wiring/cards-ready-wiring.ts",
+  "find": "  await restoreModelAfterUnreadable(store, () => activeCardModel(characterCards, cardModelPorts()), line => console.warn(line));",
+  "replace": "",
+  "what": "设置文件读不出被挪开后，启动不再按角色卡找回她的模型，桌面上没有她",
+  "tests": [
+   "tests/wiring-golden.test.mjs"
+  ]
+ },
+ {
+  "id": "L02F-set-aside-not-written",
+  "part": "settings",
+  "file": "electron/settings/unreadable-settings.ts",
+  "find": "  if (problem.kind === 'set-aside') {\n    try { await store.persist(next); return 'written'; }",
+  "replace": "  if (problem.kind === 'never') {\n    try { await store.persist(next); return 'written'; }",
+  "what": "找回的模型只留在这一次，没写进新的设置文件，下次启动她又不见",
+  "tests": [
+   "tests/l02f-unreadable-model-back.test.ts"
+  ]
+ },
+ {
+  "id": "L02F-readable-touched",
+  "part": "settings",
+  "file": "electron/settings/unreadable-settings.ts",
+  "find": "  if (!problem || store.current.model) return 'none';",
+  "replace": "  if (store.current.model) return 'none';",
+  "what": "设置文件读得出、用户自己清掉了模型时，启动也硬塞回角色卡的模型",
+  "tests": [
+   "tests/l02f-unreadable-model-back.test.ts"
+  ]
+ },
+ {
+  "id": "L02F-kept-not-held",
+  "part": "settings",
+  "file": "electron/settings/unreadable-settings.ts",
+  "find": "  store.current = next; // kept in place (or the write failed): this run only",
+  "replace": "",
+  "what": "设置文件原地保留（这次不保存）时，她的模型也没找回，桌面上没有她",
+  "tests": [
+   "tests/l02f-unreadable-model-back.test.ts"
+  ]
+ },
+ {
+  "id": "EL4-handbook-keeps-lacked-items",
+  "part": "settings",
+  "file": "shared/settings/capability-parts.ts",
+  "find": "    if (!said) return entry;\n",
+  "replace": "    return entry;\n",
+  "what": "这一版没有的功能，手册里照旧写成能用（转换角色照样标着能经内部通道做）",
+  "tests": [
+   "tests/edition-lacks.test.ts"
   ]
  }
 ]

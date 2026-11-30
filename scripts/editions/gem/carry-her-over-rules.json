@@ -1,0 +1,518 @@
+{
+ "version": 1,
+ "hers": [
+  {
+   "id": "chat-memory",
+   "label": "聊天记忆",
+   "paths": [
+    "memories.jsonl"
+   ]
+  },
+  {
+   "id": "memory-scopes",
+   "label": "聊天对象索引",
+   "paths": [
+    "memory-scopes.json"
+   ]
+  },
+  {
+   "id": "memory-notes",
+   "label": "聊天小记",
+   "paths": [
+    "memory-notes.json"
+   ]
+  },
+  {
+   "id": "speech-beats",
+   "label": "边说边演的拍子",
+   "paths": [
+    "speech-beats.json"
+   ]
+  },
+  {
+   "id": "memory-keywords",
+   "label": "关键词索引",
+   "paths": [
+    "memory-keywords/*.json"
+   ]
+  },
+  {
+   "id": "memory-vectors",
+   "label": "按意思想起的向量",
+   "paths": [
+    "memory-vectors/*.json"
+   ]
+  },
+  {
+   "id": "user-profile",
+   "label": "用户画像和日记",
+   "paths": [
+    "user-profiles/profile-*.json"
+   ]
+  },
+  {
+   "id": "upcoming-plans",
+   "label": "她记得的计划",
+   "paths": [
+    "user-profiles/upcoming-*.json"
+   ]
+  },
+  {
+   "id": "upcoming-marks",
+   "label": "可记录的聊天段标记",
+   "paths": [
+    "user-profiles/upcoming-marks.json"
+   ]
+  },
+  {
+   "id": "period-reviews",
+   "label": "她的回顾",
+   "paths": [
+    "user-profiles/review-*.json"
+   ]
+  },
+  {
+   "id": "her-note",
+   "label": "她的笔记",
+   "paths": [
+    "user-profiles/her-note-*.json"
+   ]
+  },
+  {
+   "id": "moving-memory",
+   "label": "最打动她的一件事",
+   "paths": [
+    "user-profiles/moving-memory-*.json"
+   ]
+  },
+  {
+   "id": "relationship",
+   "label": "熟悉度和称呼",
+   "paths": [
+    "relationship/*.json"
+   ]
+  },
+  {
+   "id": "rps",
+   "label": "猜拳记录",
+   "paths": [
+    "rps.json"
+   ]
+  },
+  {
+   "id": "feeding",
+   "label": "喂过她的东西",
+   "paths": [
+    "feed-recognition.json"
+   ]
+  },
+  {
+   "id": "song-memory",
+   "label": "她认得的歌",
+   "paths": [
+    "song-memory-*.json"
+   ]
+  },
+  {
+   "id": "listen-together",
+   "label": "一起听的记录",
+   "paths": [
+    "listen-together.json"
+   ]
+  },
+  {
+   "id": "watch-notes",
+   "label": "一起看的笔记",
+   "paths": [
+    "watch-notes/*.json"
+   ]
+  },
+  {
+   "id": "hands",
+   "label": "牵手、拉钩的小账",
+   "paths": [
+    "hands/*.json"
+   ]
+  },
+  {
+   "id": "our-things",
+   "label": "我们的小东西",
+   "paths": [
+    "our-things/*.json",
+    "our-things/*/*"
+   ]
+  },
+  {
+   "id": "people-things",
+   "label": "她认识的人和东西",
+   "paths": [
+    "people-things/*.json"
+   ]
+  },
+  {
+   "id": "ambient-transcripts",
+   "label": "听到的声音文字",
+   "paths": [
+    "system-audio-transcripts.json",
+    "audio-reading-v2.json"
+   ]
+  },
+  {
+   "id": "text-invitations",
+   "label": "纪念邀请的对话",
+   "paths": [
+    "text-invitations.jsonl"
+   ]
+  },
+  {
+   "id": "text-memorials",
+   "label": "文字纪念",
+   "paths": [
+    "text-memorials/text-memorial-*.json"
+   ]
+  },
+  {
+   "id": "special-day",
+   "label": "特别的日子",
+   "paths": [
+    "special-day.json"
+   ]
+  },
+  {
+   "id": "keepsakes",
+   "label": "给你留的东西",
+   "paths": [
+    "her-keepsakes.json",
+    "her-own-time.json"
+   ]
+  },
+  {
+   "id": "recycle-bin",
+   "label": "回收站",
+   "paths": [
+    "recycle-bin/settings.json",
+    "recycle-bin/*/*.json"
+   ]
+  },
+  {
+   "id": "character-convert",
+   "label": "转换角色的备份",
+   "paths": [
+    "character-convert/**"
+   ]
+  },
+  {
+   "id": "mood-state",
+   "label": "她的心情",
+   "paths": [
+    "mood-state.json"
+   ]
+  },
+  {
+   "id": "her-life",
+   "label": "她自己的生活和需要",
+   "paths": [
+    "her-life.json",
+    "her-needs.json"
+   ]
+  },
+  {
+   "id": "fatigue",
+   "label": "困倦",
+   "paths": [
+    "fatigue-state.json"
+   ]
+  },
+  {
+   "id": "outage-lines",
+   "label": "断线时的话",
+   "paths": [
+    "outage-lines.json"
+   ]
+  },
+  {
+   "id": "reminders",
+   "label": "请她提醒的事",
+   "paths": [
+    "reminders.json"
+   ]
+  },
+  {
+   "id": "her-folder",
+   "label": "她的文件夹记录",
+   "paths": [
+    "her-folder.json",
+    "her-own-folders.json"
+   ]
+  },
+  {
+   "id": "character-cards",
+   "label": "角色卡",
+   "paths": [
+    "characters.json"
+   ]
+  },
+  {
+   "id": "card-backups",
+   "label": "角色卡的旧版备份",
+   "paths": [
+    "characters.before-update-*.json",
+    "characters.before-model-split.json"
+   ]
+  },
+  {
+   "id": "character-response",
+   "label": "反应细调",
+   "paths": [
+    "character-response-settings.json"
+   ]
+  },
+  {
+   "id": "character-avatars",
+   "label": "角色头像",
+   "paths": [
+    "character-avatars/*.png"
+   ]
+  },
+  {
+   "id": "character-personalization",
+   "label": "角色的个性化",
+   "paths": [
+    "personalize-language.json",
+    "personalize-body.json",
+    "personalize-visual.json"
+   ]
+  },
+  {
+   "id": "character-stickers",
+   "label": "角色贴图",
+   "paths": [
+    "character-stickers/**"
+   ]
+  },
+  {
+   "id": "gene-preinstall",
+   "label": "预装角色的记号",
+   "paths": [
+    "gene-preinstalled-card.json",
+    "gene-english-preinstalled-card.json",
+    "one-preinstalled-card.json",
+    "one-en-preinstalled-card.json",
+    "mumi-preinstalled-card.json",
+    "mumi-en-preinstalled-card.json"
+   ]
+  }
+ ],
+ "app": [
+  {
+   "id": "recording-choice",
+   "label": "「允许记录」开关",
+   "paths": [
+    "user-profiles/recording.json"
+   ]
+  },
+  {
+   "id": "watch-screens",
+   "label": "一起看的截图缓存",
+   "paths": [
+    "watch-screens/*/*.frame"
+   ]
+  },
+  {
+   "id": "inner-loop",
+   "label": "休息提醒的状态",
+   "paths": [
+    "inner-loop-state.json"
+   ]
+  },
+  {
+   "id": "moments",
+   "label": "她认出的时刻的状态",
+   "paths": [
+    "moments-state.json"
+   ]
+  },
+  {
+   "id": "user-activity",
+   "label": "你在不在电脑前",
+   "paths": [
+    "user-activity.json"
+   ]
+  },
+  {
+   "id": "app-session",
+   "label": "应用开关的时间",
+   "paths": [
+    "app-session.json",
+    "app-stop.json"
+   ]
+  },
+  {
+   "id": "quit-marker",
+   "label": "正在退出的标记",
+   "paths": [
+    "quitting.json"
+   ]
+  },
+  {
+   "id": "experience-journal",
+   "label": "体验记录",
+   "paths": [
+    "journal/*.jsonl"
+   ]
+  },
+  {
+   "id": "dev-logs",
+   "label": "开发者日志",
+   "paths": [
+    "dev/reply-latency.jsonl",
+    "dev/session-restarts.jsonl",
+    "dev/chat-incidents.jsonl",
+    "dev/speech-events.jsonl",
+    "dev/inner-loop.jsonl",
+    "dev/reply-draft-filter.jsonl",
+    "dev/user-state.jsonl",
+    "dev/her-life.jsonl",
+    "dev/her-needs.jsonl",
+    "dev/relationship.jsonl",
+    "dev/test-commands.jsonl",
+    "dev/agent-channel-audit.jsonl"
+   ]
+  },
+  {
+   "id": "voice-keep",
+   "label": "保存下来的她的声音（开发版内部测试）",
+   "paths": [
+    "voice-keep/settings.json",
+    "voice-keep/events.jsonl",
+    "voice-keep/*/*"
+   ]
+  },
+  {
+   "id": "assistant",
+   "label": "Antigravity 助手",
+   "paths": [
+    "assistant/prefs.json",
+    "assistant/history.json"
+   ]
+  },
+  {
+   "id": "app-settings",
+   "label": "其他开关和小设置",
+   "paths": [
+    "ui-language-settings.json",
+    "physics-settings.json",
+    "music-settings.json",
+    "single-emoji-settings.json",
+    "reactions.json",
+    "reaction-dispositions.json",
+    "mood-judge.json",
+    "claude-tasks.json",
+    "unbound-entry.json",
+    "channel-gates.json",
+    "her-alarms.json",
+    "drama3-usage.json",
+    "memory-semantic.json",
+    "qa-text-isolation.json",
+    "emotional-voice-settings.json",
+    "codex-tasks.json"
+   ]
+  },
+  {
+   "id": "agent-channel",
+   "label": "内部通道",
+   "paths": [
+    "agent-channel.json",
+    "agent-channel-setup.json",
+    "interconnect.json",
+    "agent-channel/*"
+   ]
+  },
+  {
+   "id": "unbound-place",
+   "label": "Unbound 里她站的地方",
+   "paths": [
+    "unbound-place.json"
+   ]
+  },
+  {
+   "id": "unbound-default-place",
+   "label": "Unbound 里她出来的位置（你设的）",
+   "paths": [
+    "unbound-default-place.json"
+   ]
+  },
+  {
+   "id": "model-data",
+   "label": "模型和动作的数据",
+   "paths": [
+    "model-profiles.json",
+    "motion-fits.json",
+    "model-capabilities.json",
+    "model-capabilities.unreadable-*.json",
+    "blush-calibrations.json",
+    "motion-tag-annotations.json",
+    "library/motions/**",
+    "physics-tuning.json"
+   ]
+  },
+  {
+   "id": "voice-call-fillers",
+   "label": "语音电话的垫话",
+   "paths": [
+    "voice-call-fillers/**"
+   ]
+  },
+  {
+   "id": "chat-workdir",
+   "label": "聊天工作目录",
+   "paths": [
+    "chat/**"
+   ]
+  },
+  {
+   "id": "color-block-log",
+   "label": "色块诊断",
+   "paths": [
+    "%LOCALAPPDATA%\\soft-hearts-diagnostics\\color-block"
+   ]
+  },
+  {
+   "id": "components",
+   "label": "离线组件",
+   "paths": [
+    "%LOCALAPPDATA%\\soft-hearts-gem\\components"
+   ]
+  }
+ ],
+ "bound": [
+  {
+   "id": "face-check",
+   "label": "认脸登记",
+   "paths": [
+    "face-check.json"
+   ]
+  },
+  {
+   "id": "voiceprint",
+   "label": "声纹（只认你的声音）",
+   "paths": [
+    "voiceprint.json"
+   ]
+  },
+  {
+   "id": "settings",
+   "label": "设置",
+   "paths": [
+    "settings.json"
+   ]
+  },
+  {
+   "id": "agent-key",
+   "label": "聊天接口的 API Key",
+   "paths": [
+    "*-key.json"
+   ]
+  }
+ ]
+}

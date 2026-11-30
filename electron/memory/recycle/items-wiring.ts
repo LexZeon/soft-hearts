@@ -8,7 +8,8 @@
 // does not compile. No Electron import: tests drive it with real stores in a temporary folder.
 import type { MemoryScope } from '../../../shared/memory/memory';
 import type { RecycleItemRowKind } from '../../foundation/data-map';
-import type { RecycleItemKind } from '../../../shared/foundation/recycle-bin';
+import type { RecycleItemKind, RecycleRestoreSaid } from '../../../shared/foundation/recycle-bin';
+import type { JoinedPair } from '../people-things/withdrawn';
 import { RECYCLE_ASSISTANT_OWNER } from '../../../shared/foundation/recycle-bin';
 import type { KeywordRecord } from '../../../shared/memory/memory-keywords/keyword-index';
 import type { MemoryRecordPart } from '../memory';
@@ -26,6 +27,7 @@ import type { ListenSegment } from '../../../shared/senses/listen-together';
 import type { ListenNotePart } from '../../senses/listen-together/core';
 import type { OurThingPart } from '../../initiative/give/store';
 import { captureFiles, filesPort, type CapturedFiles } from './ports';
+import { keepFirst, restoreFailed, sameData, stepFailed } from './safe-steps';
 import type { RecycleStores } from '../recycle-wiring';
 import { ASSISTANT_NAME } from '../../../shared/foundation/assistant-name';
 
@@ -44,6 +46,10 @@ export interface ItemTake {
 export interface ItemContext {
   stores: RecycleStores;
   keep(take: ItemTake): Promise<RecycleSummaryView>;
+  /** Takes an entry `keep` just made out again (T-615 I5: the restore failed before overwriting what was kept). Absent: it stays. */
+  discard?(id: string): Promise<void>;
+  /** Something the restore has to tell besides "done" (it reaches the window and the internal channel as `said`). Absent: nothing is told. */
+  say?(code: RecycleRestoreSaid): void;
 }
 export type ItemRestore = (summary: RecycleSummaryView, data: Record<string, unknown>, context: ItemContext) => Promise<RecycleSummaryView | null>;
 
@@ -55,7 +61,7 @@ const scopeOf = (summary: RecycleSummaryView, data: Record<string, unknown>): Me
   if (typeof data.providerScope !== 'string' || !data.providerScope) throw bad();
   return { characterId: summary.characterId, providerScope: data.providerScope };
 };
-const movingRel = (scope: MemoryScope) => `user-profiles/moving-memory-${userProfileScopeId(scope)}.json`;
+export const movingRel = (scope: MemoryScope) => `user-profiles/moving-memory-${userProfileScopeId(scope)}.json`;
 
 // ---- takes ----
 
@@ -72,6 +78,11 @@ export interface ChatRecordData {
   ambient: AmbientItemPart | null;
   /** 边说边演: what describes the turns of this record (older entries have none). */
   speechBeats?: unknown | null;
+  /**
+   * 她认识的人和东西 (2026-11-26): the "merged names" decisions that concerned only this chat and go with its note (people-things/withdrawn.ts), put back with
+   * it. Only entries made after that day with such a decision carry it; one without restores exactly as before.
+   */
+  peopleJoined?: JoinedPair[];
 }
 
 const turnIdsOf = (record: unknown): string[] => { const messages = (record as { messages?: { turnId?: unknown }[] } | null)?.messages; return Array.isArray(messages) ? messages.flatMap(message => typeof message?.turnId === 'string' ? [message.turnId] : []) : []; };
@@ -84,7 +95,9 @@ export async function chatRecordData(s: RecycleStores, scope: MemoryScope, id: s
   if (journal === 'text-invitations') return { journal, providerScope: scope.providerScope, record, notes: null, keyword: null, marks: null, plans: null, moving: null, ambient: null };
   const value = record.record.value as { origin?: { id?: unknown; sources?: unknown } };
   const ambientId = Array.isArray(value.origin?.sources) && value.origin.sources.includes('ambient') && typeof value.origin.id === 'string' ? value.origin.id : null;
+  const peopleJoined = await s.notes?.people.joinedClearedWith(scope.characterId, [id]).catch(() => []) ?? []; // before the note goes
   return {
+    ...(peopleJoined.length ? { peopleJoined } : {}),
     journal, providerScope: scope.providerScope, record,
     notes: s.notes?.recycleCopy([id]) ?? null,
     keyword: await s.keywords?.entry(scope.characterId, id).catch(() => null) ?? null,
@@ -215,7 +228,24 @@ export async function takeAssistantChat(s: RecycleStores): Promise<ItemTake | nu
 
 // ---- restores ----
 
-async function restoreChatRecord(characterId: string, data: ChatRecordData, s: RecycleStores): Promise<void> {
+/**
+ * 她认识的人和东西 (2026-11-26): the merges that went with this chat's note come back, after the note (so nothing prunes them again). Last of all, so that a
+ * failure here keeps the entry in the bin and a retry finds everything else already back (each step above is safe to repeat). The file is read back and
+ * compared inside `restoreJoined`. An entry made before this field existed has none and restores exactly as it did.
+ */
+export async function restorePeopleJoined(characterId: string, joined: unknown, s: RecycleStores, say?: ItemContext['say']): Promise<void> {
+  if (joined === undefined) return;
+  if (!Array.isArray(joined) || !joined.every(pair => Array.isArray(pair) && pair.length === 2 && pair.every(name => typeof name === 'string' && name))) throw bad();
+  if (!joined.length) return;
+  const people = s.notes?.people;
+  if (!people) throw notReady('她认识的人和东西');
+  let outcome: { back: number; newer: number };
+  try { outcome = await people.restoreJoined(characterId, joined as JoinedPair[]); }
+  catch { throw new Error('她认识的人和东西里合并过的叫法没能放回去，回收站里还留着这一项，稍后再试。'); }
+  if (outcome.newer) say?.('people-newer-decision');
+}
+
+async function restoreChatRecord(characterId: string, data: ChatRecordData, s: RecycleStores, say?: ItemContext['say']): Promise<void> {
   if (!data || (data.journal !== 'conversation' && data.journal !== 'text-invitations') || typeof data.providerScope !== 'string') throw bad();
   const scope = { characterId, providerScope: data.providerScope };
   const store = data.journal === 'text-invitations' ? s.textInvitations : s.memory;
@@ -224,27 +254,33 @@ async function restoreChatRecord(characterId: string, data: ChatRecordData, s: R
   await store.recordRestore(scope, data.record);
   if (data.journal !== 'conversation') return;
   if (data.notes) { if (!s.notes) throw notReady('聊天小记'); await s.notes.recycleRestore(data.notes); }
-  if (data.keyword) await s.keywords?.restoreEntry(characterId, data.keyword).catch(() => false);
+  if (data.keyword && s.keywords && !await s.keywords.restoreEntry(characterId, data.keyword)) throw restoreFailed(['memory-keywords']); // T-615 I4: its write failing resolves false
   if (data.marks) await s.upcoming?.marks.recycleRestore(data.marks);
-  // Plans come back only while 「允许记录」 is on (off, there are no plans at all); she notes them again from the chat otherwise.
-  if (data.plans && data.plans.items.length + data.plans.removed.length) await s.upcomingStore?.restoreItems?.(data.plans).catch(() => 0);
+  // Plans come back only while 「允许记录」 is on (off, there are no plans at all; the chat comes back without them). On, a failure keeps the entry (T-615 I4).
+  const plans = s.upcomingStore;
+  if (data.plans && data.plans.items.length + data.plans.removed.length && plans?.restoreItems && plans.recording?.() !== false) await plans.restoreItems(data.plans).catch(stepFailed('upcoming-plans'));
   if (data.moving) await restoreMovingIfUnchanged(s, scope, data.moving);
-  if (data.speechBeats) await s.speechBeats?.restore(scope, data.speechBeats).catch(() => undefined); // only the grey lines and markers of her long window: a failure never blocks the record
+  if (data.speechBeats) await s.speechBeats?.restore(scope, data.speechBeats).catch(stepFailed('speech-beats')); // the grey lines and markers of her long window: the record is back already; a failure keeps the entry for a retry (T-615 I4)
+  await restorePeopleJoined(characterId, data.peopleJoined, s, say);
 }
 
 /**
  * The moving memory dropped when the record it quoted was deleted comes back, but only when nothing new was chosen since (every version
- * there now was there before, and no new handoff ran): then its file is written back byte for byte.
+ * there now was there before, and no new handoff ran) and the user decided nothing about it since (L-01: no quote he deleted since, and its file
+ * is still there: gone means her profile was deleted or 「允许记录」 turned off since): then its file is written back byte for byte.
  */
-async function restoreMovingIfUnchanged(s: RecycleStores, scope: MemoryScope, before: CapturedFiles): Promise<void> {
+export async function restoreMovingIfUnchanged(s: RecycleStores, scope: MemoryScope, before: CapturedFiles): Promise<void> {
   const rel = movingRel(scope), was = before.files?.[rel];
   if (typeof was !== 'string') return;
+  await s.movingMemory?.store.reload(scope); // L-01: after the store's queue, so a prune still being written (the deletion does not wait for it) is on disk
   const now = await captureFiles(s.profileDirectory, [rel]);
-  const parse = (base64: string | undefined) => { try { return base64 ? JSON.parse(Buffer.from(base64, 'base64').toString('utf8')) as { versions?: { chosenAt?: number }[]; lastHandoffDay?: string } : null; } catch { return null; } };
+  const parse = (base64: string | undefined) => { try { return base64 ? JSON.parse(Buffer.from(base64, 'base64').toString('utf8')) as { versions?: { chosenAt?: number }[]; deleted?: string[]; lastHandoffDay?: string } : null; } catch { return null; } };
   const old = parse(was), current = parse(now?.files[rel]);
   if (!old || now?.files[rel] === was) return;
-  const known = new Set((old.versions ?? []).map(version => version.chosenAt));
+  if (now?.files[rel] === undefined) return; // L-01: the file went since; what went with her profile stays with it
+  const known = new Set((old.versions ?? []).map(version => version.chosenAt)), deleted = new Set(old.deleted ?? []);
   if (current && ((current.versions ?? []).some(version => !known.has(version.chosenAt)) || current.lastHandoffDay !== old.lastHandoffDay)) return;
+  if (current && (current.deleted ?? []).some(text => !deleted.has(text))) return; // L-01: he deleted one since; his deletion stays
 
   await filesPort<'scope', MemoryScope>('scope', { root: () => s.profileDirectory, rels: target => [movingRel(target)],
     remove: async target => { await s.movingMemory?.store.reload(target); }, reloaded: target => s.movingMemory?.store.reload(target) }).restore(scope, before);
@@ -252,11 +288,12 @@ async function restoreMovingIfUnchanged(s: RecycleStores, scope: MemoryScope, be
 
 /** I-144 / I-144b: how each single deletion comes back. Typed from the data map's rows (a kind without a restore does not compile). */
 export const ITEM_RESTORERS: { readonly [K in RecycleItemRowKind]: ItemRestore } = {
-  'memory-note': async (summary, data, { stores: s }) => {
+  'memory-note': async (summary, data, { stores: s, say }) => {
     if (!s.notes || typeof data.providerScope !== 'string') throw new Error('聊天笔记还没准备好，稍后再试。');
     const back = await s.notes.restoreNote(data.part as MemoryNotesPart, { characterId: summary.characterId, providerScope: data.providerScope });
     if (!back) throw new Error('那段聊天已经不在了，这条笔记放不回去。');
-    if (data.keyword) await s.keywords?.restoreEntry(summary.characterId, data.keyword as KeywordRecord).catch(() => false);
+    if (data.keyword && s.keywords && !await s.keywords.restoreEntry(summary.characterId, data.keyword as KeywordRecord)) throw restoreFailed(['memory-keywords']);
+    await restorePeopleJoined(summary.characterId, data.peopleJoined, s, say); // L-01 #3: the merged names only this note wrote (absent on older entries)
     return null;
   },
   'moving-memory': async (summary, data, { stores: s }) => {
@@ -267,18 +304,20 @@ export const ITEM_RESTORERS: { readonly [K in RecycleItemRowKind]: ItemRestore }
   },
   'listen-note': async (summary, data, { stores: s }) => {
     if (!s.listen) throw new Error('一起听还没准备好，稍后再试。');
-    if (!s.listen.restoreNote(summary.characterId, data.part as ListenNotePart)) throw new Error('这条笔记已经在了。');
+    const part = data.part as ListenNotePart;
+    // Already there as kept: an earlier try put it back and stopped at its keywords (T-615 I4). There and different: the user's now.
+    if (!s.listen.restoreNote(summary.characterId, part) && !sameData(s.listen.core.noteCopy(summary.characterId, String(part?.item?.value?.id))?.item.value, part?.item?.value)) throw new Error('这条笔记已经在了。');
     await s.listen.core.flush();
-    if (data.keyword) await s.keywords?.restoreEntry(summary.characterId, data.keyword as KeywordRecord).catch(() => false);
+    if (data.keyword && s.keywords && !await s.keywords.restoreEntry(summary.characterId, data.keyword as KeywordRecord)) throw restoreFailed(['memory-keywords']);
     return null;
   },
-  'chat-record': async (summary, data, { stores: s }) => { await restoreChatRecord(summary.characterId, data as unknown as ChatRecordData, s); return null; },
-  'ambient-transcript': async (summary, data, { stores: s }) => {
+  'chat-record': async (summary, data, { stores: s, say }) => { await restoreChatRecord(summary.characterId, data as unknown as ChatRecordData, s, say); return null; },
+  'ambient-transcript': async (summary, data, { stores: s, say }) => {
     const scope = scopeOf(summary, data);
     if (!s.ambient) throw notReady('听到的声音文字');
     if (!Array.isArray(data.chats)) throw bad();
     await s.ambient.restoreItem(scope, data.part as AmbientItemPart);
-    for (const chat of data.chats as ChatRecordData[]) await restoreChatRecord(summary.characterId, chat, s);
+    for (const chat of data.chats as ChatRecordData[]) await restoreChatRecord(summary.characterId, chat, s, say);
     return null;
   },
   'listen-raw': async (_summary, data, { stores: s }) => {
@@ -291,8 +330,10 @@ export const ITEM_RESTORERS: { readonly [K in RecycleItemRowKind]: ItemRestore }
     const songs = context.stores.songs;
     if (!songs) throw notReady('她记得的歌');
     if (typeof data.file !== 'string') throw bad();
-    const replaced = await songs.restoreSongs(summary.characterId, data.file);
-    return replaced ? context.keep({ kind: 'song-memory', characterId: summary.characterId, count: 0, label: '找回时换下来的歌', data: { kind: 'song-memory', file: replaced } }) : null;
+    const file = data.file;
+    return keepFirst<string>({ now: async () => (await songs.songsCopy(summary.characterId))?.file ?? null, isEntry: value => value === file, discard: context.discard,
+      keep: replaced => context.keep({ kind: 'song-memory', characterId: summary.characterId, count: 0, label: '找回时换下来的歌', data: { kind: 'song-memory', file: replaced } }),
+      restore: () => songs.restoreSongs(summary.characterId, file) });
   },
   'profile-entry': async (summary, data, { stores: s }) => {
     if (!s.profiles) throw notReady('用户画像');
@@ -336,9 +377,10 @@ export const ITEM_RESTORERS: { readonly [K in RecycleItemRowKind]: ItemRestore }
   nickname: async (summary, data, context) => {
     const relationship = context.stores.relationship;
     if (!relationship?.restoreNickname) throw notReady('称呼');
-    const replaced = await relationship.restoreNickname(summary.characterId, data.part as NicknamePart);
-    return replaced ? context.keep({ kind: 'nickname', characterId: summary.characterId, count: 1, label: '找回时换下来的称呼',
-      data: { kind: 'nickname', part: { nickname: replaced, nicknameAsked: true } } }) : null;
+    const part = data.part as NicknamePart, restore = relationship.restoreNickname.bind(relationship);
+    return keepFirst<string>({ now: async () => (await relationship.nicknameCopy?.(summary.characterId))?.nickname ?? null, isEntry: value => value === part?.nickname, discard: context.discard,
+      keep: replaced => context.keep({ kind: 'nickname', characterId: summary.characterId, count: 1, label: '找回时换下来的称呼', data: { kind: 'nickname', part: { nickname: replaced, nicknameAsked: true } } }),
+      restore: () => restore(summary.characterId, part) });
   },
   'her-nickname': async (summary, data, { stores: s }) => {
     if (!s.relationship?.restoreHerNickname) throw notReady('称呼表');
@@ -349,8 +391,10 @@ export const ITEM_RESTORERS: { readonly [K in RecycleItemRowKind]: ItemRestore }
   'card-milestone': async (summary, data, context) => {
     const relationship = context.stores.relationship;
     if (!relationship?.restoreCardMilestone) throw notReady('里程碑');
-    const replaced = await relationship.restoreCardMilestone(summary.characterId, data.date);
-    return replaced ? context.keep({ kind: 'card-milestone', characterId: summary.characterId, count: 1, label: '找回时换下来的里程碑', data: { kind: 'card-milestone', date: replaced } }) : null;
+    const restore = relationship.restoreCardMilestone.bind(relationship);
+    return keepFirst<string>({ now: async () => await relationship.ensureCardMilestone?.(summary.characterId) ?? null, isEntry: value => value === data.date, discard: context.discard,
+      keep: replaced => context.keep({ kind: 'card-milestone', characterId: summary.characterId, count: 1, label: '找回时换下来的里程碑', data: { kind: 'card-milestone', date: replaced } }),
+      restore: () => restore(summary.characterId, data.date) });
   },
   'object-note': async (summary, data, { stores: s }) => {
     if (!s.relationship?.restoreObjectNote) throw notReady('页边批注');
@@ -371,9 +415,11 @@ export const ITEM_RESTORERS: { readonly [K in RecycleItemRowKind]: ItemRestore }
     const assistant = context.stores.assistant;
     if (!assistant) throw notReady(`${ASSISTANT_NAME} 助手`);
     if (!Array.isArray(data.messages)) throw bad();
-    const replaced = await assistant.restoreHistory(data.messages);
-    return replaced.length ? context.keep({ kind: 'assistant-chat', characterId: RECYCLE_ASSISTANT_OWNER, count: replaced.length, label: `找回时换下来的助手对话 ${replaced.length} 条`,
-      data: { kind: 'assistant-chat', messages: replaced } }) : null;
+    const messages = data.messages, some = (list: unknown[]) => list.length ? list : null;
+    return keepFirst<unknown[]>({ now: async () => some(await assistant.historyCopy()), isEntry: value => sameData(value, messages), discard: context.discard,
+      keep: replaced => context.keep({ kind: 'assistant-chat', characterId: RECYCLE_ASSISTANT_OWNER, count: replaced.length, label: `找回时换下来的助手对话 ${replaced.length} 条`,
+        data: { kind: 'assistant-chat', messages: replaced } }),
+      restore: async () => some(await assistant.restoreHistory(messages)) });
   },
 };
 

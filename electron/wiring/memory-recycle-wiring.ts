@@ -7,11 +7,12 @@
 // 安全's Claude assistant in electron/main.ts until its wiring moves). The order the actions go through them stays the data map's.
 // The statements are the ones memory-wiring.ts had; memory-wiring.ts re-exports what the other parts use. wireMemory hands this file
 // its needs first. No module-level side effects: nothing here runs on import (`registered` starts empty).
-import { MemoryRecycleBin } from '../memory';
+import { MemoryRecycleBin, herWritingExists } from '../memory';
 import { followChatDeletions, speechBeatsFor } from '../brain';
 import type { PrivacyStores } from '../memory/privacy-wiring';
 import { createRecycleHost, recycleRegistry, recycleSuspendsProfile, type RecycleHost, type RecycleStores } from '../memory/recycle-wiring';
 import { PROFILE_EXTRA_ROWS } from '../memory/recoverable-forget';
+import { chatPartPort } from '../memory/recycle/chat-part-wiring';
 import { characterProviderScopes, forgettableProviderScopes } from '../cards';
 import { memoryProviderScope } from '../foundation/memory-provider-scope';
 import { broadcast } from './shell-wiring';
@@ -114,6 +115,14 @@ export function recycleStores(): RecycleStores {
 /** I-144b 单条删除也先进回收站: one single deletion (or clear) goes into the bin first (electron/memory/recycle-wiring.ts recycled). */
 export function recycleSingle<T>(take: Parameters<RecycleHost['recycled']>[0], remove: () => Promise<T> | T, removed?: (result: T) => boolean): Promise<T> { return recycleHost ? recycleHost.recycled(take, remove, removed) : Promise.reject(new Error('回收站还没准备好，这一项没有删，稍后再试。')); }
 export const field = (value: unknown, name: string): unknown => value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>)[name] : undefined;
+/**
+ * 2026-11-26 (owner: "可以，提示一句"): after chat memory is deleted, whether this character has a look-back, a diary day or her note that may still mention it.
+ * The control window shows one sentence, and the internal channel's delete result carries the same fact, only when this says so. Read only.
+ */
+export function herWritingNow(characterId: string): Promise<boolean> {
+  const { store, companion } = needs;
+  return herWritingExists({ profileDirectory: store.directory, providerScopes: id => characterProviderScopes(id, forgettableProviderScopes(store.current.provider, memoryProviderScope), other => companion.memory.providerScopesOf(other)) }, characterId).catch(() => false);
+}
 function recycleChanged(): void { const { controls } = needs; /* read when called */ if (recycleHost && controls && !controls.isDestroyed()) controls.webContents.send('desk:recycle-bin', recycleHost.view()); agentChannelRefresh(); }
 
 /**
@@ -150,7 +159,9 @@ export function startRecycleBin(): RecoverableMemoryWiring {
     chat: () => companion.memory, profiles: () => userProfiles ?? null, watch: () => watchTogether?.recyclePort(), // I-048: her watch notes ride in the chat entry
     beats: () => { const beats = recycleStores().speechBeats; return beats ? { capture: scope => beats.copyScope(scope), restore: (scope, part) => beats.restore(scope, part) } : undefined; }, // 边说边演: the beats of those replies ride in it too
     profileExtras: () => { const registry = recycleRegistry(recycleStores()); return Object.fromEntries(PROFILE_EXTRA_ROWS.map(row => [row, registry[row]])) as RecoverableMemoryWiring extends { profileExtras?(): infer R } ? R : never; }, // I-144: ride in the profile entry
+    chatExtras: () => chatPartPort(recycleStores), // L-01: the chats' notes, keywords, plans, marks, moving memory and merged names ride in the chat entry
     restoreOther: id => recycleHost!.restore(id), // I-144: a deleted character, a single note
+    herWriting: herWritingNow, // 2026-11-26: told once in delete_memories' result, when something of hers may still mention the chat
     change: (characterId, parts, mode, guard, run) => privacyRefusal() ? Promise.reject(privacyRefusal()) : mutations.run(async () => { // step 7: refused as a whole while an owner unit is off
       const active = companion.currentScope().characterId === characterId;
       const chat = active && mode === 'forget' && parts.includes('chat'), profile = active && parts.includes('profile');

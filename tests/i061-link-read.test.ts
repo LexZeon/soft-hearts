@@ -6,10 +6,13 @@ import assert from 'node:assert/strict';
 import { claudeCodeEntry, claudeCodeGetCommand, linkClaudeCode, spawnClaudeRunner, type ClaudeCodeLinkOptions } from '../electron/safety/agent-channel/claude-code-link';
 import type { ShimLaunch } from '../electron/safety/agent-channel/setup-text';
 
-const NAME = 'soft-hearts-next', DEV = 'soft-hearts-next-dev';
+import { EDITION } from '../shared/foundation/edition.mjs';
+/** I-246 step 4: the product's names come from the edition file (scripts/dev/edition-literals.mjs). */
+const PRODUCT = EDITION.product;
+const NAME = `${PRODUCT.channelServers.stable}`, DEV = `${PRODUCT.channelServers.development}`;
 const ROOT = 'C:\\Users\\me\\OneDrive - 公司\\文档\\AI桌宠-Claude\\release\\stable';
-const PROFILE = 'C:\\Users\\me\\AppData\\Roaming\\soft-hearts-claude';
-const install = (version: string): ShimLaunch => ({ command: `${ROOT}\\${version}\\win-arm64-unpacked\\soft hearts next.exe`,
+const PROFILE = `C:\\Users\\me\\AppData\\Roaming\\${PRODUCT.profileFolders.stable}`;
+const install = (version: string): ShimLaunch => ({ command: `${ROOT}\\${version}\\win-arm64-unpacked\\${PRODUCT.name}.exe`,
   args: [`${ROOT}\\${version}\\win-arm64-unpacked\\resources\\agent-channel\\soft-hearts-mcp.mjs`, '--profile', PROFILE], env: { ELECTRON_RUN_AS_NODE: '1' } });
 const OLD = install('aaaa1111'), NEW = install('bbbb2222');
 const line = (launch: ShimLaunch) => [launch.command, ...launch.args].join(' ');
@@ -22,7 +25,7 @@ test('mcp get (2.1.316 format): the launch line is Command + Args, only for a us
   assert.equal(claudeCodeGetCommand(getText(NEW, 'Local config (private to you in this project)')), null);
   assert.equal(claudeCodeGetCommand(getText(NEW, 'Project config (shared via .mcp.json)')), null);
   assert.equal(claudeCodeGetCommand(getText(NEW, undefined, 'http')), null);
-  assert.equal(claudeCodeGetCommand('No MCP server found with name: soft-hearts-next\n'), null);
+  assert.equal(claudeCodeGetCommand(`No MCP server found with name: ${PRODUCT.channelServers.stable}\n`), null);
   assert.equal(claudeCodeGetCommand(getText(NEW) + getText(OLD)), null, 'two blocks: not told apart');
 });
 
@@ -30,7 +33,7 @@ test('the 2.1.316 list with the stable and the development registration both pre
   const list = ['Checking MCP server health…', '', 'claude.ai Claude Docs: https://example.invalid/mcp - ✔ Connected',
     `${DEV}: ${line(install('dev00000'))} - ✔ Connected`.replace(PROFILE, `${PROFILE}-dev`), `${NAME}: ${line(NEW)} - ✔ Connected`, ''].join('\n');
   assert.deepEqual(claudeCodeEntry(list, NAME), { listed: true, command: line(NEW) });
-  assert.equal((claudeCodeEntry(list, DEV) as { command: string }).command.endsWith('soft-hearts-claude-dev'), true);
+  assert.equal((claudeCodeEntry(list, DEV) as { command: string }).command.endsWith(`${PRODUCT.profileFolders.development}`), true);
 });
 
 type Run = { code: number | null; stdout: string; stderr: string };

@@ -40,7 +40,7 @@ function fixture(){
   }};
   const sandbox={MutationQueue,controls,pet,store,publicSettings,windows:()=>live,
     ipcMain:{handle:(name:string,callback:(...args:any[])=>unknown)=>handlers.set(name,callback)},
-    sync:(sender:number)=>synced.push(sender),validateSettings:(v:typeof current)=>structuredClone(v),
+    sync:(sender:number)=>synced.push(sender),validateSettingsSave:(v:typeof current)=>structuredClone(v),
     characterCards:{getActive:()=>({id:'fixture'})},compileCharacterPersona:()=>current.persona,followSavedVoice:()=>{},
     noteClickThrough:()=>{},appJournal:{setting(){}},journalCharacterId:()=>null,
     motionAssetBaseline:()=>null,resolveVoiceInputKey:(v:unknown)=>v,

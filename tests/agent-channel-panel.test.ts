@@ -4,6 +4,10 @@ import { setUiLanguage } from '../shared/foundation/ui-language';
 import type { AgentChannelView } from '../shared/safety/agent-channel';
 import { AgentChannelPanel, agentChannelStatusText, agentNoticeText, runAgentRendererAction } from '../src/safety/AgentChannelPanel';
 
+import { EDITION, SLOT_AGENTS } from '../shared/foundation/edition.mjs';
+const AGENT = SLOT_AGENTS.channel.name;
+/** I-246 step 4: the product's names come from the edition file (scripts/dev/edition-literals.mjs). */
+const PRODUCT = EDITION.product;
 class Element {
   children: Element[] = []; className = ''; textContent: string | null = ''; type = '';
   checked = false; disabled = false; hidden = false;
@@ -24,15 +28,15 @@ setUiLanguage('zh-CN');
 
 const off: AgentChannelView = { enabled: false, listening: false, connections: 0, lastAction: null };
 const on: AgentChannelView = { enabled: true, listening: true, connections: 1, lastAction: null,
-  setup: { claudeCode: 'claude mcp add --transport stdio --scope user --env=ELECTRON_RUN_AS_NODE=1 soft-hearts-next -- "a" "b"', desktopConfig: '{"mcpServers":{}}' } };
+  setup: { claudeCode: `claude mcp add --transport stdio --scope user --env=ELECTRON_RUN_AS_NODE=1 ${PRODUCT.channelServers.stable} -- "a" "b"`, desktopConfig: '{"mcpServers":{}}' } };
 
 test('status line: off by default, then on with connections and the last action', () => {
   assert.match(agentChannelStatusText(off), /^已关闭/);
-  assert.match(agentChannelStatusText({ ...on, connections: 0 }), /已开启 · 只接受本机当前用户 · 还没有 Claude 连接/);
+  assert.match(agentChannelStatusText({ ...on, connections: 0 }), new RegExp(`已开启 · 只接受本机当前用户 · 还没有 ${AGENT} 连接`));
   const text = agentChannelStatusText({ ...on, lastAction: { tool: 'activate_character', title: '切换角色', tier: 'reversible', outcome: 'denied', at: 1_000 } }, 181_000);
-  assert.match(text, /1 个 Claude 已连接 · 最近：切换角色（已拒绝，3 分钟前）/);
+  assert.match(text, new RegExp(`1 个 ${AGENT} 已连接 · 最近：切换角色（已拒绝，3 分钟前）`));
   assert.equal(agentChannelStatusText({ ...off, error: '通道名已被其他程序占用，未开启。' }), '通道名已被其他程序占用，未开启。');
-  assert.equal(agentNoticeText({ title: '切换角色', at: 0 }), '由 Claude 操作：切换角色');
+  assert.equal(agentNoticeText({ title: '切换角色', at: 0 }), `由 ${AGENT} 操作：切换角色`);
 });
 
 test('the toggle starts disabled and unchecked, follows host state, and shows setup text only while on', async () => {
@@ -92,7 +96,7 @@ test('renderer actions are a closed set mapped to existing buttons', () => {
 
 // I-014 "三方互通".
 const mutualOn: AgentChannelView = { ...on, interconnect: { enabled: true, explicit: false, recycleDays: 7,
-  claudeCode: { state: 'registered', name: 'soft-hearts-next', message: '已接上你的 Claude Code：刚把 soft-hearts-next 加了进去，新开的 Claude Code 会话里就能用。' },
+  claudeCode: { state: 'registered', name: `${PRODUCT.channelServers.stable}`, message: `已接上你的 Claude Code：刚把 ${PRODUCT.channelServers.stable} 加了进去，新开的 Claude Code 会话里就能用。` },
   recycleBin: [{ id: 'e1', characterId: 'c1', characterName: '小桃', part: 'chat', count: 3, label: '聊天记忆 3 段', deletedAt: Date.UTC(2026, 10, 3), expiresAt: Date.UTC(2026, 10, 10, 12) }] },
   lastAction: { tool: 'set_setting', title: '调整设置', tier: 'reversible', outcome: 'allowed', at: Date.now(), undo: { id: 'u1', label: '把「渲染帧率」改回 60 FPS · 流畅', expiresAt: Date.now() + 60_000 } } };
 
@@ -118,14 +122,14 @@ test('三方互通: on by default with the channel switch locked open; 撤回 an
   undo.onclick!(); await flush();
   assert.equal(part(root, 'undo').hidden, true, 'undone once');
   assert.equal(part(root, 'relink').hidden, true, 'nothing to reconnect while it is connected');
-  publish({ ...mutualOn, lastAction: null, interconnect: { ...mutualOn.interconnect!, claudeCode: { state: 'removed', name: 'soft-hearts-next', message: '你的 Claude Code 里现在没有 soft-hearts-next' } } });
+  publish({ ...mutualOn, lastAction: null, interconnect: { ...mutualOn.interconnect!, claudeCode: { state: 'removed', name: `${PRODUCT.channelServers.stable}`, message: `你的 Claude Code 里现在没有 ${PRODUCT.channelServers.stable}` } } });
   assert.equal(part(root, 'relink').hidden, false);
   // After an update: re-pointed needs nothing; someone else's entry or one that cannot be read offers 「重新接上」.
   for (const [state, hidden] of [['updated', true], ['stale', false], ['unverified', false], ['linked', true]] as const) {
-    publish({ ...mutualOn, lastAction: null, interconnect: { ...mutualOn.interconnect!, claudeCode: { state, name: 'soft-hearts-next', message: state } } });
+    publish({ ...mutualOn, lastAction: null, interconnect: { ...mutualOn.interconnect!, claudeCode: { state, name: `${PRODUCT.channelServers.stable}`, message: state } } });
     assert.equal(part(root, 'relink').hidden, hidden, state);
   }
-  publish({ ...mutualOn, lastAction: null, interconnect: { ...mutualOn.interconnect!, claudeCode: { state: 'removed', name: 'soft-hearts-next', message: '你的 Claude Code 里现在没有 soft-hearts-next' } } });
+  publish({ ...mutualOn, lastAction: null, interconnect: { ...mutualOn.interconnect!, claudeCode: { state: 'removed', name: `${PRODUCT.channelServers.stable}`, message: `你的 Claude Code 里现在没有 ${PRODUCT.channelServers.stable}` } } });
   part(root, 'relink').onclick!(); await flush();
   // I-144: the recycle bin moved next to where things are deleted; here only a pointer to it.
   assert.equal(all(root).some(node => node.dataset.recycleEntry === 'e1'), false, 'no list here any more');
@@ -140,6 +144,6 @@ test('三方互通: on by default with the channel switch locked open; 撤回 an
 });
 
 test('notices name what Claude did in one host-written line; control characters never reach the toast', () => {
-  assert.equal(agentNoticeText({ title: '导入角色卡', at: 0, detail: 'aoi.json' }), '由 Claude 操作：导入角色卡（aoi.json）');
-  assert.equal(agentNoticeText({ title: '载入模型', at: 0, detail: 'a\u0000\nb.pmx' }), '由 Claude 操作：载入模型（a b.pmx）');
+  assert.equal(agentNoticeText({ title: '导入角色卡', at: 0, detail: 'aoi.json' }), `由 ${AGENT} 操作：导入角色卡（aoi.json）`);
+  assert.equal(agentNoticeText({ title: '载入模型', at: 0, detail: 'a\u0000\nb.pmx' }), `由 ${AGENT} 操作：载入模型（a b.pmx）`);
 });

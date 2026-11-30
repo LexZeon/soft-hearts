@@ -16,13 +16,13 @@ function Entry-Icon([string]$file) {
     $manifest = Get-Content -LiteralPath $file -Raw | ConvertFrom-Json
     if (-not $manifest.PSObject.Properties['executable'] -or -not ($manifest.executable -is [string]) -or [IO.Path]::IsPathRooted($manifest.executable)) { throw 'The desktop executable reference must be relative.' }
     $icon = [IO.Path]::GetFullPath((Join-Path $projectRoot $manifest.executable))
-    if (-not $icon.StartsWith($releasePrefix, [StringComparison]::OrdinalIgnoreCase) -or [IO.Path]::GetFileName($icon) -ne 'soft hearts next.exe' -or -not (Test-Path -LiteralPath $icon -PathType Leaf)) { throw 'The desktop executable must exist inside this project release directory.' }
+    if (-not $icon.StartsWith($releasePrefix, [StringComparison]::OrdinalIgnoreCase) -or [IO.Path]::GetFileName($icon) -ne 'soft hearts gem.exe' -or -not (Test-Path -LiteralPath $icon -PathType Leaf)) { throw 'The desktop executable must exist inside this project release directory.' }
     return $icon
 }
 $desktop = [Environment]::GetFolderPath('Desktop')
 # Fixed names from scripts/lib/app-identity.mjs, spelled with char codes so this file stays ASCII.
-$deliveredName = 'soft hearts next - ' + (-join ([char[]]@(0x7A33,0x5B9A,0x7248))) + '.lnk'
-$latestName = 'soft hearts next - ' + (-join ([char[]]@(0x6700,0x65B0,0x5F00,0x53D1,0x7248))) + '.lnk'
+$deliveredName = 'soft hearts gem - ' + (-join ([char[]]@(0x7A33,0x5B9A,0x7248))) + '.lnk'
+$latestName = 'soft hearts gem - ' + (-join ([char[]]@(0x6700,0x65B0,0x5F00,0x53D1,0x7248))) + '.lnk'
 $hasDelivered = Test-Path -LiteralPath (Join-Path $release 'desktop-delivered.json') -PathType Leaf
 if ($LatestOnly -and $hasDelivered -and -not (Test-Path -LiteralPath (Join-Path $desktop $deliveredName) -PathType Leaf)) {
     throw 'The existing complete-delivery shortcut is missing. No desktop shortcuts were changed.'
@@ -30,7 +30,7 @@ if ($LatestOnly -and $hasDelivered -and -not (Test-Path -LiteralPath (Join-Path 
 $entries = @()
 if (-not $StableOnly) {
     if (-not (Test-Path -LiteralPath $launcher -PathType Leaf)) { throw 'The desktop launcher must be installed before creating its shortcuts.' }
-    $entries += [pscustomobject]@{ Name=$latestName; Launcher=$launcher; Channel='development'; Icon=(Entry-Icon (Join-Path $release 'desktop-current.json')); Description='Start the development soft hearts next desktop build' }
+    $entries += [pscustomobject]@{ Name=$latestName; Launcher=$launcher; Channel='development'; Icon=(Entry-Icon (Join-Path $release 'desktop-current.json')); Description='Start the development soft hearts gem desktop build' }
 }
 if ($ManifestFile) {
     if (-not [IO.Path]::IsPathRooted($ManifestFile)) { throw 'The staged stable reference must be an absolute path.' }
@@ -74,7 +74,7 @@ if ($hasSelectedDelivery -and -not $LatestOnly) {
         if (-not $manifest.PSObject.Properties[$key] -or -not $selfReference.PSObject.Properties[$key] -or
             -not [string]::Equals([string]$manifest.$key, [string]$selfReference.$key, [StringComparison]::Ordinal)) { throw 'The selected reference differs from the immutable version reference.' }
     }
-    $entries += [pscustomobject]@{ Name=$deliveredName; Launcher=$deliveredLauncher; Channel='stable'; Icon=$deliveredIcon; Description='Start the stable soft hearts next delivery'; ManifestFile=$deliveredFile; ManifestSha256=$manifestHash; SelfManifest=$selfManifest; SelfSha256=$selfHash; LauncherSha256=$launcherHash; ExeSha256=$exeHash; AsarSha256=$asarHash }
+    $entries += [pscustomobject]@{ Name=$deliveredName; Launcher=$deliveredLauncher; Channel='stable'; Icon=$deliveredIcon; Description='Start the stable soft hearts gem delivery'; ManifestFile=$deliveredFile; ManifestSha256=$manifestHash; SelfManifest=$selfManifest; SelfSha256=$selfHash; LauncherSha256=$launcherHash; ExeSha256=$exeHash; AsarSha256=$asarHash }
 }
 $powershell = Join-Path $env:WINDIR 'System32\WindowsPowerShell\v1.0\powershell.exe'
 $shell = New-Object -ComObject WScript.Shell

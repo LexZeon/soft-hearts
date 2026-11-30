@@ -9,13 +9,13 @@ import { dialog, nativeImage, type BrowserWindow } from 'electron';
 import { readFile, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { t } from '../../shared/foundation/ui-language';
-import { canonicalModelReference, compileCharacterPersona, effectiveCardModel, effectiveCharacterMood, isBundledModelKey, sameModelReference, uniqueCharacterName, type CharacterModelDecision, type CharacterResponseState, type LanguageState } from '../../shared/cards';
+import { compileCharacterPersona, effectiveCardModel, effectiveCharacterMood, sameModelReference, uniqueCharacterName, type CharacterModelDecision, type CharacterResponseState, type LanguageState } from '../../shared/cards';
 import type { CharacterCard, CharacterCardState } from '../../shared/cards';
 import { activateCardCommitted, avatarBytesFromDataUrl, backupBeforeUpdate, buildCharacterRoster, CharacterCardUpdater, CharacterSwitchGate, CharacterUnderstandingHost, characterUnderstandingHandlers,
-  bundledReferenceForPath, resolveBundledCharacterModel, planCardForModel, stageModelIdentity, registerCharacterStickerControls, saveCharacterVoice, splitCardFromModelAtStartup, withCardLint } from '../cards';
+  bundledReferenceForPath, cardModelAsset, linkedCardModel, planCardForModel, stageModelIdentity, registerCharacterStickerControls, saveCharacterVoice, splitCardFromModelAtStartup, withCardLint } from '../cards';
 import type { CharacterAvatarStore, CharacterCardStore, CharacterCardUpdateResult, CharacterResponseService, CharacterResponseStore, CharacterStickerHost, PersonalizeAuthoring, PersonalizeLanguageStore } from '../cards';
 import { realerEmotionsRequest } from '../mood';
-import { companionChangeStops, streamClaude, type CompanionService } from '../brain';
+import { companionChangeStops, smallCall, type CompanionService } from '../brain';
 import type { UserProfileManagement } from '../memory';
 import type { MotionLibrary } from '../actions';
 import type { AssetRegistry } from '../foundation/assets';
@@ -28,7 +28,7 @@ import { registerPrivacyStores } from './memory-wiring';
 import { broadcast } from './shell-wiring';
 import type { SensesProvides } from './senses-wiring';
 import type { VoiceProvides } from './voice-wiring';
-import { wireCardsReady } from './cards-ready-wiring';
+import { wireCardsReady, cardModelPorts } from './cards-ready-wiring';
 import { MODEL_DIALOG_EXTENSIONS, isModelFileExtension } from '../../shared/foundation/model-format'; // I-152
 
 /** What the card wiring reads from the rest of the app (electron/main.ts gives getters; each is read when it is used). */
@@ -200,12 +200,10 @@ export function wireCards(needs: CardsNeeds): PartHandle<CardsProvides> & { regi
     let model = store.current.model;
     let notice: string | undefined;
     // C1: the preinstalled Gene card always brings the preinstalled Gene, even when its link was removed earlier.
-    const linkedModel = applyModel ? canonicalModelReference(card.modelPath) ?? (card.id === await characterCards.presetGeneId() ? 'bundled:gene' : undefined) : undefined; // a bundled model linked by an old install's path loads this install's copy
+    const linkedModel = applyModel ? await linkedCardModel(card, () => characterCards.presetGeneId()) : undefined; // a bundled model linked by an old install's path loads this install's copy
     if (applyModel && linkedModel) {
       try {
-        model = linkedModel === 'bundled:gene'
-          ? (await bundledAssets.getDefaultAssets()).model
-          : isBundledModelKey(linkedModel) ? await resolveBundledCharacterModel(linkedModel, bundledAssets.directory, assets) : await assets.register(linkedModel);
+        model = await cardModelAsset(linkedModel, cardModelPorts()); // the factory Gene, One and Mumi checked, a user's model granted
       } catch { notice = '角色已启用，但关联模型不可用，暂时保留当前模型。'; }
     }
     const modelChanged = model?.path !== store.current.model?.path;
@@ -478,7 +476,7 @@ export function wireCards(needs: CardsNeeds): PartHandle<CardsProvides> & { regi
       // I-018 理解讨论 (electron/cards/character-understanding.ts): Claude talks the card over with the user (only this card and this
       // discussion, never her chats); only the user's OK saves, into the same card through the in-place update (backup first).
       const understanding = new CharacterUnderstandingHost({ card: id => characterCards.publicState().cards.find(card => card.id === id),
-        fingerprint: id => characterCards.cardFingerprint(id), model: () => store.current.provider.model, stream: streamClaude,
+        fingerprint: id => characterCards.cardFingerprint(id), model: () => store.current.provider.model, stream: smallCall,
         publish: view => { if (controls && !controls.isDestroyed()) controls.webContents.send('desk:character-understanding', view); },
         save: (id, draft, expected) => mutate(async () => { const previous = characterCards.getActive();
           await characterCards.updateInPlace(id, draft, { expected, backup: () => backupBeforeUpdate(store.directory, 'characters.json') });

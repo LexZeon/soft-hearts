@@ -14,7 +14,9 @@ import type { CommitResult } from './app-bridge';
 import { title, unavailable, type ToolContext } from './common';
 import { componentValue, localAsrValue, ASR_MODEL_BYTES, megabytes, settingDetail, settingValue, realerEmotionsConfirmationFor, settingViews, realerEmotionsInformation, describe, settingNeedsConsent } from './setting-values';
 import { drama3View, monthlyLimitConfirmation, voiceSpendingView } from './voice-spend';
-import { ASSISTANT_NAME } from '../../../../shared/foundation/assistant-name';
+import { SLOT_AGENTS } from '../../../../shared/foundation/edition.mjs';
+import { ownTimeRaiseConfirmation } from '../../../../shared/initiative';
+import { ownTimeChannelView, ownTimeQuotaNeedsConsent, ownTimeQuotaOf } from './own-time-setting';
 
 /** T-239: what a set_setting call is about, taken before any dialog; the dialog shows it, and the change applies only while it holds. */
 interface SettingRequest { spec: AgentSettingSpec; value: AgentSettingValue; shown: AgentSettingValue | null; card: { id: string; name: string } | null; /** I-112 B: "更真实的情绪" turning on: how long (default a week). */ duration?: RealerDuration }
@@ -47,6 +49,10 @@ export function settingTools(context: ToolContext): AgentToolDefinition<any, any
         if (validFishMonthlyCap(tts.fishMonthlyCapUsd) !== value) await bridge.saveSettings({ ...current, tts: { ...tts, fishMonthlyCapUsd: value as number } }, guard);
         return;
       }
+      case 'her_own_time_quota':
+        // I-247 step 2: the page's own quota; a raise reaches here only after the user's words and the dialog (the host does not ask again).
+        if (!bridge.setOwnTimeQuota) throw unavailable('这个版本还没有「她自己的时间」。');
+        await bridge.setOwnTimeQuota(value as 'off' | 'small' | 'medium' | 'large', guard); return;
       case 'recycle_bin_days':
         if (!bridge.memories) throw unavailable('这个版本还没有回收站。');
         await bridge.memories.setDays(value as number, guard); return;
@@ -203,6 +209,8 @@ export function settingTools(context: ToolContext): AgentToolDefinition<any, any
           tiers: AGENT_TIER_LABELS, interconnect: interconnected(),
           // 2026-11-24: paid voices at a glance (so "是不是额度没了" has an answer): Drama 3's limit and spending, each character's voice.
           voices: voiceSpendingView(bridge.settings(), bridge.characters(), readBudget(), now()),
+          // I-247 step 2: her own time at a glance (read only): the quota, what is left this week, and what she made with what it cost.
+          ...(bridge.ownTimeView ? { ownTime: ownTimeChannelView(bridge.ownTimeView()) } : {}),
         };
       },
     },
@@ -229,21 +237,22 @@ export function settingTools(context: ToolContext): AgentToolDefinition<any, any
         const cards = bridge.characters(), active = CARD_SETTINGS.has(input.spec.id) ? cards.cards.find(item => item.id === cards.activeId) : undefined;
         return { ...input, shown: valueOf(input.spec.id), card: active ? { id: active.id, name: active.name } : null };
       },
-      tierFor: (input: { spec: AgentSettingSpec; value: AgentSettingValue }) => settingNeedsConsent(input.spec, input.value, via) ? 'confirm' : input.spec.tier,
+      tierFor: (input: SettingRequest) => (input.spec.id === 'her_own_time_quota' ? ownTimeQuotaNeedsConsent(input.shown, input.value) : settingNeedsConsent(input.spec, input.value, via)) ? 'confirm' : input.spec.tier, // I-247: only opening or raising her quota needs consent
       // 敏感操作弹窗: privacy, spending, downloads and removals (the catalog's `consent`, all but "behavior") still
       // open the dialog with 三方互通 on, after the user's words; "更真实的情绪" (behavior) keeps the words-only path.
       alwaysConfirmFor: (input: { spec: AgentSettingSpec }) => settingAlwaysDialog(input.spec),
       confirmation: (input: SettingRequest) => {
         if (input.spec.id === 'realer_emotions') return realerEmotionsConfirmationFor(input.card?.name, input.duration);
+        if (input.spec.id === 'her_own_time_quota') { const text = ownTimeRaiseConfirmation(ownTimeQuotaOf(input.shown), ownTimeQuotaOf(input.value)); return { title: `${SLOT_AGENTS.channel.name} 请求：${text.title}`, detail: text.detail }; }
         if (input.spec.id === 'drama3_monthly_limit') return monthlyLimitConfirmation(input.shown as number | null, input.value as number, drama3View(bridge.settings(), readBudget(), now()), now());
         const detail = settingDetail(input.spec.id, input.value, extras());
-        if (input.spec.id === 'local_asr') return { title: input.value === 'installed' ? `${ASSISTANT_NAME} 请求下载本机语音识别` : `${ASSISTANT_NAME} 请求取消或删除本机语音识别`, detail: detail ?? '' };
-        if (input.spec.id === 'voice_input') return { title: `${ASSISTANT_NAME} 请求打开语音输入（会用麦克风）`, detail: detail ?? '' };
-        if (input.spec.id === 'voice_call') return { title: `${ASSISTANT_NAME} 请求和她开始通话（麦克风会一直听）`, detail: detail ?? '' };
-        if (input.spec.id === 'pose_sensing') return { title: input.value === 'installed' ? `${ASSISTANT_NAME} 请求下载本机姿态感知组件` : `${ASSISTANT_NAME} 请求取消或删除姿态感知组件`, detail: detail ?? '' };
-        if (detail) return { title: `${ASSISTANT_NAME} 请求把「${input.spec.label}」改为 ${describe(input.spec, input.value)}`, detail };
+        if (input.spec.id === 'local_asr') return { title: input.value === 'installed' ? `${SLOT_AGENTS.channel.name} 请求下载本机语音识别` : `${SLOT_AGENTS.channel.name} 请求取消或删除本机语音识别`, detail: detail ?? '' };
+        if (input.spec.id === 'voice_input') return { title: `${SLOT_AGENTS.channel.name} 请求打开语音输入（会用麦克风）`, detail: detail ?? '' };
+        if (input.spec.id === 'voice_call') return { title: `${SLOT_AGENTS.channel.name} 请求和她开始通话（麦克风会一直听）`, detail: detail ?? '' };
+        if (input.spec.id === 'pose_sensing') return { title: input.value === 'installed' ? `${SLOT_AGENTS.channel.name} 请求下载本机姿态感知组件` : `${SLOT_AGENTS.channel.name} 请求取消或删除姿态感知组件`, detail: detail ?? '' };
+        if (detail) return { title: `${SLOT_AGENTS.channel.name} 请求把「${input.spec.label}」改为 ${describe(input.spec, input.value)}`, detail };
         return {
-          title: `${ASSISTANT_NAME} 请求修改「${input.spec.label}」`,
+          title: `${SLOT_AGENTS.channel.name} 请求修改「${input.spec.label}」`,
           detail: `从：${describe(input.spec, input.shown)}\n改为：${describe(input.spec, input.value)}`,
         };
       },

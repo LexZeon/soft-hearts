@@ -92,6 +92,10 @@ export function ownerFor(sender: number): MediaOwner {
   const { pet } = shell();
   return sender === pet?.webContents.id ? "pet" : "controls";
 }
+/** I-247 step 2: her own time's pause item in the tray (shown only while its quota is on); set by the initiative wiring. */
+let ownTimeTray: (() => { label: string; click(): void } | null) | null = null;
+export function setOwnTimeTray(item: typeof ownTimeTray): void { ownTimeTray = item; }
+function ownTimeTrayItems(): { label: string; click(): void }[] { try { const item = ownTimeTray?.() ?? null; return item ? [item] : []; } catch { return []; } }
 export function updateTray(): void {
   const { store, unbound, unboundEntry, appSession, togglePet, mutate, sync } = shell();
   tray?.setContextMenu(
@@ -105,6 +109,7 @@ export function updateTray(): void {
       },
       // Unbound v1 step 1; 「让她出来」 is left out while the way in is off (stable's default until the user switches it on in settings); coming back is always there
       ...(entryMenuItem(unbound?.state, unboundEntryAllowed()) ? [{ label: entryMenuItem(unbound?.state, unboundEntryAllowed()) === "back" ? t("回到小窗") : t("让她出来"), accelerator: "CommandOrControl+Alt+U", registerAccelerator: false, click: () => void unboundEntry?.toggle() }] : []),
+      ...ownTimeTrayItems(),
       {
         label: t("恢复鼠标交互"),
         click: () =>

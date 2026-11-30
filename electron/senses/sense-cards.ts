@@ -84,9 +84,9 @@ export const SENSE_CARDS: readonly SenseCardSpec[] = Object.freeze([
       choice('off', '关掉电脑声音', '关掉电脑声音（陪听音乐和陪看视频都关）。', 'system_audio', false, ['music', 'movie']),
     ],
     state: facts => facts.systemAudio.music && facts.systemAudio.movie ? '陪听音乐和陪看视频都开着' : facts.systemAudio.music ? '陪听音乐开着'
-      : facts.systemAudio.movie ? '陪看视频开着' : '关着',
+      : facts.systemAudio.movie ? '陪看视频开着' : facts.systemAudioRhythmOnly ? '只听得到节奏' : '关着', // T-651: the switch's own words (ListenTogetherSwitch)
     satisfied: (facts, value) => value === 'music' ? facts.systemAudio.music : value === 'movie' ? facts.systemAudio.movie
-      : !facts.systemAudio.music && !facts.systemAudio.movie,
+      : !facts.systemAudio.music && !facts.systemAudio.movie && facts.systemAudioRhythmOnly !== true,
     words: /电脑(?:里|上)?的?声音|系统声音|电脑音频|\bsystem audio\b/iu,
     asksOn: /(?:一起|陪我)听(?:歌|音乐|吧|一下|会儿)|(?:一起|陪我)看(?:视频|电影|剧|片|番)/u,
   },

@@ -6,7 +6,7 @@
 import { execFile, type ChildProcess } from 'node:child_process';
 import path from 'node:path';
 import { claudeFailure, claudeSettingsArguments } from '../../brain';
-import { ASSISTANT_CLI_NAME } from '../../../shared/foundation/assistant-name';
+import { SLOT_AGENTS } from '../../../shared/foundation/edition.mjs';
 
 export const TASK_MCP_SERVER = 'soft-hearts-task';
 export const TASK_PERMISSION_TOOL_NAME = 'approve';
@@ -82,15 +82,15 @@ const sameFolder = (a: string, b: string, platform: NodeJS.Platform) => {
 export function verifyTaskInit(event: Record<string, any>, folder: string, platform: NodeJS.Platform = process.platform): string | null {
   const tools = Array.isArray(event.tools) ? event.tools : null;
   if (!tools || !tools.includes('Read') || tools.some((tool: unknown) => typeof tool !== 'string' || !TASK_TOOLS.includes(tool)))
-    return `${ASSISTANT_CLI_NAME} 报告的工具和预期不一致，任务已停止。`;
+    return `${SLOT_AGENTS.tasks.program} 报告的工具和预期不一致，任务已停止。`;
   const servers = Array.isArray(event.mcp_servers) ? event.mcp_servers : null;
   if (!servers || servers.length !== 1 || servers[0]?.name !== TASK_MCP_SERVER || servers[0]?.status !== 'connected')
     return '审批工具没有接上（或加载了别的 MCP 服务），任务已停止。';
-  if (event.permissionMode !== 'default') return `${ASSISTANT_CLI_NAME} 没有使用逐项审批的权限模式，任务已停止。`;
-  if (typeof event.cwd !== 'string' || !sameFolder(event.cwd, folder, platform)) return `${ASSISTANT_CLI_NAME} 的工作目录不是你选定的文件夹，任务已停止。`;
-  if (Array.isArray(event.additional_directories) && event.additional_directories.length) return `${ASSISTANT_CLI_NAME} 带上了额外的目录，任务已停止。`;
+  if (event.permissionMode !== 'default') return `${SLOT_AGENTS.tasks.program} 没有使用逐项审批的权限模式，任务已停止。`;
+  if (typeof event.cwd !== 'string' || !sameFolder(event.cwd, folder, platform)) return `${SLOT_AGENTS.tasks.program} 的工作目录不是你选定的文件夹，任务已停止。`;
+  if (Array.isArray(event.additional_directories) && event.additional_directories.length) return `${SLOT_AGENTS.tasks.program} 带上了额外的目录，任务已停止。`;
   if (Array.isArray(event.plugins) && event.plugins.some((plugin: any) => plugin?.path !== 'builtin'))
-    return `${ASSISTANT_CLI_NAME} 加载了插件，任务已停止。`;
+    return `${SLOT_AGENTS.tasks.program} 加载了插件，任务已停止。`;
   return null;
 }
 
@@ -149,7 +149,7 @@ export class TaskStreamReader {
     if (!this.initialized) {
       // Nothing is accepted from a process that has not proven its isolation.
       if (['stream_event', 'assistant', 'user', 'result'].includes(event.type)) {
-        this.failure ||= `${ASSISTANT_CLI_NAME} 没有报告启动状态，任务已停止。`;
+        this.failure ||= `${SLOT_AGENTS.tasks.program} 没有报告启动状态，任务已停止。`;
         return 'stop';
       }
       return 'ok';

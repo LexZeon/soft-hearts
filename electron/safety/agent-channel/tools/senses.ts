@@ -6,7 +6,7 @@ import { AgentToolError, type AgentCallContext, type AgentToolDefinition } from 
 import { argsObject, oneOf } from '../validate';
 import type { PerceptionKind, SystemAudioPurpose, PerceptionFacts } from './app-bridge';
 import { title, unavailable, type ToolContext } from './common';
-import { ASSISTANT_NAME } from '../../../../shared/foundation/assistant-name';
+import { SLOT_AGENTS } from '../../../../shared/foundation/edition.mjs';
 
 const PERCEPTION_LABELS: Readonly<Record<PerceptionKind, string>> = Object.freeze({ camera: '摄像头', camera_images: '摄像头发图片', camera_pose: '摄像头姿势识别', face_check: '认出是不是你（Beta）',
   microphone: '麦克风', screen: '屏幕共享', system_audio: '电脑声音' });
@@ -40,7 +40,7 @@ export function senseTools(context: ToolContext): AgentToolDefinition<any, any>[
       tierFor: (input: { enabled: boolean }) => input.enabled ? 'confirm' : 'reversible',
       // 敏感操作弹窗 (2026-11-12): opening a sense is privacy: the dialog as well, after the user's words. Closing stays direct.
       alwaysConfirmFor: (input: { enabled: boolean }) => input.enabled,
-      confirmation: (input: { kind: PerceptionKind; purposes: SystemAudioPurpose[] }) => ({ title: `${ASSISTANT_NAME} 请求打开${PERCEPTION_LABELS[input.kind]}`,
+      confirmation: (input: { kind: PerceptionKind; purposes: SystemAudioPurpose[] }) => ({ title: `${SLOT_AGENTS.channel.name} 请求打开${PERCEPTION_LABELS[input.kind]}`,
         detail: `${PERCEPTION_LABELS[input.kind]}${input.kind === 'system_audio' && input.purposes.length === 1 ? `（${PURPOSE_LABELS[input.purposes[0]]}）` : ''}默认是关的；打开后随时可以关。${input.kind === 'camera_pose' || input.kind === 'camera' ? `姿势识别会识别${POSE_RECOGNISES}；${POSE_LOCAL_ONLY}，画面不离开电脑。打开就算同意她用这些。` : ''}${input.kind === 'face_check' ? FACE_CHECK_CONSENT : ''}` }),
       wordsItem: (input: { kind: PerceptionKind; enabled: boolean; purposes: SystemAudioPurpose[] }) =>
         ({ item: input.kind, value: input.kind === 'system_audio' && input.purposes.length === 1 ? input.purposes[0] : input.enabled }),

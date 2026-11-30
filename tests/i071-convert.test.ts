@@ -10,6 +10,7 @@ import { MEMORY_NOTES_FILE } from '../electron/memory/memory-notes/store';
 import { CONVERSION_BACKUP_FILES } from '../electron/cards/character-convert/service';
 import { batches, clip, readMemoryBatch, readPersona, type MemoryItem } from '../electron/cards/character-convert/translate';
 import { resolveConversionNames, conversionNames } from '../shared/cards/character-convert';
+import { ASSISTANT_CLI_NAME } from '../shared/foundation/assistant-name';
 import { ALL_KEPT, DAY, fakeEnglish as E, filesOf, makeFixture, prefixTranslation, providerScope, withDirectory, type Fixture } from './helpers/convert-fixture';
 
 const sourceFiles = (fixture: Fixture) => {
@@ -241,7 +242,7 @@ test('one conversion at a time; the preview tells counts, names and cost before 
   assert.deepEqual({ notes: preview.counts.notesCarried, profile: preview.counts.profileEntries, diary: preview.counts.diaryDays, memes: preview.counts.memes, days: preview.counts.knownDays },
     { notes: 2, profile: 1, diary: 3, memes: 1, days: 2 });
   assert.deepEqual(preview.names.map(name => name.text), ['阿澄', '澄澄', '小雨']);
-  assert.match(preview.cost, /你自己的 Claude Code（sonnet，思考强度低）.*不另外花钱/);
+  assert.match(preview.cost, new RegExp(`你自己的 ${ASSISTANT_CLI_NAME}（sonnet，思考强度低）.*不另外花钱`));
   assert.equal(preview.calls, 2);
   assert.ok(preview.notCopied.some(line => line.includes('原始聊天记录')));
   let release!: () => void;

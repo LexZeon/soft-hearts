@@ -16,6 +16,8 @@
 export interface CallDevicesKnobs {
   readonly callsPerDay: number;
   readonly timeoutMs: number;
+  readonly noticeShowMs: number;
+  readonly settleMs: number;
 }
 
 export const CALL_DEVICES_KNOBS: CallDevicesKnobs = Object.freeze<CallDevicesKnobs>({
@@ -26,4 +28,14 @@ export const CALL_DEVICES_KNOBS: CallDevicesKnobs = Object.freeze<CallDevicesKno
   // 用户可能怎么说：Claude 的建议半天才出来
   // 怎么调：haiku 多少毫秒还没答就放弃这一次（照关键词的建议；打电话本身从不等它）
   timeoutMs: 20_000,
+
+  // I-258 （通话时小窗里提示一条一条冒出来、叠在一起）。提示条（src/voice/voice-call/call-bar-queue.ts）同时只显示一条：
+  // 换麦克风的问题排最前，留到你点了换 / 不换 / 以后再说或挂断；只是提示的（耳机提示、耳机麦克风说明）显示一阵自己收起，再出下一条；挂断清空。
+  // 用户可能怎么说：耳机提示一闪就没了，没看完 / 提示挂在那里不消失
+  // 怎么调：只是提示的那几条显示多少毫秒后自己收起（带"不再提醒"的耳机提示也算）
+  noticeShowMs: 12_000,
+
+  // 用户可能怎么说：刚接通就弹提示，还没说上话就被挡住 / 一直没出提示
+  // 怎么调：刚接通先不出提示，等第一轮说完（你说完、她回完）；要是一直没人说话，接通后多少毫秒也出第一条
+  settleMs: 45_000,
 });

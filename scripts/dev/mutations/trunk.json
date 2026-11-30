@@ -982,6 +982,39 @@
   ]
  },
  {
+  "id": "CA1-claude-judged-by-a-stand-in",
+  "part": "trunk",
+  "file": "scripts/pretrial/chat-acceptance-edition.mjs",
+  "find": "  if (chat === 'claude-code') return 'per-conversation';\n",
+  "replace": "",
+  "what": "聊天验收：Claude 版也按假程序声明的进程形状判，不再按日志里的热进程判（I-246 第五批）",
+  "tests": [
+   "tests/chat-acceptance-edition.test.mjs"
+  ]
+ },
+ {
+  "id": "CA2-whole-run-takes-any-process",
+  "part": "trunk",
+  "file": "scripts/pretrial/chat-acceptance-edition.mjs",
+  "find": "    if (row.spawn !== first) problems.push(",
+  "replace": "    if (false) problems.push(",
+  "what": "聊天验收：整轮一个进程的版本换了进程（每句新起一个）也算通过",
+  "tests": [
+   "tests/chat-acceptance-edition.test.mjs"
+  ]
+ },
+ {
+  "id": "CA3-unknown-shape-passes",
+  "part": "trunk",
+  "file": "scripts/pretrial/chat-acceptance-edition.mjs",
+  "find": "  if (!ACCEPTANCE_PROCESS_SHAPES.includes(shape)) throw new Error(",
+  "replace": "  if (false) throw new Error(",
+  "what": "聊天验收：版本没声明认得的进程形状也照样往下判（可能一句都不查复用）",
+  "tests": [
+   "tests/chat-acceptance-edition.test.mjs"
+  ]
+ },
+ {
   "id": "K9-acceptance-senses-profile",
   "part": "trunk",
   "file": "scripts/pretrial/chat-acceptance-senses.mjs",
@@ -1244,8 +1277,8 @@
   "id": "K14-pull-disturbed-try-judged",
   "part": "trunk",
   "file": "scripts/pretrial/unbound-day-judge.mjs",
-  "find": "const index = attempts.findIndex(a => !(a?.foreign > 0));",
-  "replace": "const index = 0;",
+  "find": "const index = attempts.findIndex(a => !mouseMoved(a) && !notFront(a));",
+  "replace": "const index = attempts.findIndex(a => !notFront(a));",
   "what": "预试用 K14：被真鼠标打断的那次拉也照样判（又会把别人动鼠标判成\"拉不动\"）",
   "tests": [
    "tests/k14-unbound-day.test.mjs"
@@ -1255,8 +1288,8 @@
   "id": "K14-pull-unclear-passes",
   "part": "trunk",
   "file": "scripts/pretrial/unbound-day-judge.mjs",
-  "find": "return { ok: null, detail: `拉了 ${attempts.length} 次",
-  "replace": "return { ok: true, detail: `拉了 ${attempts.length} 次",
+  "find": "if (!hidden) return { ok: null, detail: `拉了 ${attempts.length} 次",
+  "replace": "if (!hidden) return { ok: true, detail: `拉了 ${attempts.length} 次",
   "what": "预试用 K14：每次拉都被真鼠标打断时算通过（应该是看不清）",
   "tests": [
    "tests/k14-unbound-day.test.mjs"
@@ -1392,6 +1425,17 @@
   "what": "第一次启动那张预试用卡不再检查六张预装卡有没有真的装上（旧方式准备的配置也能通过）",
   "tests": [
    "tests/first-start-harness.test.mjs"
+  ]
+ },
+ {
+  "part": "trunk",
+  "id": "CX654-drama3-only-no-reentry-hint",
+  "file": "scripts/lib/desktop-profiles.mjs",
+  "find": "'ttsApiKeyEncrypted', 'ttsFishApiKeyEncrypted'];",
+  "replace": "'ttsApiKeyEncrypted'];",
+  "what": "只配了 Drama 3 的配置复制成开发版、又缺解密文件时，不提示要重新填 Key（T-654）",
+  "tests": [
+   "tests/cx654-drama3-only-reentry.test.mjs"
   ]
  }
 ]

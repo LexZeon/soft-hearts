@@ -8,6 +8,7 @@ import type { MemoryScope } from '../../../shared/memory/memory';
 import { DATA_MAP, dataStore, recycleIds, type RecycleId } from '../../foundation/data-map';
 import type { MemoryRecycleBin, RecycleSummaryView } from '../memory-recycle-bin';
 import type { RecyclePort, RecycleRegistry } from './ports';
+import { sameData } from './safe-steps';
 
 /** The rows that go with the card whether or not the box is ticked (data map characterForget 'with-card'). */
 export const CARD_ROWS: readonly RecycleId[] = DATA_MAP.filter(row => row.characterForget === 'with-card' && row.recycle === 'take').map(row => row.id as RecycleId);
@@ -51,6 +52,9 @@ export interface CharacterRecycleOutcome { entry: RecycleSummaryView; failed: Re
 export interface CharacterRestoreOutcome { restored: RecycleSummaryView; failed: RecycleId[]; replaced: RecycleSummaryView | null }
 
 const label = (id: RecycleId) => dataStore(id).label;
+
+/** T-307 (2026-11-26): the data map's names for the rows that did not come back, once each, in the order given; the windows word them in their own language. */
+export const recycleRowLabels = (ids: readonly string[]): string[] => [...new Set(ids.map(id => DATA_MAP.find(row => row.id === id)?.label ?? '').filter(Boolean))];
 
 async function captureRows(characterId: string, ids: readonly RecycleId[], ports: Pick<CharacterRecyclePorts, 'registry' | 'providerScopes'>, strict: boolean):
   Promise<Partial<Record<RecycleId, CapturedRow>>> {
@@ -113,8 +117,22 @@ export async function recycleCharacter(characterId: string, characterName: strin
 }
 
 /**
+ * T-307 (Codex, checked on main 2026-11-26): whether what a store holds now for one row is what the entry kept, i.e. it is back. The bin's
+ * own earlier entries are back when every kept one is there (the entry being restored, and any new one, sit beside them).
+ */
+export function rowIsBack(id: RecycleId, now: CapturedRow | undefined, kept: CapturedRow): boolean {
+  if (!now) return false;
+  if (id === 'recycle-bin' && now.per === 'character' && kept.per === 'character') {
+    const there = (now.value as { entries?: unknown[] } | null)?.entries, wanted = (kept.value as { entries?: unknown[] } | null)?.entries;
+    return Array.isArray(there) && Array.isArray(wanted) && wanted.every(entry => there.some(item => sameData(item, entry)));
+  }
+  return sameData(now, kept);
+}
+
+/**
  * Puts a character entry back. Anything of hers that appeared since (it should not: her id was gone) goes into a new entry first, so
- * nothing is lost. The entry leaves the bin only when every part came back; otherwise it stays, and finding back again finishes it.
+ * nothing is lost. The entry leaves the bin only when every part is back and reads back as kept; otherwise it stays, `failed` names what
+ * is missing, and finding back again finishes it (T-307: an earlier try that stopped part-way is picked up row by row, never assumed).
  */
 export async function restoreCharacterEntry(entryId: unknown, ports: CharacterRecyclePorts): Promise<CharacterRestoreOutcome> {
   const { summary, data } = await ports.bin.read(entryId);
@@ -124,12 +142,17 @@ export async function restoreCharacterEntry(entryId: unknown, ports: CharacterRe
   const characterId = summary.characterId;
   const known = new Set<string>(recycleIds());
   const ids = (Object.keys(value.rows) as RecycleId[]).filter(id => known.has(id));
-  // The card is back already (an earlier try put it back, then stopped): its rows are done.
-  const cardBack = ports.cardExists(characterId);
-  const todo = ids.filter(id => !(cardBack && CARD_ROWS.includes(id)));
-  // What is there now under her id goes into the bin first, then out of the way.
-  const memoryIds = todo.filter(id => !CARD_ROWS.includes(id) && id !== 'recycle-bin');
-  const residue = await captureRows(characterId, memoryIds, ports, true);
+  const kept = (id: RecycleId) => value.rows[id]!;
+  // What every row holds now (a read that fails changes nothing). A row that already reads as kept is back (an earlier try put it back).
+  const now = await captureRows(characterId, ids, ports, true);
+  // Her card, its reaction settings and its picture can be changed by the user once the card is back: a card row that holds something
+  // while the card is there is theirs now and stays. One that holds nothing (an earlier try stopped before it) is put back.
+  const cardThere = ports.cardExists(characterId);
+  const todo = ids.filter(id => !rowIsBack(id, now[id], kept(id)) && !(cardThere && CARD_ROWS.includes(id) && (id === 'character-cards' || now[id])));
+  // What is there now under her id and is not the kept copy goes into the bin first, then out of the way (a row that is back is not in todo,
+  // so what an earlier try already put back is not kept twice).
+  const residue: Partial<Record<RecycleId, CapturedRow>> = {};
+  for (const id of todo) if (!CARD_ROWS.includes(id) && id !== 'recycle-bin' && now[id]) residue[id] = now[id];
   let replaced: RecycleSummaryView | null = null;
   if (Object.keys(residue).length) {
     replaced = await ports.bin.put({ characterId, characterName: summary.characterName, part: 'character', count: Object.keys(residue).length, memories: true,
@@ -139,14 +162,17 @@ export async function restoreCharacterEntry(entryId: unknown, ports: CharacterRe
       if (port && row) await eachTarget(port, characterId, row, (target, captured) => (port.remove as (t: unknown, c: unknown) => Promise<unknown>)(target, captured));
     }
   }
-  const failed: RecycleId[] = [];
+  const failed: RecycleId[] = [], written: RecycleId[] = [];
   for (const id of restoreOrder(todo)) {
     const port = ports.registry[id], row = value.rows[id];
     if (!row) continue;
     if (!port) { failed.push(id); continue; }
-    try { await eachTarget(port, characterId, row, (target, captured) => (port.restore as (t: unknown, c: unknown) => Promise<void>)(target, captured)); }
+    try { await eachTarget(port, characterId, row, (target, captured) => (port.restore as (t: unknown, c: unknown) => Promise<void>)(target, captured)); written.push(id); }
     catch { failed.push(id); }
   }
+  // Read back: a row whose restore said nothing went wrong but does not read as kept is missing all the same.
+  const check = await captureRows(characterId, written, ports, false);
+  for (const id of written) if (!rowIsBack(id, check[id], kept(id))) failed.push(id);
   if (!failed.length) await ports.bin.remove(summary.id);
-  return { restored: summary, failed, replaced };
+  return { restored: summary, failed: restoreOrder(failed), replaced };
 }

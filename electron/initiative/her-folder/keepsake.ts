@@ -2,9 +2,11 @@
 //  - 特别的日子: a date the user told her (their profile, only while 「允许记录」 is on), a few days before she prepares something with one
 //    model call and leaves it in the folder; on the day she says one light line ("去我的文件夹看看") through the normal proactive path.
 //    Once per date per year. No date, recording off or the folder off: nothing.
-//  - 偶尔留一份: one more candidate in her opening choice (shared/behaviors/opening-choice/, id 'keepsake'). Chosen, the cue is hers
-//    and stays spent like any proactive cue (the same interval and hourly limits, nothing on top); the writing is quiet and runs in the
-//    background. If she wants to mention it, the light line waits for one of the next ordinary speech cues.
+//  - 偶尔留一份: since I-247 step 2 (偶尔留一份归进额度) it is her own time's (electron/initiative/own-time/):
+//    with the quota off she never writes one on her own; with it on the own-time host starts one (writeOwn) inside the quota, and the
+//    ledger keeps what it cost. She marks what becomes of it (private / for-you / let-go); only a "for-you" one with a line waits for
+//    the user to come back and is then said once, through the opening choice's 'tell' (the candidate no longer starts any writing).
+//    A special day's keepsake is not in the quota, but is listed in the same ledger (ledger port).
 // The folder's own checks (ticket bound to the switch and the real folder, names, sizes, links, versions, journal) stay in host.ts `keep`.
 // Docs: docs/claude/2026-11-08-i050-her-folder.md (第 2 步).
 import { randomUUID } from 'node:crypto';
@@ -16,11 +18,34 @@ import { atomicWriteFile, type AtomicFileWriter } from '../../foundation/atomic-
 import { dropEntries, putEntries, putKeyed, takeEntries, takeKeyed, type KeyedPart, type ListedPart } from '../../foundation/keyed-part';
 import type { MoodTendency } from '../../../shared/foundation/mood';
 import {
-  KEEPSAKE_KNOBS, daysUntil, drawForm, drawGapMs, emptyCharacter, emptyLedger, ledgerKey, leadDaysFor, parseSpecialDates, readLedger, specialKey,
+  KEEPSAKE_KNOBS, daysUntil, drawForm, emptyCharacter, emptyLedger, ledgerKey, leadDaysFor, parseSpecialDates, readLedger, specialKey,
   startOfDay, tellDeadline, type CharacterKeepsakes, type KeepsakeLedger, type PendingTell, type SpecialDate,
 } from '../../../shared/memory';
 import type { HerKeepOutcome, HerKeepTicket } from './host';
 import { keepsakePrompt, parseKeepsake } from './keepsake-prompt';
+import type { KeepsakeAnswer } from './keepsake-model';
+import type { OwnTimeDisposition, OwnTimeUnfinished, OwnTimeUsage } from '../../../shared/initiative/own-time';
+
+/** How one piece ended (I-247 step 2: her own time's ledger settles its row with it). `usage` null: not known (charged at the cap). */
+export type KeepsakePieceResult =
+  | { ok: true; name: string; disposition: OwnTimeDisposition; usage: OwnTimeUsage | null }
+  | { ok: false; why: OwnTimeUnfinished; usage: OwnTimeUsage | null; /** false: stopped before the model was asked (nothing was spent). */ asked?: false };
+
+/** I-247 step 2: her own time's part of deleting and restoring a character (electron/initiative/own-time/host.ts). */
+export interface OwnTimeRecycle {
+  recycleCopy(characterId: string): unknown;
+  forgetCharacter(characterId: string): Promise<boolean>;
+  recycleRestore(characterId: string, captured: unknown): Promise<boolean>;
+}
+
+/** What her own time hands a piece it starts: still meant (quota, pause, character), the way to stop it, and its cap in characters. */
+export interface OwnPieceGuard { current(): boolean; readonly signal: AbortSignal; readonly maxChars: number }
+
+/** I-247 step 2: the ledger a special day's keepsake is listed in (not counted). `begin` null: it could not be written down, so nothing is made. */
+export interface KeepsakeLedgerPort {
+  beginSpecial(characterId: string): Promise<string | null>;
+  settle(rowId: string, result: KeepsakePieceResult): Promise<void>;
+}
 
 /** The slice of HerFolderHost a keepsake uses. */
 export interface KeepsakeFolderPort {
@@ -42,12 +67,14 @@ export interface KeepsakeHostOptions {
   speechLanguage?(): CardLanguage;
   moodWords(): string;
   personality(): Partial<Record<MoodTendency, number>>;
-  /** 「她主动找你说话」: 1 = 适中, > 1 = 少一点 (her own keepsakes get farther apart). */
-  talkScale?(): number;
   /** The same gates proactive talk uses for background work: not asleep, the user not busy, no chat or other model call going, Claude reachable. */
   calm(): boolean;
-  /** The one model call: the whole answer text. Throws or returns '' on failure. */
-  ask(prompt: string, signal: AbortSignal): Promise<string>;
+  /** The one model call: the whole answer text, or (I-247) the answer with what it cost. Throws or returns '' on failure. `maxChars`: stop past it. */
+  ask(prompt: string, signal: AbortSignal, maxChars?: number): Promise<string | KeepsakeAnswer>;
+  /** I-247 step 2: the ledger of her own time (a special day's row). Omitted: nothing is listed (tests of the keepsake alone). */
+  ledger?: KeepsakeLedgerPort;
+  /** I-247 step 2: when the user last interacted with her (a "for-you" line waits for them to come back); null when not known. */
+  userSeenAt?(): number | null;
   now?(): number;
   random?(): number;
   writeAtomic?: AtomicFileWriter;
@@ -108,26 +135,39 @@ export class KeepsakeHost {
 
   // ------------------------------------------------------------------ I-144 回收站 (electron/memory/recycle-wiring.ts)
 
-  /** What the ledger keeps for this character (her counts and her special days), copied with their places; null when nothing. */
-  recycleCopy(characterId: string): { character: KeyedPart | null; specials: ListedPart<[string, unknown]> | null } | null {
+  /** I-247 step 2: her own time's ledger rides this store's recycle-bin row (the data map's 'keepsakes': her-own-time.json beside this file). */
+  private ownTime: (OwnTimeRecycle & Partial<KeepsakeLedgerPort>) | null = null;
+  /** I-247 step 2: her own time's host: its rows go with a deleted character, and (when it has one) its ledger lists a special day. */
+  attachOwnTime(ownTime: (OwnTimeRecycle & Partial<KeepsakeLedgerPort>) | null): void { this.ownTime = ownTime; }
+  private ledgerPort(): KeepsakeLedgerPort | null {
+    if (this.options.ledger) return this.options.ledger;
+    const own = this.ownTime;
+    return own?.beginSpecial && own.settle ? { beginSpecial: id => own.beginSpecial!(id), settle: (row, result) => own.settle!(row, result) } : null;
+  }
+
+  /** What the ledger keeps for this character (her counts and her special days, and her own time's rows), copied with their places; null when nothing. */
+  recycleCopy(characterId: string): { character: KeyedPart | null; specials: ListedPart<[string, unknown]> | null; own?: unknown } | null {
     const character = takeKeyed(this.ledger.characters as Record<string, unknown>, characterId);
     const specials = takeEntries(this.ledger.specials as Record<string, unknown>, key => key.startsWith(`${characterId}|`));
-    return character || specials ? { character, specials } : null;
+    const own = this.ownTime?.recycleCopy(characterId) ?? null;
+    return character || specials || own ? { character, specials, ...(own ? { own } : {}) } : null;
   }
   /** Forgets this character (the deletion of her memories); written at once. */
-  forgetCharacter(characterId: string): Promise<void> {
+  async forgetCharacter(characterId: string): Promise<void> {
     delete this.ledger.characters[characterId];
     this.ledger.specials = dropEntries(this.ledger.specials, key => key.startsWith(`${characterId}|`));
     this.save();
+    if (this.ownTime && !await this.ownTime.forgetCharacter(characterId)) throw new Error('她自己的时间的账本没能写回磁盘。');
     return this.saving;
   }
   /** Puts what recycleCopy copied back at its places. */
-  recycleRestore(characterId: string, captured: unknown): Promise<void> {
-    const value = captured as { character?: KeyedPart | null; specials?: ListedPart<[string, unknown]> | null } | null;
+  async recycleRestore(characterId: string, captured: unknown): Promise<void> {
+    const value = captured as { character?: KeyedPart | null; specials?: ListedPart<[string, unknown]> | null; own?: unknown } | null;
     if (!value || typeof value !== 'object') throw new Error('回收站里这一项的数据不完整，原文件已保留。');
     if (value.character) this.ledger.characters = putKeyed(this.ledger.characters as Record<string, unknown>, characterId, value.character) as KeepsakeLedger['characters'];
     if (value.specials) this.ledger.specials = putEntries(this.ledger.specials as Record<string, unknown>, value.specials) as KeepsakeLedger['specials'];
     this.save();
+    if (value.own && this.ownTime) await this.ownTime.recycleRestore(characterId, value.own);
     return this.saving;
   }
 
@@ -137,35 +177,38 @@ export class KeepsakeHost {
   private liveTell(characterId: string, now: number): PendingTell | null {
     const c = this.ledger.characters[characterId], tell = c?.tell;
     if (!c || !tell) return null;
+    if (tell.wait) {
+      // I-247 step 2: a "for-you" line waits for the user to come back; its window starts the first time they are seen after it was made.
+      let seen: number | null = null;
+      try { seen = this.options.userSeenAt?.() ?? null; } catch { seen = null; }
+      if (seen === null || !Number.isFinite(seen) || seen <= tell.from) return null;
+      c.tell = { ...tell, from: seen, until: seen + KEEPSAKE_KNOBS.mentionKeepMs };
+      delete c.tell.wait;
+      this.save();
+      return this.liveTell(characterId, now);
+    }
     if (now >= tell.until || (tell.kind === 'special' && this.options.recordingTexts() === null)) { c.tell = null; this.save(); return null; }
     return now >= tell.from ? tell : null;
   }
 
-  /** Look, don't take: 'tell' = she holds a line about something she left; 'write' = she may leave a new one; null = neither (or the folder is off). */
+  /**
+   * Look, don't take: 'tell' = she holds a line about something she left; null = not now (or the folder is off). Since I-247 step 2 the
+   * opening choice never starts a new one ('write' is no longer returned): her own time does (writeOwn), inside the quota.
+   */
   peek(characterId: string): 'write' | 'tell' | null {
     if (!characterId || characterId !== this.self() || !this.options.folder.beginKeepsake()) return null;
-    const now = this.now();
-    if (this.liveTell(characterId, now)) return 'tell';
-    if (this.busy) return null;
-    const c = this.char(characterId);
-    if (c.nextAt === null) {
-      // First sight with the folder on: she does not write the moment it is given to her.
-      c.nextAt = now + drawGapMs(this.options.personality(), this.talkScale(), () => this.random(), KEEPSAKE_KNOBS) / 2;
-      this.save();
-      return null;
-    }
-    return now >= c.nextAt ? 'write' : null;
+    return this.liveTell(characterId, this.now()) ? 'tell' : null;
   }
 
-  /** The opening choice picked "给你留点东西" with the 'write' mode: start the quiet writing (background). True when it started. */
-  write(characterId: string, _cue: { readonly id: string; readonly at: number }): boolean {
-    if (this.peek(characterId) !== 'write' || !this.options.calm()) return false;
-    const c = this.char(characterId), now = this.now();
-    // The next one is drawn now, so a failed call does not make her try again at once.
-    c.nextAt = now + drawGapMs(this.options.personality(), this.talkScale(), () => this.random(), KEEPSAKE_KNOBS);
-    this.save();
-    this.running = this.make(characterId, null).then(() => {}, () => {});
-    return true;
+  /**
+   * I-247 step 2: her own time starts one piece (electron/initiative/own-time/host.ts, after its gates, the quota's reservation and the
+   * ledger row are written). Resolves with how it ended; nothing is written when the guard says it is no longer meant.
+   */
+  writeOwn(characterId: string, guard: OwnPieceGuard): Promise<KeepsakePieceResult> {
+    if (this.busy) return Promise.resolve({ ok: false, why: 'stale', usage: null, asked: false });
+    const run = this.make(characterId, null, guard);
+    this.running = run.then(() => {}, () => {});
+    return run;
   }
 
   /** The inner loop asks for the written line (focus 'keepsake'). */
@@ -206,7 +249,7 @@ export class KeepsakeHost {
     const enabled = () => { try { return on() === true; } catch { return false; } };
     return {
       peek: id => (enabled() ? this.peek(id) : null),
-      write: (id, cue) => enabled() && this.write(id, cue),
+      write: () => false, // I-247 step 2: the opening choice no longer starts one (her own time does, inside the quota)
       line: claim => this.line(claim),
       counts: id => this.counts(id),
     };
@@ -241,15 +284,24 @@ export class KeepsakeHost {
 
   // ------------------------------------------------------------------ the one call
 
-  private talkScale(): number { try { return this.options.talkScale?.() ?? 1; } catch { return 1; } }
-
-  private async make(characterId: string, special: { date: SpecialDate; days: number; ledger: string } | null): Promise<boolean> {
-    if (this.busy) return false;
+  /**
+   * The one call. `special`: a special day's keepsake (listed in her own time's ledger before the call, never counted); null with a
+   * guard: one of her own time's pieces (its row and reservation were written by the own-time host before this).
+   */
+  private async make(characterId: string, special: { date: SpecialDate; days: number; ledger: string } | null, guard?: OwnPieceGuard): Promise<KeepsakePieceResult> {
+    if (this.busy) return { ok: false, why: 'stale', usage: null, asked: false };
     this.busy = true;
+    let row: string | null = null, result: KeepsakePieceResult = { ok: false, why: 'failed', usage: null, asked: false };
     try {
       const ticket = this.options.folder.beginKeepsake();
-      if (!ticket) return false;
+      if (!ticket) return result = { ok: false, why: 'stale', usage: null, asked: false };
       const started = this.now();
+      const ledger = special ? this.ledgerPort() : null;
+      if (ledger) {
+        // I-247 step 2: written down before anything is asked; what cannot be written down is not made.
+        row = await ledger.beginSpecial(characterId).catch(() => null);
+        if (!row) return result = { ok: false, why: 'stale', usage: null, asked: false };
+      }
       if (special) {
         // Counted before the call: a crash or a failed answer still uses up one of the attempts for this date this year.
         const record = this.ledger.specials[special.ledger] ??= { attempts: 0, lastAttemptAt: 0, done: false, told: false };
@@ -262,17 +314,28 @@ export class KeepsakeHost {
       const profile = texts ? texts.filter(text => typeof text === 'string' && text.length <= 80).slice(0, 10) : [];
       const prompt = withSpeechLanguage(keepsakePrompt({ persona: this.options.persona(), moodWords: this.options.moodWords(), today: dateWords(started), form,
         special: special ? { date: special.date, daysLeft: special.days } : null, points: profile, names, ...(herVoiceRelaxed() ? { relaxed: true } : {}) }), (() => { try { return this.options.speechLanguage?.() ?? 'zh-CN'; } catch { return 'zh-CN'; } })());
-      if (!this.options.folder.keepsakeCurrent(ticket) || characterId !== this.self()) return false;
+      const meant = () => characterId === this.self() && (!guard || guard.current());
+      if (!this.options.folder.keepsakeCurrent(ticket) || !meant()) return result = { ok: false, why: 'stale', usage: null, asked: false };
       const control = new AbortController(), timer = setTimeout(() => control.abort(), this.options.timeoutMs ?? 150_000);
       timer.unref?.();
-      let answer = '';
-      try { answer = await this.options.ask(prompt, control.signal); } catch { answer = ''; } finally { clearTimeout(timer); }
-      const parsed = parseKeepsake(answer);
-      if (!parsed || characterId !== this.self()) return false;
+      const stop = () => control.abort();
+      guard?.signal.addEventListener('abort', stop, { once: true });
+      if (guard?.signal.aborted) control.abort();
+      let answer: KeepsakeAnswer = { text: '', usage: null, overflow: false };
+      try {
+        const raw = await this.options.ask(prompt, control.signal, guard?.maxChars);
+        answer = typeof raw === 'string' ? { text: raw, usage: null, overflow: false } : raw;
+      } catch { answer = { text: '', usage: null, overflow: false }; }
+      finally { clearTimeout(timer); guard?.signal.removeEventListener('abort', stop); }
+      if (answer.overflow) return result = { ok: false, why: 'over-cap', usage: answer.usage };
+      const parsed = parseKeepsake(answer.text);
+      // Switched character, paused, the quota turned down or off, or cancelled while she wrote: nothing lands (凭票作废).
+      if (!meant() || guard?.signal.aborted) return result = { ok: false, why: 'stale', usage: answer.usage };
+      if (!parsed) return result = { ok: false, why: 'failed', usage: answer.usage };
       // Recording turned off while she was writing: a special-day gift is not written (she no longer knows the date).
-      if (special && this.options.recordingTexts() === null) return false;
+      if (special && this.options.recordingTexts() === null) return result = { ok: false, why: 'stale', usage: answer.usage };
       const outcome = await this.options.folder.keep(ticket, parsed.name, parsed.content);
-      if (!outcome.ok) return false;
+      if (!outcome.ok) return result = { ok: false, why: outcome.why === 'stale' ? 'stale' : 'refused', usage: answer.usage };
       const now = this.now(), c = this.char(characterId);
       c.lastForm = form.id;
       if (special) {
@@ -283,12 +346,15 @@ export class KeepsakeHost {
         else record.told = true;
       } else {
         c.occasional++;
-        // She mentions it lightly or not at all, as she wished; a special-day line already waiting is not replaced.
-        if (parsed.say && !c.tell) c.tell = { id: randomUUID(), text: parsed.say, from: now, until: now + KEEPSAKE_KNOBS.mentionKeepMs, kind: 'mention', ledger: null };
+        // I-247 step 2: only a "for-you" one is ever mentioned, once, after the user comes back; a special-day line already waiting is not replaced.
+        if (parsed.disposition === 'for-you' && parsed.say && !c.tell) c.tell = { id: randomUUID(), text: parsed.say, from: now, until: now + KEEPSAKE_KNOBS.mentionKeepMs, kind: 'mention', ledger: null, wait: true };
       }
       this.save();
-      return true;
-    } finally { this.busy = false; }
+      return result = { ok: true, name: outcome.name, disposition: special ? 'for-you' : parsed.disposition, usage: answer.usage };
+    } finally {
+      this.busy = false;
+      if (row) await this.ledgerPort()?.settle(row, result).catch(() => {});
+    }
   }
 }
 

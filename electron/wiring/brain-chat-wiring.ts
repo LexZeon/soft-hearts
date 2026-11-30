@@ -33,11 +33,12 @@ import { gateEnabled } from './channel-gates-wiring';
 import { speechBeatsFor } from '../brain/speech-beats/host'; // 边说边演 (docs/claude/2026-11-20-speech-beats-2-4.md)
 import { ambientAudio, ambientComments, ambientStore, faceCheck, listenTogether, seeAndSay, setVisionStatus, setVisionSupported, watchTogether } from './senses-wiring';
 import { moodJudge, reactions } from './mood-wiring';
-import { hands, herFolder, momentsChatTurn, momentsReplyDone, proactiveSpeechGate, r20ProactiveOffers, rps, selfLook, senseRouter, specialDay, takeMeThere } from './initiative-wiring';
+import { hands, herFolder, momentsReplyDone, proactiveSpeechGate, r20ProactiveOffers, rps, selfLook, senseRouter, specialDay, takeMeThere } from './initiative-wiring';
 import { acceptProfileMessage, currentProfileMessage, textInvitationMemory, textMemorialHost, upcoming, userProfileContext, userProfileManagement, userProfileSource,
   userProfiles } from './memory-wiring';
-import { milestoneReplyDone, milestoneTurnLine } from './card-milestone-wiring';
-import { objectReplyDone, objectTurnText } from './card-objects-wiring';
+import { milestoneReplyDone } from './card-milestone-wiring';
+import { turnFactLines } from './brain-turn-facts-wiring';
+import { objectReplyDone } from './card-objects-wiring';
 import { singleEmojiContext, singleEmojiCues } from './stage-wiring';
 import { unboundNoticedLine, unboundOutsideTurnLine, unboundPlaceMarks } from './unbound-wiring';
 import { LONG_CHAT, chatIncidents, chatSettings, claudeChat, companion, i139Chat, launchTask, longChatNote, moduleRouter, pauseTalk, pending, replyLatency,
@@ -171,9 +172,7 @@ export function registerChatTurn(ipc: PartIpc, needs: BrainNeeds): void {
           if (rpsContext) turn.persona += '\n\n' + rpsContext;
           const planAsk = readoutControl || typeof upcoming === 'undefined' ? null : upcoming?.ask?.askTurn(request.messages.at(-1)?.content ?? ''); // P-001 step 2: one line when a plan's time has come (the same turn's private context)
           if (planAsk) turn.persona += '\n\n' + planAsk.line;
-          const reminderLine = readoutControl || typeof momentsChatTurn !== 'function' ? '' : momentsChatTurn(request.messages.at(-1)?.content); if (reminderLine) turn.persona += '\n\n' + reminderLine; // I-188 #13: "提醒我…" noted / "不用提醒了" cancelled, told to her as information (the typeof guard keeps tests that lift this turn out working)
-          const milestoneLine = readoutControl || typeof milestoneTurnLine !== 'function' ? '' : await milestoneTurnLine(ownerCard(), companion.relationship); if (milestoneLine) turn.persona += '\n\n' + milestoneLine; // I-207: a card's milestone, one information line ('' for a card without one)
-          const objectText = readoutControl || typeof objectTurnText !== 'function' ? '' : await objectTurnText(ownerCard(), companion.relationship, request.messages.at(-1)?.content); if (objectText) turn.persona += '\n\n' + objectText; // I-208: her object: one line, plus what the words touch
+          const facts = readoutControl || typeof turnFactLines !== 'function' ? null : await turnFactLines({ text: request.messages.at(-1)?.content, owner: owner ?? null, card: ownerCard(), relationship: companion.relationship }); if (facts?.text) turn.persona += facts.text; // I-188 #13 a reminder, I-207 the milestone, I-247 her own time, I-208 her object: information lines, in that order (brain-turn-facts-wiring.ts)
           if (pauseBackground) turn.persona += '\n\n' + pauseBackground; // F7 停停说说: this turn only; whether she mentions it is hers to decide
           // 识图第 1 步: what she can perceive on this turn, one line (shared/brain/perception-rule.ts); sharing on and no frame: she may offer to look.
           if (faceTurn.line) turn.persona += '\n\n' + faceTurn.line; // I-135: clearly not the user: her one private line (also kept when the frames are composed again)
@@ -268,7 +267,8 @@ export function registerChatTurn(ipc: PartIpc, needs: BrainNeeds): void {
           signal.throwIfAborted();
           specialDay.hintDone(specialHint, voiceContextBody); // I-059: her shown reply touched the day, or the chances ran out
           const folderTaken = herFolder.offer(folderTurn, sender, turn.herFileProposal?.()); // I-050: her one file block of this turn, checked and written by the host
-          takeMeThere.offer(herFolder.hintDone(folderHint, voiceContextBody) && !goTurn.destination ? { ...goTurn, destination: 'her-folder' } : goTurn, sender, !!chatSettings.offer(settingTurn.ticket, sender, request.id, turn.settingProposal?.()) || folderTaken);
+          if (!signal.aborted) facts?.done(); // I-247 step 2: what was new to her was told on a turn that completed, once
+          takeMeThere.offer(herFolder.hintDone(folderHint, voiceContextBody, sender) && !goTurn.destination ? { ...goTurn, destination: 'her-folder' } : goTurn, sender, !!chatSettings.offer(settingTurn.ticket, sender, request.id, turn.settingProposal?.()) || folderTaken);
           memorialTurn?.complete(turn.profileReplyAccepted?.()===true,turn.textMemorialProposal?.());
           if (!turnFrames.asked().length && settings.provider.kind === 'claude' && acceptedSpeechScope === ownerScopeNow()
             && JSON.stringify(settings.provider) === JSON.stringify(store.current.provider))

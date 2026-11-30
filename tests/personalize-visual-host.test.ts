@@ -15,6 +15,9 @@ import { VISUAL_GENE_SHA, VISUAL_MASK, VISUAL_PURPOSE, visualChoices,
   type VisualAuthoringState, type VisualPreview, type VisualResearchRequest } from '../shared/stage/personalize-visual';
 import { WIRING_PRELUDE, ipcGuardSource, wiringFunction, wiringNodes, wiringRegistration } from './helpers/wiring-source';
 
+import { EDITION } from '../shared/foundation/edition.mjs';
+/** I-246 step 4: the product's names come from the edition file (scripts/dev/edition-literals.mjs). */
+const PRODUCT = EDITION.product;
 // Wiring rewrite step 4g: the authoring, the Gene receipt and their handlers are 舞台's ('electron/wiring/stage-wiring.ts'); they are read across
 // 'electron/main.ts' and electron/wiring/*.ts (still exactly one of each), and what they read from the part's needs comes from the evaluating
 // code's names (WIRING_PRELUDE). main.ts's own statements (mutations, mutate) are still read from it.
@@ -78,7 +81,7 @@ async function make() {
   };
   const cold = (name: string) => (..._args: unknown[]): never => { ordinary.push(name); throw Error(`Unexpected cold port: ${name}`); };
   const env: Record<string, unknown> & { motionLibrary: { fixture: boolean } } = {
-    PersonalizeVisualAuthoring, visualBehaviors, createHash, path, store, VISUAL_GENE_SHA, chatModelLabel /* I-222 */, PROFILE_FOLDER: 'soft-hearts-claude',
+    PersonalizeVisualAuthoring, visualBehaviors, createHash, path, store, VISUAL_GENE_SHA, chatModelLabel /* I-222 */, PROFILE_FOLDER: `${PRODUCT.profileFolders.stable}`,
     characterCards: { getActive: () => ({ id: characterId }) }, speechScope: () => state.scope,
     compileCharacterPersona: () => '合成角色卡', visionSupported: true,
     blushCalibrations: { keyForModel: (file: string) => state.key(file) },
@@ -99,7 +102,7 @@ async function make() {
     },
     nativeImage: { createFromBuffer: cold('native-codec') },
     app: { getPath: (name: string) => { assert.equal(name, 'temp'); return path.join(directory, 'synthetic-os-temp'); } },
-    streamClaude: async (task: any, signal: AbortSignal, emit: (kind: string, text: string) => void) => {
+    smallCall: async (task: any, signal: AbortSignal, emit: (kind: string, text: string) => void) => { // I-246 step 4: the wiring's one-off call (was streamClaude)
       requests.push(structuredClone(task)); await state.stream(task, signal, emit);
     },
     streamChat: cold('other-provider'), launchTask: cold('ordinary-task'), send: cold('ordinary-stream'), broadcast: cold('ordinary-broadcast'),
@@ -166,7 +169,7 @@ test('actual Main constructor requires explicit single-image selection, then use
   assert.deepEqual(Object.keys(task).sort(), ['kind', 'model', 'workingDirectory', 'writable', 'prompt', 'imageDataUrls', 'imageTemporaryRoot'].sort());
   assert.equal(task.kind, 'chat'); assert.equal(task.model, 'synthetic-visual-model'); assert.equal(task.writable, false);
   assert.deepEqual(task.imageDataUrls, [f.images[0].initialDataUrl]); assert.equal(task.workingDirectory, path.join(f.directory, 'chat'));
-  assert.equal(task.imageTemporaryRoot, path.join(f.directory, 'synthetic-os-temp', 'soft-hearts-claude', 'selected-image-authoring'));
+  assert.equal(task.imageTemporaryRoot, path.join(f.directory, 'synthetic-os-temp', `${PRODUCT.profileFolders.stable}`, 'selected-image-authoring'));
   assert.ok(task.prompt.includes('<selected-image-authoring-data>')); assert.equal(task.prompt.includes(f.state.dialog.filePaths[0]), false);
   assert.deepEqual(f.changes, []); assert.deepEqual(f.ordinary, []); assert.equal(f.visualBehaviors.get(f.characterId).revision, 0);
   await f.invoke('cancelVisualAuthoring', current.id); assert.equal(f.images[0].releases, 1);

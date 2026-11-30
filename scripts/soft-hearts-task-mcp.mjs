@@ -15,15 +15,16 @@ import net from 'node:net';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { FrameReader, WIRE_APP, clientProof, encodeFrame, nonce, proofEquals, serverProof } from './agent-channel-wire.mjs';
+import { SLOT_AGENTS } from '../shared/foundation/edition.mjs';
 
-export const TASK_PIPE_PREFIX = '\\\\.\\pipe\\soft-hearts-next-task-';
+export const TASK_PIPE_PREFIX = '\\\\.\\pipe\\' + WIRE_APP + '-task-';
 export const TOOL_NAME = 'approve';
 const PROTOCOLS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 const MAX_STDIN_LINE = 4 * 1024 * 1024;
 
 export const TOOL = {
   name: TOOL_NAME,
-  description: 'soft hearts 的审批工具，只由 Claude Code 的权限检查调用。',
+  description: `soft hearts 的审批工具，只由 ${SLOT_AGENTS.tasks.program} 的权限检查调用。`,
   inputSchema: { type: 'object', properties: { tool_name: { type: 'string' }, input: { type: 'object' }, tool_use_id: { type: 'string' } }, required: ['tool_name', 'input'] },
 };
 

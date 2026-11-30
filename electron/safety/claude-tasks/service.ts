@@ -15,10 +15,10 @@ import { claudeEnvironment, claudeFailure, ClaudeGateWatch, claudeStartGate, Cla
 import { openTaskPermissionEndpoint, type TaskPermissionEndpoint } from './permission-server';
 import { classifyPermission, type PermissionRequest, type PolicyFs } from './policy';
 import { killProcessTree, taskArguments, TaskStreamReader, type ShimLaunch } from './process';
-import { ASSISTANT_NAME, ASSISTANT_CLI_NAME } from '../../../shared/foundation/assistant-name';
+import { SLOT_AGENTS } from '../../../shared/foundation/edition.mjs';
 
-export const TASK_OFF = `桌宠任务还没有打开。请在「${ASSISTANT_NAME} 任务」里打开“允许桌宠通过 ${ASSISTANT_CLI_NAME} 帮你做事”。`;
-export const TASK_NO_FOLDER = `还没有选择文件夹。请先选择一个文件夹，${ASSISTANT_NAME} 只能在这个文件夹里操作。`;
+export const TASK_OFF = `桌宠任务还没有打开。请在「${SLOT_AGENTS.tasks.name} 任务」里打开“允许桌宠通过 ${SLOT_AGENTS.tasks.program} 帮你做事”。`;
+export const TASK_NO_FOLDER = `还没有选择文件夹。请先选择一个文件夹，${SLOT_AGENTS.tasks.name} 只能在这个文件夹里操作。`;
 export const APPROVAL_TIMEOUT_MS = 120_000;
 /** A permission request that arrives before this run's init report passed verification (X-090). */
 export const TASK_NOT_VERIFIED = '任务还没有通过启动核对，这次操作已拒绝。';
@@ -99,8 +99,8 @@ export class ClaudeTaskService {
     let found = true;
     try { await (this.options.findBinary ?? findClaude)(); } catch { found = false; }
     const ready = enabled && !!folder && found;
-    const reason = !enabled ? `默认关闭。打开后，桌宠可以把任务交给你本机的 ${ASSISTANT_CLI_NAME}，只在你选定的文件夹里操作。`
-      : !found ? `没有找到 ${ASSISTANT_CLI_NAME}。请先安装官方 ${ASSISTANT_CLI_NAME} 并在终端运行 claude 登录。`
+    const reason = !enabled ? `默认关闭。打开后，桌宠可以把任务交给你本机的 ${SLOT_AGENTS.tasks.program}，只在你选定的文件夹里操作。`
+      : !found ? `没有找到 ${SLOT_AGENTS.tasks.program}。请先安装官方 ${SLOT_AGENTS.tasks.program} 并在终端运行 claude 登录。`
         : !folder ? TASK_NO_FOLDER
           : '读文件自动放行；改文件和运行命令每次都会先问你；不能联网，不能碰文件夹以外的位置。';
     return { authenticated: ready, login: found ? 'other' : 'none', computerControl: false, reason,
@@ -246,7 +246,7 @@ export class ClaudeTaskService {
         this.spawn(run, binary, endpoint.mcpConfigFile, input, pass);
       } catch (error) { pass.release(); throw error; }
     } catch (error) {
-      if (!run.closed) this.finish(run, 'failed', error instanceof Error ? error.message : `无法启动 ${ASSISTANT_CLI_NAME}。`);
+      if (!run.closed) this.finish(run, 'failed', error instanceof Error ? error.message : `无法启动 ${SLOT_AGENTS.tasks.program}。`);
     }
     return { ...task.summary };
   }
@@ -267,7 +267,7 @@ export class ClaudeTaskService {
     let buffer = '';
     const consume = (line: string) => {
       if (run.closed) return;
-      if (line.length > 2_000_000) { this.finish(run, 'failed', `${ASSISTANT_CLI_NAME} 返回的数据过大，任务已停止。`); return; }
+      if (line.length > 2_000_000) { this.finish(run, 'failed', `${SLOT_AGENTS.tasks.program} 返回的数据过大，任务已停止。`); return; }
       gate.line(line);
       if (reader.consume(line) === 'stop') this.finish(run, 'failed', reader.failure || '任务已停止。');
     };
@@ -278,13 +278,13 @@ export class ClaudeTaskService {
       buffer += chunk;
       let end: number;
       while ((end = buffer.indexOf('\n')) >= 0) { const line = buffer.slice(0, end); buffer = buffer.slice(end + 1); consume(line); }
-      if (buffer.length > 2_000_000) this.finish(run, 'failed', `${ASSISTANT_CLI_NAME} 返回的数据过大，任务已停止。`);
+      if (buffer.length > 2_000_000) this.finish(run, 'failed', `${SLOT_AGENTS.tasks.program} 返回的数据过大，任务已停止。`);
     });
     child.stderr!.on('data', (chunk: string) => { run.stderr = (run.stderr + chunk).slice(-8_000); });
     child.once('error', error => {
       gate.end(!run.cancelled, run.stderr);
       if (run.closed) return;
-      this.finish(run, 'failed', (error as NodeJS.ErrnoException).code === 'ENOENT' ? `无法启动 ${ASSISTANT_CLI_NAME}，请确认已安装并能在终端运行 claude。` : `${ASSISTANT_CLI_NAME} 启动失败。`);
+      this.finish(run, 'failed', (error as NodeJS.ErrnoException).code === 'ENOENT' ? `无法启动 ${SLOT_AGENTS.tasks.program}，请确认已安装并能在终端运行 claude。` : `${SLOT_AGENTS.tasks.program} 启动失败。`);
     });
     child.once('exit', () => { run.exited = true; });
     child.once('close', code => {
@@ -294,7 +294,7 @@ export class ClaudeTaskService {
       gate.end(!run.cancelled && !(reader.finished && reader.status === 'completed'), run.stderr);
       if (run.closed) return;
       if (reader.finished && reader.status === 'completed') this.finish(run, 'completed');
-      else this.finish(run, 'failed', reader.failure || (code === 0 ? `${ASSISTANT_CLI_NAME} 没有完成任务。` : claudeFailure(run.stderr) || `${ASSISTANT_CLI_NAME} 运行失败（退出码 ${code ?? '未知'}）。`));
+      else this.finish(run, 'failed', reader.failure || (code === 0 ? `${SLOT_AGENTS.tasks.program} 没有完成任务。` : claudeFailure(run.stderr) || `${SLOT_AGENTS.tasks.program} 运行失败（退出码 ${code ?? '未知'}）。`));
     });
     child.stdin!.on('error', () => {});
     child.stdin!.end(JSON.stringify({ type: 'user', message: { role: 'user', content: [{ type: 'text', text: input }] } }) + '\n');

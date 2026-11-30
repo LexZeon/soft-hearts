@@ -6,6 +6,7 @@ import { lstat, mkdir, mkdtemp, readFile, readdir, realpath, rm, symlink, writeF
 import os from 'node:os';
 import path from 'node:path';
 import { ensureDevelopmentProfile, ensureStableProfileReference, renameNewFolder, seedProfile } from '../scripts/lib/desktop-profiles.mjs';
+import { skipUnlessClaudeEdition } from './helpers/edition-skips';
 
 async function snapshot(directory) {
   const rows = [];
@@ -44,7 +45,7 @@ async function fixture(run) {
   }
 }
 
-test('the stable reference points at the existing soft-hearts-claude profile and is never moved', async () => fixture(async ({ workspace, stable, codex, environment }) => {
+test('the stable reference points at the existing soft-hearts-claude profile and is never moved', { skip: skipUnlessClaudeEdition() }, async () => fixture(async ({ workspace, stable, codex, environment }) => {
   const before = await snapshot(stable);
   const reference = await ensureStableProfileReference(workspace, environment);
   assert.deepEqual(reference, { version: 1, directory: stable });
@@ -58,7 +59,7 @@ test('the stable reference points at the existing soft-hearts-claude profile and
   await assert.rejects(readdir(path.join(workspace, 'release')), /ENOENT/);
 }));
 
-test('a new development profile is seeded once from stable with settings, secrets key and app data only', async () => fixture(async ({ workspace, appData, stable, codex, environment }) => {
+test('a new development profile is seeded once from stable with settings, secrets key and app data only', { skip: skipUnlessClaudeEdition() }, async () => fixture(async ({ workspace, appData, stable, codex, environment }) => {
   const stableBefore = await snapshot(stable), codexBefore = await snapshot(codex);
   const created = await ensureDevelopmentProfile(workspace, environment);
   const development = path.join(appData, 'soft-hearts-claude-dev');
@@ -82,7 +83,7 @@ test('a new development profile is seeded once from stable with settings, secret
   assert.deepEqual(await snapshot(codex), codexBefore);
 }));
 
-test('opt-ins and live channel secrets stay with stable: no agent-channel token or socket, no R20 task switch in development', async () => fixture(async ({ workspace, appData, stable, environment }) => {
+test('opt-ins and live channel secrets stay with stable: no agent-channel token or socket, no R20 task switch in development', { skip: skipUnlessClaudeEdition() }, async () => fixture(async ({ workspace, appData, stable, environment }) => {
   // What a running stable app leaves in its profile once the user turned these on there.
   const token = 'a'.repeat(64);
   await writeFile(path.join(stable, 'agent-channel.json'), JSON.stringify({ version: 1, edition: 'soft-hearts-next', endpoint: '\\\\.\\pipe\\soft-hearts-next-agent-0123456789ab', token, createdAt: 'x' }));
@@ -94,7 +95,7 @@ test('opt-ins and live channel secrets stay with stable: no agent-channel token 
   for (const [, digest] of copied) assert.notEqual(digest, createHash('sha256').update(await readFile(path.join(stable, 'agent-channel.json'))).digest('hex'));
 }));
 
-test('an existing development folder is adopted without seeding, and a deleted default folder is recreated once', async () => fixture(async ({ workspace, appData, environment }) => {
+test('an existing development folder is adopted without seeding, and a deleted default folder is recreated once', { skip: skipUnlessClaudeEdition() }, async () => fixture(async ({ workspace, appData, environment }) => {
   const development = path.join(appData, 'soft-hearts-claude-dev');
   await mkdir(development); await writeFile(path.join(development, 'settings.json'), 'kept development settings');
   assert.equal((await ensureDevelopmentProfile(workspace, environment)).seeded, null);
@@ -105,7 +106,7 @@ test('an existing development folder is adopted without seeding, and a deleted d
   assert.ok(!(await readdir(appData)).some(name => name.startsWith('.seeding-')));
 }));
 
-test('overlapping, linked or Codex development profiles are refused before anything is copied', async t => fixture(async ({ workspace, appData, stable, codex, environment }) => {
+test('overlapping, linked or Codex development profiles are refused before anything is copied', { skip: skipUnlessClaudeEdition() }, async t => fixture(async ({ workspace, appData, stable, codex, environment }) => {
   const reference = path.join(workspace, 'release', 'desktop-development-profile.json');
   await mkdir(path.dirname(reference), { recursive: true });
   for (const [directory, pattern] of [[stable, /must be separate/], [path.join(stable, 'nested'), /must be separate/], [codex, /Codex edition profile/], [path.join(codex, 'dev'), /Codex edition profile/]]) {

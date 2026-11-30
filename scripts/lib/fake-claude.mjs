@@ -11,6 +11,11 @@ export const FAKE_CLAUDE_MARKER = '--soft-hearts-fake-claude';
 export const FAKE_CLAUDE_REPLY = Object.freeze(['你好，', '桌面伙伴已连接。']);
 /** A current user message equal to this is held until interrupted, closed or expired. */
 export const FAKE_CLAUDE_HOLD = 'WAIT';
+/**
+ * I-246 step 2: a current user message `SCENE:<name>` acts out one of the chat socket's contract scenes (tests/helpers/chat-slot-contract.ts)
+ * the way Claude Code would print it: tools-at-start, no-start-report, wants-tool, fails-midway, ends-twice, held, late-after-stop, slow, empty.
+ */
+export const FAKE_CLAUDE_SCENE = 'SCENE:';
 /** The persistent session's follow-up header begins with this (electron/brain/claude-session-prompt.ts). */
 export const FOLLOW_UP_MARKER = '【同一段对话的新一轮】';
 /**
@@ -92,6 +97,7 @@ export function createFakeClaude({ args, output, log, timers = { set: (fn, ms) =
       end();
       return;
     }
+    if (conversation.currentUser.startsWith(FAKE_CLAUDE_SCENE) && scene(turn, conversation.currentUser.slice(FAKE_CLAUDE_SCENE.length))) return;
     // Claude Code reports init (no tools, no MCP servers) for every turn; the app checks each one.
     send({ type: 'system', subtype: 'init', session_id: session, model: verdict.model || 'default', tools: [], mcp_servers: [], slash_commands: [], permissionMode: 'default', apiKeySource: 'none' });
     current = { seq: turn, timer: null, hold: conversation.currentUser === FAKE_CLAUDE_HOLD };
@@ -122,6 +128,45 @@ export function createFakeClaude({ args, output, log, timers = { set: (fn, ms) =
       end();
     }, gapMs);
   }
+  /** FAKE_CLAUDE_SCENE: one contract scene, as Claude Code's stream would show it. False for a name it does not know. */
+  function scene(turn, name) {
+    const id = `msg_fake_${turn}`;
+    const init = (tools = []) => send({ type: 'system', subtype: 'init', session_id: session, model: verdict.model || 'default', tools, mcp_servers: [], slash_commands: [], permissionMode: 'default', apiKeySource: 'none' });
+    const begin = () => {
+      send({ type: 'stream_event', session_id: session, event: { type: 'message_start', message: { id, type: 'message', role: 'assistant', content: [] } } });
+      send({ type: 'stream_event', session_id: session, event: { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } } });
+    };
+    const success = text => {
+      send({ type: 'assistant', session_id: session, message: { id, role: 'assistant', content: [{ type: 'text', text }] } });
+      send({ type: 'result', subtype: 'success', is_error: false, session_id: session, result: text });
+    };
+    const hold = extra => { current = { seq: turn, timer: null, hold: true, ...extra }; };
+    log({ event: 'scene', seq: turn, scene: String(name).slice(0, 40) });
+    switch (name) {
+      case 'tools-at-start': init(['Bash']); success('不该出来'); break;
+      case 'no-start-report': begin(); delta('没有报告'); success('没有报告'); break;
+      case 'wants-tool':
+        init(); begin(); delta('先说');
+        send({ type: 'stream_event', session_id: session, event: { type: 'content_block_start', index: 1, content_block: { type: 'tool_use', id: 'toolu_fake', name: 'Bash', input: {} } } });
+        delta('后面'); success('先说后面');
+        break;
+      case 'fails-midway':
+        init(); begin(); delta('说到一半');
+        send({ type: 'result', subtype: 'error_during_execution', is_error: true, session_id: session, result: "You've hit your session limit · resets 11:59pm" });
+        break;
+      case 'ends-twice': init(); begin(); delta('一次'); success('一次'); success('两次'); break;
+      case 'empty': init(); begin(); success(''); break;
+      case 'held': init(); begin(); delta('先说'); hold({}); return true;
+      case 'late-after-stop': init(); begin(); delta('先说'); hold({ late: true }); return true;
+      case 'slow':
+        init(); begin();
+        current = { seq: turn, hold: false, timer: timers.set(() => { delta('慢慢'); success('慢慢'); end(); }, holdMs) };
+        return true;
+      default: return false;
+    }
+    end();
+    return true;
+  }
   // reactionJudge: whether this process is an I-037 reaction judge (its system prompt opens the judge role); a yes/no, never the text.
   const reactionJudge = verdict.ok && String(args[fixedFlags.length]).startsWith(REACTION_JUDGE_OPENING);
   log({ event: 'start', argvOk: verdict.ok, ...(verdict.ok ? { model: verdict.model, systemPromptLength: verdict.systemPromptLength, reactionJudge } : { reason: verdict.reason }) });
@@ -137,6 +182,7 @@ export function createFakeClaude({ args, output, log, timers = { set: (fn, ms) =
         log({ event: 'interrupt', seq: current?.seq ?? null });
         if (current) {
           timers.clear(current.timer);
+          if (current.late) delta('迟到的字'); // SCENE:late-after-stop: one more piece arrives after the stop
           send({ type: 'result', subtype: 'error_during_execution', is_error: true, session_id: session });
           end();
         }

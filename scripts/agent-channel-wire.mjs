@@ -4,12 +4,14 @@
 // itself never crosses the wire, so a process squatting on the pipe name learns nothing.
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import path from 'node:path';
+import { EDITION } from '../shared/foundation/edition.mjs';
 
 export const WIRE_VERSION = 1;
-export const WIRE_APP = 'soft-hearts-next';
+/** This edition's package name (shared/foundation/edition.json): part of every proof, so two editions never accept each other. */
+export const WIRE_APP = EDITION.product.packageName;
 export const MAX_FRAME_BYTES = 64 * 1024;
 /** This edition only. The Codex edition ("soft hearts") never uses this prefix. */
-export const AGENT_PIPE_PREFIX = '\\\\.\\pipe\\soft-hearts-next-agent-';
+export const AGENT_PIPE_PREFIX = '\\\\.\\pipe\\' + WIRE_APP + '-agent-';
 
 /**
  * Windows: the one pipe that belongs to this user and this profile directory. Both sides derive

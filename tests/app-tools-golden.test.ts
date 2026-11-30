@@ -10,6 +10,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { behaviourGolden, catalogGolden, definitionsGolden, exposureGolden, helpersGolden } from './helpers/app-tools-world';
 import { GOLDEN_FILE, surfaceGolden } from '../scripts/dev/app-tools-golden';
+import { skipUnlessClaudeEdition } from './helpers/edition-skips';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const golden = JSON.parse(fs.readFileSync(path.join(ROOT, GOLDEN_FILE), 'utf8')) as Record<string, any>;
@@ -19,7 +20,7 @@ const same = (live: unknown, recorded: unknown, what: string) => {
   assert.equal(JSON.stringify(live), JSON.stringify(recorded), `${what}: the order changed; ${REGENERATE}`);
 };
 
-test('the catalog the user\'s Claude reads: tools, descriptions, input schemas, settings, never-exposed, always-dialog', () => {
+test('the catalog the user\'s Claude reads: tools, descriptions, input schemas, settings, never-exposed, always-dialog', { skip: skipUnlessClaudeEdition() }, () => {
   const live = catalogGolden() as Record<string, unknown>;
   assert.deepEqual(Object.keys(live), Object.keys(golden.catalog));
   for (const key of Object.keys(golden.catalog)) same(live[key], golden.catalog[key], `catalog.${key}`);
@@ -35,13 +36,13 @@ test('which tools exist with 三方互通 on and off, and their tiers', () => {
   same(exposureGolden(), golden.exposure, 'exposure');
 });
 
-test('exported helpers and texts', () => {
+test('exported helpers and texts', { skip: skipUnlessClaudeEdition() }, () => {
   const live = helpersGolden();
   assert.deepEqual(Object.keys(live), Object.keys(golden.helpers));
   for (const key of Object.keys(golden.helpers)) same(live[key], golden.helpers[key], `helpers.${key}`);
 });
 
-test('every tool, every sample, every way it can be called: the same answer, dialog, notice, record, host operations and undo', async () => {
+test('every tool, every sample, every way it can be called: the same answer, dialog, notice, record, host operations and undo', { skip: skipUnlessClaudeEdition() }, async () => {
   const live = await behaviourGolden();
   assert.deepEqual(Object.keys(live), Object.keys(golden.behaviour), `tools in the behaviour golden; ${REGENERATE}`);
   for (const tool of Object.keys(golden.behaviour)) {

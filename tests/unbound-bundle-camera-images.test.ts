@@ -13,6 +13,7 @@ import { MediaRuntime } from '../electron/senses/media-runtime';
 import type { MediaOwner } from '../shared/foundation/runtime-state';
 import type { UnboundState } from '../shared/unbound/scene';
 import { setUiLanguage, t } from '../shared/foundation/ui-language';
+import { ASSISTANT_NAME } from '../shared/foundation/assistant-name';
 
 const tick = () => new Promise(resolve => setTimeout(resolve, 0));
 const settle = async () => { for (let i = 0; i < 8; i++) await tick(); };
@@ -199,14 +200,14 @@ test('the page lists 「发图片」 with what she uses it for, in Chinese and E
   const line = (detail: string) => detail.split('\n').find(text => text.includes('发图片')) ?? '';
   const zh = line(bundleDialog(OFF, READY_FACE).detail);
   assert.match(zh, /^· 摄像头（发图片）：/);
-  for (const words of ['通过摄像头看到你', '发给 Claude', '只在她出来时开着', '回到小窗就恢复']) assert.ok(zh.includes(words), `${words}: ${zh}`);
+  for (const words of ['通过摄像头看到你', `发给 ${ASSISTANT_NAME}`, '只在她出来时开着', '回到小窗就恢复']) assert.ok(zh.includes(words), `${words}: ${zh}`);
   assert.match(line(bundleDialog({ ...OFF, images: true }, READY_FACE).detail), /（已经开着）$/);
   assert.doesNotMatch(bundleDialog(OFF, READY_FACE).detail, /不会因为这里打开[^\n]*发图片/, 'no longer listed as untouched');
   setUiLanguage('en');
   try {
     const en = bundleDialog(OFF, READY_FACE, t).detail.split('\n').find(text => text.startsWith('· Camera (send pictures)')) ?? '';
     assert.match(en, /see you through the camera/);
-    assert.match(en, /sent to Claude/);
+    assert.match(en, new RegExp(`sent to ${ASSISTANT_NAME}`));
     assert.match(en, /only while she is out/i);
     assert.match(en, /returns to how it was/);
     assert.equal(t('摄像头（发图片）'), 'Camera (send pictures)');

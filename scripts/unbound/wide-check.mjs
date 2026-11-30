@@ -13,6 +13,7 @@ import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { clearBuildDir, markBuildDir } from '../lib/safe-build-dir.mjs';
 
 const arg = (name, fallback) => { const at = process.argv.indexOf(`--${name}`); return at >= 0 && process.argv[at + 1] ? process.argv[at + 1] : fallback; };
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -21,11 +22,12 @@ const out = path.resolve(arg('out', path.join(root, '.local', 'unbound-wide')));
 const buildDir = path.resolve(arg('build-dir', path.join(root, '.local', 'unbound-wide-build')));
 mkdirSync(out, { recursive: true });
 if (!(process.argv.includes('--reuse-build') && existsSync(path.join(buildDir, 'main.cjs')))) {
-  rmSync(buildDir, { recursive: true, force: true });
+  clearBuildDir(buildDir, { repoRoot: root }); // refuses the repository, its parents, the home folder, a drive root, a folder with .git or other content
   await viteBuild({ configFile: false, root, base: './', logLevel: 'warn',
     build: { outDir: buildDir, emptyOutDir: true, target: 'chrome130', chunkSizeWarningLimit: 6000, rollupOptions: { input: { unbound: path.join(root, 'src/unbound/index.html') } } } });
   await esbuild({ entryPoints: { 'unbound-preload': path.join(root, 'electron/unbound/preload.ts'), main: path.join(root, 'scripts/unbound/wide-check-main.ts') },
     outdir: buildDir, outExtension: { '.js': '.cjs' }, bundle: true, platform: 'node', target: 'node22', format: 'cjs', external: ['electron'], logLevel: 'error' });
+  markBuildDir(buildDir);
 }
 const size = text => { const [w, h] = String(text).split('x').map(Number); return { w, h }; };
 const d = size(arg('display', '1536x960')), wa = size(arg('work', `${d.w}x${d.h - 48}`));

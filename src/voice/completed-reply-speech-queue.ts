@@ -1,9 +1,11 @@
 import type { ApprovedReplySpeechSegment } from '../../shared/voice/tts';
 import type { SpeechTone } from '../../shared/voice/speech-mood-tone';
+import type { ReadingCancelBy } from '../../shared/voice/journal-entries';
 
 interface ReplySpeechApi {
   nextReplySpeechSegment(replyId: string, completedIndex?: number): Promise<ApprovedReplySpeechSegment | null>;
-  cancelReplySpeech(replyId: string): Promise<void>;
+  /** L-03: `by` is the closed word for why this window gives up the reading (null: no host cause, the reading record carries its own). */
+  cancelReplySpeech(replyId: string, by?: ReadingCancelBy | null): Promise<void>;
 }
 /** One continuous playback for a whole reply (see VoiceOutput.openReply). */
 export interface ReplySpeechSession {
@@ -29,11 +31,11 @@ export class CompletedReplySpeechQueue {
     private readonly openSession?: (replyId: string) => ReplySpeechSession | null) {}
   private session: ReplySpeechSession | null = null;
   get replyId(): string | null { return this.active; }
-  cancel(): void {
+  cancel(by?: ReadingCancelBy | null): void {
     const id = this.active;this.active = null;this.generation++;
     // Stop our own continuous session directly: the host's cancellation echo is not guaranteed.
     const session = this.session;this.session = null;session?.cancel();
-    if (id) void this.api.cancelReplySpeech(id).catch(() => {});
+    if (id) void this.api.cancelReplySpeech(id, by).catch(() => {});
   }
   /**
    * The user turned the microphone on while she was reading: the sentence
@@ -49,7 +51,7 @@ export class CompletedReplySpeechQueue {
     return true;
   }
   async speak(replyId: string): Promise<void> {
-    this.cancel();
+    this.cancel('superseded');
     if (!this.enabled()) return;
     if (replyId === this.cut) return; // cut by finishCurrent(): nothing more of this reply is read
     this.cut = null;
@@ -73,13 +75,13 @@ export class CompletedReplySpeechQueue {
           // Stopped underneath us (voice or provider changed): never walk the remaining bubbles silently.
           if (!await session.append(piece.text, piece.context, piece.tone, piece.pauseBeforeMs)) {
             if (finishing() && current()) { closed = true; await session.close(); return; }
-            if (current()) this.cancel(); return;
+            if (current()) this.cancel('switch'); return;
           }
         } else await this.play(piece);
         if (!current()) return;
         previous = piece.index;
       }
-    } catch (error) { if (current()) { this.cancel(); throw error; } }
+    } catch (error) { if (current()) { this.cancel('error'); throw error; } }
     finally {
       // A cancelled, disabled or failed sequence never leaves its session waiting for segments.
       if (session && !closed) session.cancel();

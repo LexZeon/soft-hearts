@@ -9,7 +9,7 @@ import { INNER_LOOP_PROFILE_QUERY } from '../../shared/initiative';
 import { cardLanguageOf, compileCharacterPersona, personalizeLanguageContext } from '../../shared/cards';
 import { buildR20OfferPrompt, createInnerLoopHost, openingBudget, R20ProactiveOffers } from '../initiative';
 import { createImpulseHost } from '../initiative/impulse/wiring';
-import { chatAvailability, streamClaude } from '../brain';
+import { chatAvailability, smallCall } from '../brain';
 import { combineTellPorts } from '../memory';
 import { ambientContextText } from '../senses';
 import { memoryProviderScope } from '../foundation/memory-provider-scope';
@@ -135,7 +135,7 @@ export function wireInitiativeInnerLoop(given: InitiativeNeeds): { initR20Proact
     // G1 猜拳: "邀请玩猜拳" inside the speech opportunity's existing call; the buttons open only after her line was shown.
     play: { eligible: (id, quiet) => rps.host.inviteEligible(id, quiet), invited: id => rps.host.invited(id) },
     // I-188 她认出的时刻: the moment a cue carries (focus 'moment'), its line, and how it ended (electron/wiring/initiative-moments-wiring.ts).
-    moment: { current: id => moments?.current(id) ?? null, promptLine: id => moments?.promptLine(id) ?? '', done: (claimId, delivered) => moments?.done(claimId, delivered) },
+    moment: { current: id => moments?.current(id) ?? null, promptLine: id => moments?.promptLine(id) ?? '', done: (claimId, delivered, said) => moments?.done(claimId, delivered, said) }, // I-247: the shown line, so her folder ask is seen
     // I-010 互动余额: each speech opportunity first asks the budget for room; the one who speaks spends (electron/brain/opening-host.ts).
     budget: openingBudget(() => needs.companion?.budget ?? null),
     // I-066 你现在方便吗 (electron/brain/opening-host.ts): 'no' holds what she wanted to say; on return she brings it up, or may greet.
@@ -172,7 +172,7 @@ export function wireInitiativeInnerLoop(given: InitiativeNeeds): { initR20Proact
         const { store } = needs; // read when called
         if (!PROACTIVE_TASK_OFFERS || store.current.provider.kind !== 'claude') throw Error('当前连接不提供代办提议。');
         const settings = structuredClone(store.current); let raw = '';
-        await streamClaude({ kind:'chat', model:settings.provider.model,
+        await smallCall({ kind:'chat', model:settings.provider.model,
           workingDirectory:path.join(store.directory,'chat'), writable:false, prompt:buildR20OfferPrompt(input),
           imageDataUrls:[], imageTemporaryRoot:path.join(app.getPath('temp'),PROFILE_FOLDER,'chat') }, signal,
           (type, text) => { if (type === 'delta') { if (raw.length + text.length > 4000) throw Error('主动提议超出文本上限。'); raw += text; } });

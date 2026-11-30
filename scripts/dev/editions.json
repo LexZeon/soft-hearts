@@ -1,0 +1,9 @@
+{
+ "_comment": "The edition branches that follow the main line at a big update (editions-sync.mjs). Add a line here when an edition is added.",
+ "main": "main",
+ "editions": [
+  { "name": "gem", "branch": "edition/gem" },
+  { "name": "open", "branch": "edition/open" },
+  { "name": "deep", "branch": "edition/deep" }
+ ]
+}

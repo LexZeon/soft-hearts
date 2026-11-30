@@ -7,6 +7,7 @@ import vm from 'node:vm';
 import fs from 'node:fs';
 import ts from 'typescript';
 import { CompletedReplySpeech } from '../electron/voice/completed-reply-speech';
+import { windowCancelCause } from '../electron/voice/read-cancel-cause';
 import { SpeechRuntime } from '../electron/voice/speech-runtime';
 import { ReplySpeechStyles } from '../electron/mood/speech-emotion';
 import { DEFAULT_TTS_CONFIG } from '../shared/voice/tts';
@@ -43,7 +44,7 @@ function harness(ready=true,owner=7){
   });},
   isPresentationCurrent(expected:string){return !!proof&&!proof.signal.aborted&&proof.text===expected&&nativeText===expected;},
  };
- const context:any={textMemorialHost:null,unbound:null,completedReplySpeech:plans,replySpeechStyles:styles,replyRhythm:new ReplyRhythmHost(),speechRuntime:runtime,store:{current:{voice:{enabled:true}}},pet:{webContents:{id:8},isDestroyed:()=>false,isVisible:()=>true,isMinimized:()=>false},petReply:surface,
+ const context:any={textMemorialHost:null,windowCancelCause,unbound:null,completedReplySpeech:plans,replySpeechStyles:styles,replyRhythm:new ReplyRhythmHost(),speechRuntime:runtime,store:{current:{voice:{enabled:true}}},pet:{webContents:{id:8},isDestroyed:()=>false,isVisible:()=>true,isMinimized:()=>false},petReply:surface,
   speechScope:()=>scope,formatReplyBubbles,windows:()=>[1,2].map(window=>({webContents:{send:(channel:string,id:string)=>{if(failStopNotification)throw Error('owned notification unavailable');cancelled.push({window,channel,id});}}})),
   suspendAmbientSpeech:()=>{paused=runtime.busy||plans.busy;events.push('pause:'+paused);},
   // Fatigue observation is outside this native-receipt fixture's scope.

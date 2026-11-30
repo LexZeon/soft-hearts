@@ -38,8 +38,12 @@ export interface StartWarmDeps {
   input(): StartOpeningInput | null | undefined;
   /** At least this long between two warms of this character (the user's usage); 0 or less: never warm. */
   minGapMs(): number;
-  /** A throwaway process in the spare's folder (PersistentClaudeChat.start). */
-  startWarmer(model: string, directory: string): Promise<ClaudeChatProcess>;
+  /**
+   * A throwaway process in the spare's folder (PersistentClaudeChat.start). `wanted` is asked right before it is launched
+   * (ClaudeProcessOptions.wanted): at a cold start it waits at the start gate (I-202) until the spare answered its first turn or failed,
+   * which are exactly the moments the warm has no use any more; then nothing is launched.
+   */
+  startWarmer(model: string, directory: string, wanted: () => boolean): Promise<ClaudeChatProcess>;
   /** A reply is streaming, a call is on or the chat is gone: nothing is warmed. */
   blocked(): boolean;
   now(): number;
@@ -105,9 +109,11 @@ export class StartWarmer {
 
   private async run(warm: Warm, spare: ClaudeChatProcess): Promise<void> {
     let warmer: ClaudeChatProcess | null = null;
-    try { warmer = await this.deps.startWarmer(spare.model, spare.folder); } catch { warmer = null; }
+    // Dropped, or a reply or a call began, or the spare is gone: no use for the warm (asked before the launch and again after it).
+    const wanted = () => !warm.dropped && !this.deps.blocked() && spare.alive && !spare.turnsStarted;
+    try { warmer = await this.deps.startWarmer(spare.model, spare.folder, wanted); } catch { warmer = null; }
     // Dropped while the process started, or a reply or a call began meanwhile: nothing is sent.
-    if (!warmer || warm.dropped || this.deps.blocked() || !spare.alive || spare.turnsStarted) {
+    if (!warmer || !wanted()) {
       warmer?.close('closed');
       if (!warm.dropped && this.warm === warm) { warm.status = 'failed'; }
       return;

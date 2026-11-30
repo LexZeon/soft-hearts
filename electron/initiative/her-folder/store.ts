@@ -11,7 +11,7 @@ import { randomBytes } from 'node:crypto';
 import { constants } from 'node:fs';
 import { copyFile, lstat, mkdir, readdir, readFile, realpath, rename, rm, stat, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { atomicWriteFile, type AtomicFileWriter } from '../../foundation/atomic-file';
+import { atomicWriteFile, flushFile, type AtomicFileWriter } from '../../foundation/atomic-file';
 import {
   HER_FOLDER_FILE_MAX_BYTES, HER_FOLDER_KEEP_MS, HER_FOLDER_RECENT, HER_FOLDER_TOTAL_MAX_BYTES, HER_FOLDER_TRASH_DIR,
   HER_FOLDER_VERSIONS_DIR, type HerFolderActionKind, type HerFolderActionView, type HerFolderRefusal,
@@ -120,7 +120,7 @@ export class HerFolderStore {
       if (await this.inspect(root, target)) refuse('failed');
       if (await this.usedBytes() + bytes.byteLength > HER_FOLDER_TOTAL_MAX_BYTES) refuse('total');
       const temporary = path.join(root, `.${randomBytes(6).toString('hex')}.tmp`);
-      try { await writeFile(temporary, bytes, { flag: 'wx', mode: 0o600 }); await rename(temporary, target); }
+      try { await writeFile(temporary, bytes, { flag: 'wx', mode: 0o600 }); await flushFile(temporary); await rename(temporary, target); }
       catch (error) { await rm(temporary, { force: true }).catch(() => {}); throw error; }
       const after = await this.inspect(root, target);
       if (!after) refuse('failed');
@@ -183,7 +183,7 @@ export class HerFolderStore {
       } else {
         const temporary = path.join(root, `.${randomBytes(8).toString('hex')}.restore.tmp`);
         await copyFile(source, temporary, constants.COPYFILE_EXCL);
-        try { await rename(temporary, target); } catch (error) { await unlink(temporary).catch(() => {}); throw error; }
+        try { await flushFile(temporary); await rename(temporary, target); } catch (error) { await unlink(temporary).catch(() => {}); throw error; }
       }
       // The user chose this content: from now on it counts as the user's file.
       delete this.manifest.files[key];

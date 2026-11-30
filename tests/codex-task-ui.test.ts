@@ -6,6 +6,8 @@ import type { CodexTaskDetails, CodexTaskEvent, CodexTaskSummary } from "../shar
 import { DEFAULT_SETTINGS } from "../shared/foundation/defaults";
 import { registerUiMessages, setUiLanguage } from '../shared/foundation/ui-language';
 import { ENGLISH_TASKS_UI_COPY } from '../shared/foundation/ui-copy.tasks.en';
+import { SLOT_AGENTS } from '../shared/foundation/edition.mjs';
+import { skipUnlessEditionHas } from './helpers/edition-skips';
 
 // Narrow DOM fixture: records text and actions; no script parsing or browser behavior is mocked.
 class Node {
@@ -61,7 +63,7 @@ function fixture(overrides: Partial<CodexTaskBridge> = {}) {
     restore() { panel.dispose(); globalThis.document = original; } };
 }
 
-test('English task controls preserve private prompt/title/text and require the same explicit scope confirmation', async () => {
+test('English task controls preserve private prompt/title/text and require the same explicit scope confirmation', { skip: skipUnlessEditionHas('tasks') }, async () => {
   registerUiMessages({ en: ENGLISH_TASKS_UI_COPY, 'zh-CN': {} }); setUiLanguage('en');
   const privateTitle = '新建任务', privateBody = '停止任务';
   const f = fixture({
@@ -71,8 +73,8 @@ test('English task controls preserve private prompt/title/text and require the s
   });
   try {
     await f.panel.init();
-    assert.ok(text(f.root).includes('Ask Claude'));
-    assert.ok(text(f.root).includes('Let the companion get things done through Claude Code (off by default)'));
+    assert.ok(text(f.root).includes(`Ask ${SLOT_AGENTS.tasks.name}`));
+    assert.ok(text(f.root).includes(`Let the companion get things done through ${SLOT_AGENTS.tasks.program} (off by default)`));
     assert.ok(text(f.root).includes(`${privateTitle} · Ready to continue`));
     assert.equal(find(f.root, 'codex-task-mode').value, 'read-only');
     assert.deepEqual(f.requests, []);
@@ -151,7 +153,7 @@ test("pet offer only transfers its prompt and cleanup removes only its card", ()
     let prompt = "", chat = 0;
     const cleanup = mountCodexTaskOffer(f.root as unknown as HTMLElement, "请修复这个项目的代码", { onTask: value => { prompt = value; }, onChat: () => chat++ });
     assert.ok(cleanup); assert.equal(f.requests.length, 0);
-    click(f.root, "交给 Claude"); assert.equal(prompt, "请修复这个项目的代码"); assert.equal(chat, 0);
+    click(f.root, `交给 ${SLOT_AGENTS.chat.name}`); // the copy swaps the chat agent's name (gem's tasks slot holds its key agent) assert.equal(prompt, "请修复这个项目的代码"); assert.equal(chat, 0);
     assert.ok(f.root.children.includes(existing)); cleanup(); assert.ok(f.root.children.includes(existing));
     assert.equal(mountCodexTaskOffer(f.root as unknown as HTMLElement, "你好", { onTask() {}, onChat() {} }), null);
     f.panel.dispose(); assert.equal(f.unsubscribed, false);
@@ -186,7 +188,7 @@ test("streaming completion preserves the next draft and disposal unsubscribes", 
   } finally { f.restore(); }
 });
 
-test("R20 switch: off by default, turning it on goes through the host, Windows shows the no-sandbox note", async () => {
+test("R20 switch: off by default, turning it on goes through the host, Windows shows the no-sandbox note", { skip: skipUnlessEditionHas('tasks') }, async () => {
   let enabled = false; const toggles: boolean[] = [];
   const caps = () => ({ authenticated: enabled, login: "other" as const, computerControl: false as const, reason: enabled ? "可以开始" : "默认关闭。", enabled, folder: "selected-project", noSandbox: true });
   const f = fixture({
@@ -199,7 +201,7 @@ test("R20 switch: off by default, turning it on goes through the host, Windows s
     assert.equal(box.checked, false);
     await f.panel.init();
     assert.equal(box.checked, false); assert.equal(box.disabled, false);
-    assert.ok(text(f.root).includes("Windows 上的 Claude Code 没有沙箱"));
+    assert.ok(text(f.root).includes(`Windows 上的 ${SLOT_AGENTS.tasks.program} 没有沙箱`));
     assert.equal(f.panel.offer("请修复这个项目的代码"), false, "no task offer while the switch is off");
     const prompt = find(f.root, "codex-task-prompt"); prompt.value = "整理文件"; prompt.oninput?.();
     assert.equal(all(f.root).find(node => node.textContent === "同意并新建任务")!.disabled, true, "cannot start while off");

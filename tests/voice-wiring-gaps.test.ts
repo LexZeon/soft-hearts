@@ -6,6 +6,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import ts from 'typescript';
 import { wiringFunction, wiringHandler } from './helpers/wiring-source';
+import { CompletedReplySpeech } from '../electron/voice/completed-reply-speech';
+import { windowCancelCause } from '../electron/voice/read-cancel-cause';
 
 const compile = (code: string) => ts.transpileModule(code, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None } }).outputText;
 const evaluate = (code: string, env: Record<string, unknown>) => new Function(...Object.keys(env), compile(code))(...Object.values(env));
@@ -15,7 +17,7 @@ const SEGMENT = { replyId: 'reply', index: 0, visibleText: 'a' };
 test('clearReplySpeech cancels the sentence being read, then clears the plan and the styles', () => {
   const calls: string[] = [];
   const completedReplySpeech = {
-    identity: () => ({ owner: 8, id: 'reply' }),
+    cancelTarget: () => ({ owner: 8, id: 'reply' }),
     cancel: (owner: number, id: string) => calls.push(`plan.cancel ${owner} ${id}`),
     cancelReply: () => calls.push('plan.cancelReply'),
     clear: () => calls.push('plan.clear'),
@@ -31,6 +33,69 @@ test('clearReplySpeech cancels the sentence being read, then clears the plan and
   assert.ok(calls.includes('send desk:reply-speech-cancelled reply'), 'the windows are told it was cancelled');
   assert.ok(calls.includes('plan.clear') && calls.includes('styles.clear'));
   assert.ok(calls.indexOf('runtime.cancelReply 8 reply') < calls.indexOf('plan.clear'), 'cancelled before the plan is forgotten');
+});
+
+// (a2) L-03: a cut by id (a call barge-in) reaches the sentence still sounding after the plan handed out its last one, with the REAL plan.
+function cutFixture(playedToEnd: boolean) {
+  const calls: string[] = [], noted: string[] = [];
+  const completedReplySpeech = new CompletedReplySpeech();
+  completedReplySpeech.record(8, 'reply', 'scope', '第一句。第二句。');
+  completedReplySpeech.next(8, 'reply', 'scope'); completedReplySpeech.next(8, 'reply', 'scope', 0); completedReplySpeech.next(8, 'reply', 'scope', 1); // the last one is out: finished
+  if (playedToEnd) completedReplySpeech.noteHeard('reply', 1, 'end');
+  const speechRuntime = { cancelReply: (owner: number, id: string) => calls.push(`runtime.cancelReply ${owner} ${id}`) };
+  const replySpeechStyles = { cancel: (id: string) => calls.push(`styles.cancel ${id}`) };
+  const win = { webContents: { send: (channel: string, id: string) => calls.push(`send ${channel} ${id}`) } };
+  const cancel = evaluate(`${wiringFunction('cancelCompletedReply')}\nreturn cancelCompletedReply;`,
+    { completedReplySpeech, speechRuntime, replySpeechStyles, windows: () => [win], suspendAmbientSpeech: () => {}, noteReadCancel: (by: string) => noted.push(by), needs: {} }) as (id?: string, by?: string) => boolean;
+  return { calls, noted, cancel };
+}
+test('a cut by id reaches her last sentence while it is still sounding (call barge-in)', () => {
+  const f = cutFixture(false);
+  assert.equal(f.cancel('reply', 'interrupt'), true);
+  assert.deepEqual(f.calls, ['runtime.cancelReply 8 reply', 'styles.cancel reply', 'send desk:reply-speech-cancelled reply'], 'the window is told to stop, and the cloud is cancelled');
+  assert.deepEqual(f.noted, ['interrupt']);
+});
+test('a cut after the reply played to its end sends no cancel to the window', () => {
+  const f = cutFixture(true);
+  assert.equal(f.cancel('reply', 'interrupt'), false);
+  assert.deepEqual(f.calls, [], 'nothing sounds: no cancel message, no cloud cancel');
+  const g = cutFixture(true);
+  assert.equal(g.cancel(undefined, 'superseded'), false);
+  assert.deepEqual(g.noted, [], 'a reply that ended is not journaled as cut by the next message');
+});
+// (a3) L-03: what the window says about why it gave up a reading reaches the host's cancel as a closed word.
+function windowCancelFixture() {
+  const calls: unknown[][] = [];
+  const completedReplySpeech = { isOrdinary: () => true };
+  const handler = evaluate(`return (${wiringHandler('cancelReplySpeech')});`,
+    { completedReplySpeech, speechScope: () => 'scope', windowCancelCause, cancelReplyStyle: (...args: unknown[]) => { calls.push(args); } }) as (sender: number, id: string, by?: unknown) => void;
+  return { calls, handler };
+}
+test('the host takes the window\'s own reason for giving up a reading, not always "error"', () => {
+  const f = windowCancelFixture();
+  f.handler(8, 'reply', 'stop'); f.handler(8, 'reply', null); f.handler(8, 'reply');
+  assert.deepEqual(f.calls, [['reply', 'stop'], ['reply', undefined], ['reply', 'error']]);
+});
+
+// (a4) L-03: the window's "sentence ended / reading over" facts reach the plan (so a cut knows whether her last sentence still sounds), and the
+// "stop reading" command finds that last sentence too.
+test('the heard facts of the reading window reach the plan, and "stop reading" stops a last sentence still sounding', () => {
+  const win = { webContents: { id: 8 } };
+  const completedReplySpeech = new CompletedReplySpeech();
+  completedReplySpeech.record(8, 'reply', 'scope', '第一句。第二句。');
+  completedReplySpeech.next(8, 'reply', 'scope'); completedReplySpeech.next(8, 'reply', 'scope', 0); completedReplySpeech.next(8, 'reply', 'scope', 1);
+  const heard = evaluate(`return (${wiringHandler('noteReplySpeechHeard')});`, { windows: () => [win], completedReplySpeech, needs: {}, voiceCall: { addOn: { voiced: () => {} }, sentenceHeard: () => {} } }) as
+    (sender: number, id: string, index: number, phase: string) => void;
+  const cancelled: string[] = [];
+  const stop = evaluate(`${wiringFunction('stopCompanionReadout')}\nreturn stopCompanionReadout;`, { needs: { completedReplySpeech, speechScope: () => 'scope', cancelCompletedReply: (id: string, by: string) => { cancelled.push(`${id} ${by}`); return true; } } }) as
+    (identity: object | null) => string;
+  const identity = completedReplySpeech.captureReadout('scope');
+  assert.ok(identity, 'the command sees the reading while her last sentence sounds');
+  assert.equal(stop(identity), 'stopped');
+  assert.deepEqual(cancelled, ['reply stop']);
+  heard(8, 'reply', 1, 'end');
+  assert.equal(completedReplySpeech.cancelTarget('reply'), null, 'the window said the last sentence ended: nothing left to cut');
+  assert.equal(stop(completedReplySpeech.captureReadout('scope')), 'no-current');
 });
 
 // (b) An ordinary (not prefix) segment is synthesised only after the reply bubble was confirmed shown.

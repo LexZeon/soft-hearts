@@ -30,6 +30,7 @@ import { CharacterUnderstandingPanel, type CharacterUnderstandingApi } from '../
 import { cardWorthDiscussing } from '../src/cards/CharacterPage';
 import { registerUiMessages, setUiLanguage } from '../shared/foundation/ui-language';
 import { ENGLISH_CHARACTER_UI_COPY } from '../shared/foundation/ui-copy.character.en';
+import { SLOT_AGENTS } from '../shared/foundation/edition.mjs';
 
 const blank = (name: string, extra: Partial<CharacterTextDraft> = {}): CharacterTextDraft =>
   ({ name, description: '', personality: '', scenario: '', greeting: '', examples: '', systemPrompt: '', ...extra });
@@ -574,7 +575,7 @@ test('the panel: Claude\'s opening with the extended value marked, the wrap-up w
   await p.panel.init();
   assert.equal((p.root.children[0] as Node).hidden, true, 'nothing open: nothing shown');
   await p.panel.start(LINXI_ID, 'imported');
-  assert.ok(p.texts().includes('Claude 正在想……'));
+  assert.ok(p.texts().includes(`${SLOT_AGENTS.chat.name} 正在想……`));
   p.f.calls[0].resolve(JSON.stringify(OPENING)); await flush();
   const shown = p.texts().join('\n');
   assert.match(shown, /裁决官/);

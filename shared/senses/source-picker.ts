@@ -32,7 +32,11 @@ export const SOURCE_TEXT = Object.freeze({
   wholeSystemNote: 'Windows 上只能一起听整台电脑放出的声音，选不了单个程序。',
   screenFollowNote: '跟着系统默认：她所在的那块屏幕。',
   screenEmpty: '没读到屏幕和窗口的列表，过一会儿再点开看看。',
-  windowGoneNote: '刚才选的窗口不在了，已回到跟着系统默认。',
+  // 2026-11-26 sweep (docs/claude/2026-11-26-sweep-safety-privacy.md): a chosen window that cannot be found is never widened to a screen.
+  windowLostNote: '刚才选的窗口找不到了，先不看屏幕了。想让她再看，就重新选一个窗口，或选「跟着系统默认」。',
+  // I-252: the same, when screen sharing was on: it was turned off as well (also the line beside her, src/wiring/sources-wiring.ts).
+  windowLostClosedNote: '你共享的那个窗口不见了，屏幕共享先关上了。想让她再看，就重新选一个窗口再打开屏幕共享，或选「跟着系统默认」。',
+  screenGoneNote: '刚才选的屏幕不在了，已回到跟着系统默认。',
 });
 
 const MAX_NAMES = 12;
@@ -67,12 +71,17 @@ export const screenSourceKind = (id: string): 'screen' | 'window' => id.startsWi
 export interface ScreenSourceEntry { id: string; kind: 'screen' | 'window'; label: string }
 /** What the host tells the windows about the screen choice: the opaque id, or null for the default; `note` says why it changed by itself. */
 export interface ScreenSourceView { choice: string | null; note?: string }
+/** I-252: the line to show beside her when a screen-source view carries the new "window gone, share turned off" note (once per change of the note); '' otherwise. */
+export function lostWindowToast(view: ScreenSourceView, seenNote: string): string {
+  return view.note === SOURCE_TEXT.windowLostClosedNote && seenNote !== view.note ? SOURCE_TEXT.windowLostClosedNote : '';
+}
 export interface ScreenSourceMenuView extends ScreenSourceView { entries: ScreenSourceEntry[] }
 
 /** Screens are named by their order ("屏幕 1", "屏幕 2"); windows by their title. */
 export function screenMenu(view: ScreenSourceMenuView | null): SourceMenuModel {
   const entries = (view?.entries ?? []).filter(entry => parseScreenSourceId(entry.id)).slice(0, 40);
-  const choice = view?.choice && entries.some(entry => entry.id === view.choice) ? view.choice : null;
+  // A chosen window that is not listed (it could not be found, so nothing is read) checks nothing, not 跟着系统默认 (2026-11-26 sweep).
+  const choice = view?.choice ?? null;
   const items: SourceItem[] = [{ id: FOLLOW_DEFAULT, label: SOURCE_TEXT.followDefault, checked: choice === null },
     ...entries.map((entry, index) => entry.kind === 'screen'
       ? { id: entry.id, label: '屏幕', checked: entry.id === choice, number: entries.slice(0, index + 1).filter(e => e.kind === 'screen').length }

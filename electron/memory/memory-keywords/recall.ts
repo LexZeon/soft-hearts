@@ -91,6 +91,12 @@ export class KeywordRecall {
     if (!record || typeof record.noteId !== 'string' || !['chat', 'listen', 'watch'].includes(record.source) || !Array.isArray(record.keywords)) return Promise.resolve(false);
     return this.set(characterId, record.noteId, record.source, record.at, record.keywords);
   }
+  /** L-01: puts several of them back in one write (Claude's chat-memory deletion found back). False when one is not usable or the write fails. */
+  restoreEntries(characterId: string, records: readonly KeywordRecord[]): Promise<boolean> {
+    const usable = (record: KeywordRecord) => !!record && typeof record.noteId === 'string' && ['chat', 'listen', 'watch'].includes(record.source) && Array.isArray(record.keywords);
+    if (!Array.isArray(records) || !records.every(usable)) return Promise.resolve(false);
+    return this.update(characterId, index => { for (const record of records) index.set(record.noteId, record.source, record.at, record.keywords); });
+  }
   /** Forget the character's whole index (and what is held for her). */
   async forgetCharacter(characterId: string): Promise<void> {
     this.cache.delete(characterId); this.converted.delete(characterId);

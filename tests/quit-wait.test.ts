@@ -15,6 +15,9 @@ import { QUIT_MARKER_FILE, clearQuitMarker, encodeQuitMarker, parseQuitMarker, p
 import { onSecondInstance } from '../electron/graceful-quit';
 import { DEVELOPMENT_PROFILE_FOLDER, PROFILE_FOLDER, profileDirectoryFor } from '../electron/profile';
 
+import { EDITION } from '../shared/foundation/edition.mjs';
+/** I-246 step 4: the product's names come from the edition file (scripts/dev/edition-literals.mjs). */
+const PRODUCT = EDITION.product;
 const SELF = 4242, OLD = 1717;
 type OldState = 'running' | 'quitting' | 'teardown' | 'gone' | 'none';
 
@@ -22,7 +25,7 @@ type OldState = 'running' | 'quitting' | 'teardown' | 'gone' | 'none';
 function world(start: OldState, timeline: Array<[number, OldState]> = [], options: { markerAt?: number; image?: string; liveImage?: string } = {}) {
   let now = 1_000_000, state = start;
   const begin = now;
-  const marker: QuitMarker = { pid: OLD, at: options.markerAt ?? now - 500, image: options.image ?? 'soft hearts next.exe', lang: 'zh-CN' };
+  const marker: QuitMarker = { pid: OLD, at: options.markerAt ?? now - 500, image: options.image ?? `${PRODUCT.name}.exe`, lang: 'zh-CN' };
   const log: string[] = [];
   let ours = false;
   const advance = (ms: number) => { now += ms; for (const [at, next] of timeline) if (now - begin >= at && order(next) > order(state)) state = next; };
@@ -120,7 +123,7 @@ test('a marker whose pid is dead never makes a launch wait (a crashed instance)'
 
 test('a reused pid, an old marker, or our own pid never counts as a quitting instance', () => {
   const now = 5_000_000;
-  const marker: QuitMarker = { pid: OLD, at: now - 1_000, image: 'soft hearts next.exe', lang: 'en' };
+  const marker: QuitMarker = { pid: OLD, at: now - 1_000, image: `${PRODUCT.name}.exe`, lang: 'en' };
   const clock = { now: () => now, selfPid: SELF };
   assert.equal(quittingInstance(marker, clock, () => true), true);
   // Another program now has that pid (the wiring compares the program name on Windows).
@@ -171,11 +174,11 @@ test('the marker: what the lock holder writes, read back, cleared; a broken file
   try {
     const files = { readFileSync: fs.readFileSync, writeFileSync: fs.writeFileSync, rmSync: fs.rmSync } as Parameters<typeof readQuitMarker>[0];
     // Only the instance that holds the lock writes one (a launch that handed over and quits must not plant one in the live profile).
-    assert.equal(quitMarkerToWrite({ holdsLock: false, pid: 1, now: 2, executable: 'C:\\x\\soft hearts next.exe', lang: 'zh-CN' }), null);
+    assert.equal(quitMarkerToWrite({ holdsLock: false, pid: 1, now: 2, executable: `C:\\x\\${PRODUCT.name}.exe`, lang: 'zh-CN' }), null);
     assert.equal(writeQuitMarker(files, root, null), false);
     assert.equal(existsSync(quitMarkerPath(root)), false);
-    const marker = quitMarkerToWrite({ holdsLock: true, pid: 321, now: 1_794_000_000_000, executable: 'C:\\Program Files\\soft hearts next\\soft hearts next.exe', lang: 'en' });
-    assert.deepEqual(marker, { pid: 321, at: 1_794_000_000_000, image: 'soft hearts next.exe', lang: 'en' });
+    const marker = quitMarkerToWrite({ holdsLock: true, pid: 321, now: 1_794_000_000_000, executable: `C:\\Program Files\\${PRODUCT.name}\\${PRODUCT.name}.exe`, lang: 'en' });
+    assert.deepEqual(marker, { pid: 321, at: 1_794_000_000_000, image: `${PRODUCT.name}.exe`, lang: 'en' });
     assert.equal(writeQuitMarker(files, root, marker), true);
     assert.equal(path.basename(quitMarkerPath(root)), QUIT_MARKER_FILE);
     assert.deepEqual(readQuitMarker(files, root), marker);
@@ -218,17 +221,17 @@ test('a running instance that is already quitting neither reopens its windows no
 });
 
 test('tasklist output: the image name of exactly that pid', () => {
-  const out = '"soft hearts next.exe","1717","Console","2","180,000 K"\r\n"electron.exe","17170","Console","2","1 K"\r\n';
-  assert.equal(tasklistImage(out, 1717), 'soft hearts next.exe');
+  const out = `"${PRODUCT.name}.exe","1717","Console","2","180,000 K"\r\n"electron.exe","17170","Console","2","1 K"\r\n`;
+  assert.equal(tasklistImage(out, 1717), `${PRODUCT.name}.exe`);
   assert.equal(tasklistImage(out, 17170), 'electron.exe');
   assert.equal(tasklistImage(out, 171), null);
   assert.equal(tasklistImage('INFO: No tasks are running which match the specified criteria.\r\n', 1717), null);
 });
 
 test('Windows: a process whose exit code is set but which tasklist still lists is still there (Chromium is still ending)', () => {
-  const image = 'soft hearts next.exe';
+  const image = `${PRODUCT.name}.exe`;
   // Real check 2026-11-22 under load: the exit code was set at +80 s, the process ended at +157 s; until then it still counts.
-  assert.equal(windowsProcessPresent({ exitCodeSet: true, listedImage: 'Soft Hearts Next.exe', image }), true);
+  assert.equal(windowsProcessPresent({ exitCodeSet: true, listedImage: image.toUpperCase(), image }), true);
   assert.equal(windowsProcessPresent({ exitCodeSet: true, listedImage: null, image }), false);
   assert.equal(windowsProcessPresent({ exitCodeSet: false, listedImage: image, image }), true);
   // A pid another program reused, running or not.

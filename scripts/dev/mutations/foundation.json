@@ -1,0 +1,622 @@
+[
+ {
+  "id": "L02-1-shared-flush",
+  "part": "foundation",
+  "file": "electron/foundation/atomic-file.ts",
+  "find": "      await flush(temporary); // L-02: on the disk before its name can replace the good copy\n",
+  "replace": "",
+  "what": "L-02 #1：共享原子写在改名前不再落盘，断电后设置、角色卡、记忆等可能变成空文件而旧的已被顶掉",
+  "tests": [
+   "tests/l02-power-cut-flush.test.ts",
+   "tests/atomic-file.test.ts"
+  ]
+ },
+ {
+  "id": "L02-1-flush-runs",
+  "part": "foundation",
+  "file": "electron/foundation/atomic-file.ts",
+  "find": "  try { await fileFlush.run(file); return true; } catch { return false; }",
+  "replace": "  return false;",
+  "what": "L-02 #1：落盘帮手什么也不做（看起来调用了，其实没落盘）",
+  "tests": [
+   "tests/l02-power-cut-flush.test.ts"
+  ]
+ },
+ {
+  "id": "E01-edition-stable-folder",
+  "part": "foundation",
+  "file": "shared/foundation/edition.json",
+  "find": "\"profileFolders\": {\n      \"stable\": \"soft-hearts-gem\",",
+  "replace": "\"profileFolders\": {\n      \"stable\": \"soft-hearts-gem-2\",",
+  "what": "版本文件里稳定版的配置目录名变了：稳定版会打开一个空配置，她不认得用户了",
+  "tests": [
+   "tests/edition-identity.test.ts"
+  ]
+ },
+ {
+  "id": "E02-edition-dev-folder",
+  "part": "foundation",
+  "file": "shared/foundation/edition.json",
+  "find": "\"development\": \"soft-hearts-gem-dev\"\n    },\n    \"shortcuts\"",
+  "replace": "\"development\": \"soft-hearts-gem-devel\"\n    },\n    \"shortcuts\"",
+  "what": "版本文件里开发版的配置目录名变了：源码运行和开发版会换到一个空配置",
+  "tests": [
+   "tests/edition-identity.test.ts"
+  ]
+ },
+ {
+  "id": "E03-edition-stable-shortcut",
+  "part": "foundation",
+  "file": "shared/foundation/edition.json",
+  "find": "\"stable\": \"soft hearts gem - 稳定版.lnk\",",
+  "replace": "\"stable\": \"soft hearts gem - 稳定.lnk\",",
+  "what": "稳定版桌面快捷方式的名字变了：更新时找不到原来那个，桌面上多出一个",
+  "tests": [
+   "tests/edition-identity.test.ts"
+  ]
+ },
+ {
+  "id": "E04-edition-dev-shortcut",
+  "part": "foundation",
+  "file": "shared/foundation/edition.json",
+  "find": "\"development\": \"soft hearts gem - 最新开发版.lnk\",",
+  "replace": "\"development\": \"soft hearts gem - 开发版.lnk\",",
+  "what": "开发版桌面快捷方式的名字变了：更新时找不到原来那个",
+  "tests": [
+   "tests/edition-identity.test.ts"
+  ]
+ },
+ {
+  "id": "E05-edition-source-shortcut",
+  "part": "foundation",
+  "file": "shared/foundation/edition.json",
+  "find": "\"source\": \"soft hearts gem.lnk\"",
+  "replace": "\"source\": \"soft hearts.lnk\"",
+  "what": "安装时放的那个快捷方式改名成原 Codex 版的名字：会碰到别人的快捷方式",
+  "tests": [
+   "tests/edition-identity.test.ts"
+  ]
+ },
+ {
+  "id": "E06-edition-product-name",
+  "part": "foundation",
+  "file": "shared/foundation/edition.json",
+  "find": "\"name\": \"soft hearts gem\",",
+  "replace": "\"name\": \"soft hearts nxt\",",
+  "what": "产品名变了：程序文件名、单实例锁的名字和启动器的文字都跟着变，旧的稳定版认不出新程序",
+  "tests": [
+   "tests/edition-identity.test.ts"
+  ]
+ },
+ {
+  "id": "E07-edition-package-name",
+  "part": "foundation",
+  "file": "shared/foundation/edition.json",
+  "find": "\"packageName\": \"soft-hearts-gem\",",
+  "replace": "\"packageName\": \"soft-hearts\",",
+  "what": "包名换成原 Codex 版的：内部通道的标记和管道名会和 Codex 版撞在一起",
+  "tests": [
+   "tests/edition-identity.test.ts"
+  ]
+ },
+ {
+  "id": "E08-edition-app-id",
+  "part": "foundation",
+  "file": "shared/foundation/edition.json",
+  "find": "\"appId\": \"io.softhearts.gem\",",
+  "replace": "\"appId\": \"io.softhearts.app\",",
+  "what": "应用标识换成原 Codex 版的：任务栏把两个版本归到一起",
+  "tests": [
+   "tests/edition-identity.test.ts"
+  ]
+ },
+ {
+  "id": "E09-edition-channel-server",
+  "part": "foundation",
+  "file": "shared/foundation/edition.json",
+  "find": "\"channelServers\": {\n      \"stable\": \"soft-hearts-gem\",",
+  "replace": "\"channelServers\": {\n      \"stable\": \"soft-hearts-gem-x\",",
+  "what": "内部通道在用户 agent 里登记的名字变了：原来的登记变成孤儿，又多登记一条",
+  "tests": [
+   "tests/edition-identity.test.ts"
+  ]
+ },
+ {
+  "id": "E10-edition-channel-server-dev",
+  "part": "foundation",
+  "file": "shared/foundation/edition.json",
+  "find": "\"development\": \"soft-hearts-gem-dev\"\n    }\n  },",
+  "replace": "\"development\": \"soft-hearts-gem\"\n    }\n  },",
+  "what": "开发版通道和稳定版用同一个登记名：两边互相覆盖",
+  "tests": [
+   "tests/edition-file.test.ts",
+   "tests/edition-identity.test.ts"
+  ]
+ },
+ {
+  "id": "E11-edition-agent-name",
+  "part": "foundation",
+  "file": "shared/foundation/edition.json",
+  "find": "\"name\": \"Antigravity\",",
+  "replace": "\"name\": \"Antigravity AI\",",
+  "what": "这一版显示的 agent 名字变了：界面上\"你的 Claude\"\"由 Claude 操作\"等所有字样都会变",
+  "tests": [
+   "tests/edition-identity.test.ts",
+   "tests/edition-words.test.ts"
+  ]
+ },
+ {
+  "id": "E12-edition-closed-schema",
+  "part": "foundation",
+  "file": "shared/foundation/edition.mjs",
+  "find": "  if (extra.length) fail(where, `has a field the edition file cannot hold (${extra.join(', ')})`);\n",
+  "replace": "",
+  "what": "版本文件不再拒绝多出来的字段：可以在里面加一个打开摄像头、任务执行或花钱的默认值",
+  "tests": [
+   "tests/edition-file.test.ts"
+  ]
+ },
+ {
+  "id": "E13-edition-names-only",
+  "part": "foundation",
+  "file": "shared/foundation/edition.mjs",
+  "find": "  if (typeof value !== 'string') fail(where, 'must be a string');\n",
+  "replace": "",
+  "what": "版本文件的名字位置不再只收文字：一个开关（true/false）或数字可以混进来",
+  "tests": [
+   "tests/edition-file.test.ts"
+  ]
+ },
+ {
+  "id": "E14-profile-stable-folder",
+  "part": "foundation",
+  "file": "electron/profile.ts",
+  "find": "export const PROFILE_FOLDER: string = EDITION.product.profileFolders.stable;",
+  "replace": "export const PROFILE_FOLDER: string = EDITION.product.profileFolders.development;",
+  "what": "主进程把开发版的目录当成用户的真实配置：稳定版打开的不是她原来的记忆",
+  "tests": [
+   "tests/edition-identity.test.ts"
+  ]
+ },
+ {
+  "id": "E15-shortcut-description-literal",
+  "part": "foundation",
+  "file": "electron/desktop-shortcut.ts",
+  "find": "{ stable: PRODUCT_NAME + ' · 稳定版', development: PRODUCT_NAME + ' · 最新开发版' }",
+  "replace": "{ stable: 'soft hearts next · 稳定版', development: PRODUCT_NAME + ' · 最新开发版' }",
+  "what": "快捷方式的说明又把产品名写死：换成别的版本时，桌面上仍写着 soft hearts next",
+  "tests": [
+   "tests/edition-fake.test.ts"
+  ]
+ },
+ {
+  "id": "LS6-dev-name-by-suffix",
+  "part": "foundation",
+  "file": "shared/foundation/edition.mjs",
+  "find": "  return windowsName(folder) === windowsName(edition.product.profileFolders.development);\n",
+  "replace": "  return /-dev$/i.test(folder);\n",
+  "what": "又按“-dev 结尾”判开发版：任何以 -dev 结尾的测试配置都会用开发版的登记名，换了版本文件的开发文件夹名就认不出",
+  "tests": [
+   "tests/channel-link-slot.test.ts"
+  ]
+ },
+ {
+  "id": "EL8-lacks-any-word",
+  "part": "foundation",
+  "file": "shared/foundation/edition-features.mjs",
+  "find": "    if (!Object.hasOwn(LACKABLE, word)) fail('lacks', `names something an edition cannot lack (${JSON.stringify(word).slice(0, 40)})`);\n",
+  "replace": "",
+  "what": "版本文件的“这一版没有”清单收任何词（比如 camera）：版本文件开始能碰到感知",
+  "tests": [
+   "tests/edition-file.test.ts"
+  ]
+ },
+ {
+  "id": "EL9-models-hold-a-switch",
+  "part": "foundation",
+  "file": "shared/foundation/edition-features.mjs",
+  "find": "  if (extra.length) fail(where, `has a field the edition file cannot hold (${extra.join(', ')})`);\n",
+  "replace": "",
+  "what": "版本文件的型号表里能多写一个字段（比如一个默认开关）：版本文件能夹带默认值",
+  "tests": [
+   "tests/edition-file.test.ts"
+  ]
+ },
+ {
+  "id": "ES1-smoke-pages-ignore-lacks",
+  "part": "foundation",
+  "file": "scripts/lib/control-navigation.mjs",
+  "find": "  return Object.freeze(ALL_CONTROL_ROOTS.filter(id => !Object.hasOwn(CONTROL_PAGE_NEEDS, id) || editionHas(CONTROL_PAGE_NEEDS[id], edition)));",
+  "replace": "  return Object.freeze([...ALL_CONTROL_ROOTS]);",
+  "what": "打包冒烟的顶层页清单不按版本文件的 lacks 算：没有任务和助手的版本冒烟必挂",
+  "tests": [
+   "tests/smoke-stand-in.test.ts"
+  ]
+ },
+ {
+  "id": "ES2-smoke-uses-fake-claude-for-every-edition",
+  "part": "foundation",
+  "file": "scripts/lib/smoke-stand-in.mjs",
+  "find": "  if (agent === CLAUDE_CODE_STAND_IN.agent) return CLAUDE_CODE_STAND_IN;",
+  "replace": "  return CLAUDE_CODE_STAND_IN;",
+  "what": "别的版本的打包冒烟也对着假 Claude Code 聊：她的聊天块根本不会起它",
+  "tests": [
+   "tests/smoke-stand-in.test.ts"
+  ]
+ },
+ {
+  "id": "EL13-pictures-not-from-the-table",
+  "part": "foundation",
+  "file": "shared/foundation/edition-features.mjs",
+  "find": "  return !!value && models.pictures.some(listed => listed.toLowerCase() === value);",
+  "replace": "  return !!value;",
+  "what": "看图不按版本文件的型号表：别的版本的看不了图的型号也被当成能看，图会发给它",
+  "tests": [
+   "tests/vision-support.test.ts"
+  ]
+ },
+ {
+  "id": "EL14-pictures-name-any-model",
+  "part": "foundation",
+  "file": "shared/foundation/edition-features.mjs",
+  "find": "    if (!known.has(model.toLowerCase())) fail(where, `names a model the agent does not offer (${model})`);\n",
+  "replace": "",
+  "what": "版本文件的看图名单能写这个 agent 根本不提供的型号",
+  "tests": [
+   "tests/vision-support.test.ts"
+  ]
+ },
+ {
+  "id": "CH1-no-confirmation-needed",
+  "part": "foundation",
+  "file": "scripts/experience/carry-her-over.mjs",
+  "find": "if (!await readConfirmation(privateRoot)) failed.push(",
+  "replace": "if (false) failed.push(",
+  "what": "带她过去：没有用户确认也真带（第一次不再只出报告）",
+  "tests": [
+   "tests/experience-carry-her-over.test.mjs"
+  ]
+ },
+ {
+  "id": "CH2-any-version",
+  "part": "foundation",
+  "file": "scripts/experience/carry-her-over.mjs",
+  "find": "if (!sameBuild(stable, development)) failed.push(",
+  "replace": "if (false) failed.push(",
+  "what": "带她过去：稳定版和开发版不是同一个版本也带",
+  "tests": [
+   "tests/experience-carry-her-over.test.mjs"
+  ]
+ },
+ {
+  "id": "CH3-app-running",
+  "part": "foundation",
+  "file": "scripts/experience/carry-her-over.mjs",
+  "find": "if (running.length) failed.push(",
+  "replace": "if (false) failed.push(",
+  "what": "带她过去：稳定版或开发版开着也带",
+  "tests": [
+   "tests/experience-carry-her-over.test.mjs"
+  ]
+ },
+ {
+  "id": "CH4-lockfile",
+  "part": "foundation",
+  "file": "scripts/experience/carry-her-over.mjs",
+  "find": "if (existsSync(path.join(dir, 'lockfile'))) failed.push(",
+  "replace": "if (false) failed.push(",
+  "what": "带她过去：配置正被应用占着（lockfile）也带",
+  "tests": [
+   "tests/experience-carry-her-over.test.mjs"
+  ]
+ },
+ {
+  "id": "CH5-processes-unknown",
+  "part": "foundation",
+  "file": "scripts/experience/carry-her-over.mjs",
+  "find": "catch (error) { failed.push({ code: 'processes-unknown'",
+  "replace": "catch (error) { rows = []; [].push({ code: 'processes-unknown'",
+  "what": "带她过去：看不出应用开没开着也带",
+  "tests": [
+   "tests/experience-carry-her-over.test.mjs"
+  ]
+ },
+ {
+  "id": "CH6-other-connection",
+  "part": "foundation",
+  "file": "scripts/experience/carry-her-over.mjs",
+  "find": "if (!report.connection.same) failed.push(",
+  "replace": "if (false) failed.push(",
+  "what": "带她过去：两边记忆分区不同也带（带过去她找不到这些记忆）",
+  "tests": [
+   "tests/experience-carry-her-over.test.mjs"
+  ]
+ },
+ {
+  "id": "CH7-stable-new-words",
+  "part": "foundation",
+  "file": "scripts/experience/carry-her-over.mjs",
+  "find": "if (report.newInStable.userMessages > 0) failed.push(",
+  "replace": "if (false) failed.push(",
+  "what": "带她过去：你在稳定版里新说的话（开发版没有）被盖掉、只剩备份",
+  "tests": [
+   "tests/experience-carry-her-over.test.mjs"
+  ]
+ },
+ {
+  "id": "CH8-dev-empty",
+  "part": "foundation",
+  "file": "scripts/experience/carry-her-over.mjs",
+  "find": "if (!report.characters.dev.characters.length) failed.push(",
+  "replace": "if (false) failed.push(",
+  "what": "带她过去：开发版空了也带（稳定版的她被清空）",
+  "tests": [
+   "tests/experience-carry-her-over.test.mjs"
+  ]
+ },
+ {
+  "id": "CH9-dev-smaller",
+  "part": "foundation",
+  "file": "scripts/experience/carry-her-over.mjs",
+  "find": "const smaller = afterFirstCarry && !acceptSmaller ? devSmaller(report) : [];",
+  "replace": "const smaller = [];",
+  "what": "带她过去：开发版少了东西也照带（丢失传到备用的稳定版）",
+  "tests": [
+   "tests/experience-carry-her-over.test.mjs"
+  ]
+ },
+ {
+  "id": "CH10-backup-failed-files",
+  "part": "foundation",
+  "file": "scripts/experience/carry-her-over.mjs",
+  "find": "if (!saved || saved.failed?.length) throw",
+  "replace": "if (!saved) throw",
+  "what": "带她过去：备份有文件没复制成功也带",
+  "tests": [
+   "tests/experience-carry-her-over.test.mjs"
+  ]
+ },
+ {
+  "id": "CH11-backup-not-proven",
+  "part": "foundation",
+  "file": "scripts/experience/carry-her-over.mjs",
+  "find": "if (missing.length) throw Object.assign(Error(`备份里少了",
+  "replace": "if (false) throw Object.assign(Error(`备份里少了",
+  "what": "带她过去：备份里少了或不同于现在的她的文件也带",
+  "tests": [
+   "tests/experience-carry-her-over.test.mjs"
+  ]
+ },
+ {
+  "id": "CH12-carries-app-and-bound",
+  "part": "foundation",
+  "file": "scripts/experience/carry-her-over-plan.mjs",
+  "find": "if (kind !== 'hers') continue;",
+  "replace": "if (kind === 'unknown') continue;",
+  "what": "带她过去：把应用自己的和加密绑配置的（设置、密钥、声纹、认脸）也带过去",
+  "tests": [
+   "tests/experience-carry-her-over.test.mjs"
+  ]
+ },
+ {
+  "id": "CH13-hers-wins",
+  "part": "foundation",
+  "file": "scripts/experience/carry-her-over-plan.mjs",
+  "find": "for (const kind of ['bound', 'app', 'hers']) {",
+  "replace": "for (const kind of ['hers', 'app', 'bound']) {",
+  "what": "带她过去：一个文件既像她的又是加密的时，当成她的带走",
+  "tests": [
+   "tests/experience-carry-her-over.test.mjs"
+  ]
+ },
+ {
+  "id": "CH14-no-rollback",
+  "part": "foundation",
+  "file": "scripts/experience/carry-her-over.mjs",
+  "find": "for (const rel of moved.reverse()) {",
+  "replace": "for (const rel of [].reverse()) {",
+  "what": "带她过去：换到一半出错时不把稳定版原来的文件放回",
+  "tests": [
+   "tests/experience-carry-her-over.test.mjs"
+  ]
+ },
+ {
+  "id": "CH15-writes-source",
+  "part": "foundation",
+  "file": "scripts/experience/carry-her-over.mjs",
+  "find": "if (inside(source, resolved)) throw Error('Refusing to write into the source profile.');",
+  "replace": "",
+  "what": "带她过去：允许往开发版（来源）里写",
+  "tests": [
+   "tests/experience-carry-her-over.test.mjs"
+  ]
+ },
+ {
+  "id": "CH16-writes-anywhere",
+  "part": "foundation",
+  "file": "scripts/experience/carry-her-over.mjs",
+  "find": "if (![target, staging, aside].some(dir => inside(dir, resolved))) throw Error('Refusing to write outside stable and its carry folders.');",
+  "replace": "",
+  "what": "带她过去：允许写到稳定版和它的临时文件夹以外",
+  "tests": [
+   "tests/experience-carry-her-over.test.mjs"
+  ]
+ },
+ {
+  "id": "CH17-voiceprint-carried",
+  "part": "foundation",
+  "file": "electron/foundation/data-map-rows-app.ts",
+  "find": "carry: 'bound', backup: true, diagnostics: 'never', owner: 'electron/senses/voiceprint/store.ts'",
+  "replace": "carry: 'hers', backup: true, diagnostics: 'never', owner: 'electron/senses/voiceprint/store.ts'",
+  "what": "数据地图：声纹（加密）改成\"她的\"，会被带到稳定版",
+  "tests": [
+   "tests/data-map-carry.test.ts",
+   "tests/experience-carry-her-over.test.mjs"
+  ]
+ },
+ {
+  "id": "CH18-night-keeps-carry-after-rollback",
+  "part": "foundation",
+  "file": "scripts/experience/nightly-stable.mjs",
+  "find": "if (carried?.status === 'carried') {",
+  "replace": "if (false) {",
+  "what": "每晚更新：新版本起不来退回上一版时，今晚带过来的她不放回（旧版本读新版本的数据）",
+  "tests": [
+   "tests/experience-nightly-stable.test.mjs"
+  ]
+ },
+ {
+  "id": "CS1-smoke-new-conversation-same-process",
+  "part": "foundation",
+  "file": "scripts/lib/smoke-chat-shape.mjs",
+  "find": "  if (shape.newConversation === 'new-process' && next.spawn === first.spawn) failures.push(",
+  "replace": "  if (false) failures.push(",
+  "what": "打包冒烟不再查\"新对话不接着用旧进程\"（Claude 版和 gem）：新对话把上一段聊天带进去也看不出来",
+  "tests": [
+   "tests/smoke-pretrial-editions.test.ts"
+  ]
+ },
+ {
+  "id": "CS2-smoke-helpers-unbounded",
+  "part": "foundation",
+  "file": "scripts/lib/smoke-chat-shape.mjs",
+  "find": "  if (helpers > 4) failures.push(",
+  "replace": "  if (false) failures.push(",
+  "what": "打包冒烟对\"开聊前的辅助启动\"（型号目录、工具检查）不设上限：版本的假程序把多出来的启动都标成辅助，就能绕过聊天启动次数的检查",
+  "tests": [
+   "tests/smoke-pretrial-editions.test.ts"
+  ]
+ },
+ {
+  "id": "CS3-smoke-model-unchecked",
+  "part": "foundation",
+  "file": "scripts/lib/smoke-chat-shape.mjs",
+  "find": "    if (!helper(spawn.index) && spawn.model !== argvModel) failures.push(byConversation",
+  "replace": "    if (false) failures.push(byConversation",
+  "what": "打包冒烟不再查聊天进程起的型号：块没按设置里的型号起程序也看不出来",
+  "tests": [
+   "tests/smoke-pretrial-editions.test.ts"
+  ]
+ },
+ {
+  "id": "ES1-check-fail-no-abort",
+  "part": "foundation",
+  "file": "scripts/dev/editions-sync-core.mjs",
+  "find": "        g(dir, 'merge', '--abort'); merging = false;\n        result.state = 'check-failed';",
+  "replace": "        merging = false;\n        result.state = 'check-failed';",
+  "what": "专属版同步：检查没过时不中止合并，专属版分支的工作区留着半截合并",
+  "tests": [
+   "tests/editions-sync.test.ts"
+  ]
+ },
+ {
+  "id": "ES2-suite-fail-ignored",
+  "part": "foundation",
+  "file": "scripts/dev/editions-sync-core.mjs",
+  "find": "      if (!result.suite.ok) {",
+  "replace": "      if (false) {",
+  "what": "专属版同步：全套测试没过也照样提交合并",
+  "tests": [
+   "tests/editions-sync.test.ts"
+  ]
+ },
+ {
+  "id": "ES3-conflict-no-abort",
+  "part": "foundation",
+  "file": "scripts/dev/editions-sync-core.mjs",
+  "find": "        if (stillMerging) g(dir, 'merge', '--abort');",
+  "replace": "        void stillMerging;",
+  "what": "专属版同步：有冲突时不中止合并，分支工作区留着冲突标记",
+  "tests": [
+   "tests/editions-sync.test.ts"
+  ]
+ },
+ {
+  "id": "ES4-dirty-folder-used",
+  "part": "foundation",
+  "file": "scripts/dev/editions-sync-core.mjs",
+  "find": "        if (dirty.stdout.trim()) {",
+  "replace": "        if (false) {",
+  "what": "专属版同步：别人的工作区有未提交改动也照样往里合并，会把别人的活弄乱",
+  "tests": [
+   "tests/editions-sync.test.ts"
+  ]
+ },
+ {
+  "id": "ES5-pushes",
+  "part": "foundation",
+  "file": "scripts/dev/editions-sync-core.mjs",
+  "find": "      merging = false;\n      result.commit =",
+  "replace": "      g(dir, 'push', 'origin', edition.branch);\n      merging = false;\n      result.commit =",
+  "what": "专属版同步：合并提交后顺手推送到远程（推送要用户说上传才行）",
+  "tests": [
+   "tests/editions-sync.test.ts"
+  ]
+ },
+ {
+  "id": "ES6-go-ignored",
+  "part": "foundation",
+  "file": "scripts/dev/editions-sync-core.mjs",
+  "find": "      if (!go) { result.state = 'planned';",
+  "replace": "      if (false) { result.state = 'planned';",
+  "what": "专属版同步：不带 --go 也真的合并（说好只打印）",
+  "tests": [
+   "tests/editions-sync.test.ts"
+  ]
+ },
+ {
+  "id": "CS5-smoke-conversation-model-on-argv-allowed",
+  "part": "foundation",
+  "file": "scripts/lib/smoke-chat-shape.mjs",
+  "find": "    if (!helper(spawn.index) && spawn.model !== argvModel) failures.push(byConversation",
+  "replace": "    if (!helper(spawn.index) && !byConversation && spawn.model !== argvModel) failures.push(byConversation",
+  "what": "按会话设型号的版本（modelOn: conversation）命令行上再带一个型号，打包冒烟也不报：块同时被告诉两个型号也看不出来",
+  "tests": [
+   "tests/smoke-pretrial-editions.test.ts"
+  ]
+ },
+ {
+  "id": "CS6-smoke-model-on-unchecked",
+  "part": "foundation",
+  "file": "scripts/lib/smoke-stand-in.mjs",
+  "find": "  if (modelOn !== 'argv' && modelOn !== 'conversation') fail(",
+  "replace": "  if (false) fail(",
+  "what": "替身的 modelOn 写错（比如 thread）也收下：冒烟悄悄按命令行查型号，或者两半都不查",
+  "tests": [
+   "tests/smoke-pretrial-editions.test.ts"
+  ]
+ },
+ {
+  "id": "CH19-rules-file-shared-by-every-edition",
+  "part": "foundation",
+  "file": "scripts/lib/carry-rules-file.mjs",
+  "find": "  if (edition?.id === 'claude') return path.join(SCRIPTS, 'experience', 'carry-her-over-rules.json');",
+  "replace": "  return path.join(SCRIPTS, 'experience', 'carry-her-over-rules.json');",
+  "what": "带她过去：每一版都读 Claude 版的规则文件：别的版本按 Claude 版的数据地图认\"她的\"文件（它自己多出来的行不认，改了名的行认错）",
+  "tests": [
+   "tests/experience-carry-her-over.test.mjs"
+  ]
+ },
+ {
+  "id": "CH20-rules-file-any-edition-id",
+  "part": "foundation",
+  "file": "scripts/lib/carry-rules-file.mjs",
+  "find": "  if (typeof edition?.id !== 'string' || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(edition.id)) throw Error(",
+  "replace": "  if (false) throw Error(",
+  "what": "带她过去：版本编号不查就拼进规则文件的路径：一个带 .. 的编号能让它读仓库外面的规则",
+  "tests": [
+   "tests/experience-carry-her-over.test.mjs"
+  ]
+ },
+ {
+  "id": "ENL1-english-lookup-single-guess",
+  "part": "foundation",
+  "file": "shared/foundation/assistant-name.ts",
+  "find": "  return [...new Set([...(back.includes(single) ? [single] : []), ...back])];",
+  "replace": "  return single === text ? [] : [single];",
+  "what": "英文查词只猜一种写法：agent 和程序同名的版本（open 的 Codex），一半句子在英文界面漏回中文",
+  "tests": [
+   "tests/edition-names-shared.test.ts"
+  ]
+ }
+]

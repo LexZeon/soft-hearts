@@ -14,7 +14,7 @@ import { mkdir, readFile, rm } from 'node:fs/promises';
 import { createAtomicFileWriter, type AtomicFileDependencies } from '../../foundation/atomic-file';
 import { localDateKey } from '../diary/diary-dates';
 import {
-  compactReview, emptyReview, validateReviewData, withEdited, withoutReview, shownReviews,
+  compactReview, emptyReview, validateReviewData, withEdited, withoutReview, shownReviews, REVIEW_LIMITS,
   type ReviewData, type ReviewShown,
 } from './data';
 import { chooseOpening, recallReview, type ReviewRecalled } from './recall';
@@ -87,8 +87,12 @@ export class ReviewStore implements ReviewPort {
   private async write(scopeId: string, state: ReviewData): Promise<void> {
     const kept = compactReview(state);
     if (!kept) { await rm(this.file(scopeId), { force: true }); this.cache.delete(scopeId); return; }
+    // 2026-11-26 sweep: saved by the same rules read() applies, so a save never turns into a file that does not read (all look-backs gone).
+    validateReviewData(kept);
+    const text = JSON.stringify({ version: 1, scopeId, data: kept }) + '\n';
+    if (Buffer.byteLength(text) > MAX_BYTES) throw Error('回顾文件太大。');
     await mkdir(this.directory, { recursive: true, mode: 0o700 });
-    await createAtomicFileWriter({ ...this.options.atomic })(this.file(scopeId), JSON.stringify({ version: 1, scopeId, data: kept }) + '\n');
+    await createAtomicFileWriter({ ...this.options.atomic })(this.file(scopeId), text);
     this.cache.set(scopeId, structuredClone(kept));
   }
 
@@ -165,14 +169,19 @@ export class ReviewStore implements ReviewPort {
     const value = part?.item?.value;
     if (!part || !hex(part.scopeId) || !value || (value.kind !== 'week' && value.kind !== 'month') || typeof value.key !== 'string' || !Array.isArray(part.marks) || !Array.isArray(part.tries))
       throw Error('回收站里这一项的数据不完整，原文件已保留。');
-    let back = false;
+    let back = false, full = false;
     const ok = await this.change(part.scopeId, state => {
       const marks = new Set(part.marks.map(String));
       back = !state.items.some(item => item.kind === value.kind && item.key === value.key);
+      // 2026-11-26 sweep: the same limit as everywhere else (one more would make the whole file unreadable); the entry stays in the bin.
+      if (back && state.items.filter(item => item.kind === value.kind).length >= (value.kind === 'week' ? REVIEW_LIMITS.weeks : REVIEW_LIMITS.months)) { full = true; return null; }
       const items = back ? [...state.items] : state.items;
       if (back) items.splice(Math.max(0, Math.min(items.length, part.item.at)), 0, structuredClone(value));
       return { ...state, items, blocked: state.blocked.filter(mark => !marks.has(mark)), tries: [...state.tries, ...part.tries.filter(entry => !state.tries.some(kept => kept.id === entry.id))] };
     }, 'user');
+    if (full) throw Error(value.kind === 'week'
+      ? `她的周回顾已经存满了（最多 ${REVIEW_LIMITS.weeks} 段），这段放不回去；先删掉一段再找回，回收站里还留着。`
+      : `她的月回顾已经存满了（最多 ${REVIEW_LIMITS.months} 段），这段放不回去；先删掉一段再找回，回收站里还留着。`);
     if (!ok) throw Error('这段回顾现在放不回去（回顾文件读不出来），回收站里还留着。');
     if (back) this.withdrawn++;
     return back;

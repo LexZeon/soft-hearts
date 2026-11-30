@@ -7,9 +7,12 @@ import { fillUiLanguageSelect } from '../settings/ui-language-options';
 import { SingleEmojiControls } from '../stage';
 import { AgentChannelPanel, runAgentRendererAction } from '../safety';
 import { mountAssistantPanel } from '../safety'; // I-071 v2 Claude 助手
+import { editionHas, KEY_AGENT, SLOT_AGENTS } from '../../shared/foundation/edition.mjs';
+import { AgentKeyPanel, agentKeyWanted } from '../settings/AgentKeyPanel'; // I-246 shared pieces: an agent's API key
+import { ChatFallbackPanel, chatFallbackNames } from '../settings/ChatFallbackPanel'; // I-246 fifth batch (from deep): a default program and a key fallback
 import { PART_SWITCH_ELEMENTS, PartHealthNotice } from '../safety'; // overhaul step 7: one part is off
 import { JournalPanel } from '../memory';
-import { HerFolderPanel } from '../initiative'; // I-050 她的文件夹
+import { HerFolderPanel, OwnTimePanel } from '../initiative'; // I-050 她的文件夹; I-247 step 2 她自己的时间
 import { PoseSensingPanel } from '../senses';
 import { FaceCheckPanel } from '../senses'; // I-135 认出"不是你"
 import { VoiceprintPanel } from '../senses'; // Unbound v1 step 3 只认你的声音
@@ -23,6 +26,8 @@ import { mergeSettings } from "../settings";
 import { FeedRecognitionPanel } from '../senses';
 import { MoodJudgePanel } from '../mood';
 import { ReactionDispositionsPanel, ReactionsPanel } from '../mood'; // I-037
+import { WindowUiPanel } from '../settings/window-ui-panel'; // I-259
+import { windowUiStorage } from '../../shared/stage';
 import { VoiceKeepPanel } from '../settings/voice-keep-panel'; // dev-only 保存她念出来的声音 (docs/claude/2026-11-24-voice-keep.md)
 import { ChannelGatesPanel } from '../settings/channel-gates-panel'; // stable defaults (docs/claude/2026-11-19-stable-defaults.md)
 import { SpeechBeatsSwitch } from '../settings/speech-beats-switch'; // 边说边演
@@ -99,6 +104,7 @@ export function mountControlWindow(interfaceLanguage: Awaited<ReturnType<typeof 
       changed: callback => window.desktop.onFeedRecognition(callback), error: message => notify(message, true) }); // I-019
     if (window.desktop.getChannelGates && window.desktop.setChannelGates) new ChannelGatesPanel($('channel-gates'), { get: () => window.desktop.getChannelGates!(), set: (id, on) => window.desktop.setChannelGates!(id, on), error: message => notify(message, true) }); // 还在试用的功能
     if (window.desktop.getChannelGates && window.desktop.setChannelGates) new SpeechBeatsSwitch($('speech-beats-switch'), { get: () => window.desktop.getChannelGates!(), set: (id, on) => window.desktop.setChannelGates!(id, on), error: message => notify(message, true) }); // 边说边演 (docs/claude/2026-11-20-speech-beats-2-4.md)
+    new WindowUiPanel($('window-ui'), { available: async () => (await window.desktop.voiceKeep?.({ op: 'get' }))?.available === true, storage: windowUiStorage() }); // I-259: the small window's new interface, development build only
     if (window.desktop.voiceKeep) new VoiceKeepPanel($('voice-keep'), { call: request => window.desktop.voiceKeep!(request), error: message => notify(message, true) }); // hidden unless the host says this is a development build
     new MoodJudgePanel($('mood-judge'), { get: () => window.desktop.getMoodJudge(), set: value => window.desktop.setMoodJudge(value),
       changed: callback => window.desktop.onMoodJudge(callback), error: message => notify(message, true) }); // I-027
@@ -111,13 +117,15 @@ export function mountControlWindow(interfaceLanguage: Awaited<ReturnType<typeof 
     new JournalPanel($('experience-journal'), { get: () => window.desktop.getJournal(), setEnabled: value => window.desktop.setExperienceJournal(value),
       changed: callback => window.desktop.onJournal(callback), error: message => notify(message, true) });
     new HerFolderPanel($('her-folder'), { get: () => window.desktop.getHerFolder(), choose: () => window.desktop.chooseHerFolder(), turnOff: () => window.desktop.turnOffHerFolder(),
-      restore: id => window.desktop.restoreHerFolderItem(id), open: () => window.desktop.openHerFolder(), changed: callback => window.desktop.onHerFolder(callback), error: message => notify(message, true) }); // I-050
+      restore: id => window.desktop.restoreHerFolderItem(id), control: request => window.desktop.restoreHerFolderItem(request), /* I-247: the own-folder switch and 收回 ride restore */ open: () => window.desktop.openHerFolder(), changed: callback => window.desktop.onHerFolder(callback), error: message => notify(message, true) }); // I-050
+    new OwnTimePanel($('her-own-time'), { get: async () => (await window.desktop.getHerFolder()).ownTime ?? null, control: async request => (await window.desktop.restoreHerFolderItem(request)).ownTime ?? null,
+      changed: callback => window.desktop.onHerFolder(view => callback(view.ownTime ?? null)), error: message => notify(message, true) }); // I-247 step 2: rides her folder's calls (the preload may not grow)
     new OurThingsPanel($('our-things'), { get: () => window.desktop.getOurThings(), picture: id => window.desktop.ourThingPicture(id), remove: id => window.desktop.removeOurThing(id),
       save: id => window.desktop.saveGivePicture({ id }), changed: callback => window.desktop.onOurThings(callback), recycle: window.desktop, currentCharacterId: () => characterState?.activeId ?? '', error: message => notify(message, true) }); // I-086 我们的小东西
     new MovingMemoryPanel($('moving-memory'), { get: () => window.desktop.getMovingMemory(), remove: chosenAt => window.desktop.deleteMovingMemory(chosenAt), restore: chosenAt => window.desktop.restoreMovingMemory(chosenAt), recycle: window.desktop, currentCharacterId: () => characterState?.activeId ?? '', error: message => notify(message, true) }); // I-139 A3: hidden unless the relaxed prompts are on
     new PeopleThingsPanel($('people-things'), { get: () => window.desktop.getPeopleThings(), change: op => window.desktop.changePeopleThings(op),
       changed: callback => window.desktop.onMemoryChanged(callback), error: message => notify(message, true) }); // I-088 你生活里的人和事
-    mountAssistantPanel(document.getElementById('assistant-panel'), message => notify(message, true)); // I-071 v2 Claude 助手
+    if (editionHas('assistant')) mountAssistantPanel(document.getElementById('assistant-panel'), message => notify(message, true)); // I-071 v2 Claude 助手 (I-246 step 3: not on an edition that lacks it)
     new AgentChannelPanel($('agent-channel'), { get: () => window.desktop.getAgentChannel(), setEnabled: value => window.desktop.setAgentChannelEnabled(value),
       changed: callback => window.desktop.onAgentChannel(callback), copy: text => navigator.clipboard.writeText(text), error: message => notify(message, true),
       setInterconnect: value => window.desktop.setAgentInterconnect(value), relink: () => window.desktop.relinkAgentClaudeCode(), undo: id => window.desktop.undoAgentAction(id),
@@ -137,6 +145,20 @@ export function mountControlWindow(interfaceLanguage: Awaited<ReturnType<typeof 
     new FaceCheckPanel($('face-check'), { get: () => window.desktop.getFaceCheck(), changed: callback => window.desktop.onFaceCheck(callback), set: on => window.desktop.setFaceCheck(on), // I-135
       download: () => window.desktop.downloadFaceComponents(), cancelDownload: () => window.desktop.cancelFaceDownload(), enrol: () => window.desktop.startFaceEnrolment(), cancelEnrol: () => window.desktop.cancelFaceEnrolment(),
       deleteData: () => window.desktop.deleteFaceData(), importFiles: () => window.desktop.importFaceComponents(), remove: () => window.desktop.removeFaceComponents(), error: message => notify(message, true) });
+    // I-246 shared pieces (item 7): an edition whose chat agent signs in with an API key gets one section above the chat connection; the
+    // Claude edition gets none, so its page is as before.
+    // I-246 fifth batch (from deep): an edition whose chat agent signs in with its own program and keeps a direct agent with a key as the fallback (KEY_AGENT
+    // is not the chat agent) shows the default first and the key section behind 「改用 API 密钥直连」 (ChatFallbackPanel).
+    if (agentKeyWanted(KEY_AGENT)) {
+      const section = document.createElement('div');
+      section.className = 'settings-section';
+      section.id = 'agent-key';
+      document.getElementById('providers-connection')?.before(section);
+      const ports = { get: () => window.desktop.getAgentKey(), set: (key: string) => window.desktop.setAgentKey(key),
+        clear: () => window.desktop.clearAgentKey(), error: (message: string) => notify(message, true) };
+      if (KEY_AGENT.id === SLOT_AGENTS.chat.id) new AgentKeyPanel(section, SLOT_AGENTS.chat.name, ports);
+      else new ChatFallbackPanel(section, chatFallbackNames(), ports);
+    }
     new ChatAvailabilityNotice($('chat-availability'), { get: () => window.desktop.getChatAvailability(), changed: callback => window.desktop.onChatAvailability(callback),
       retry: () => window.desktop.retryChatAvailability(), help: () => window.desktop.openClaudeHelp(), networkSettings: () => window.desktop.openNetworkSettings(), error: message => notify(message, true) });
     new PartHealthNotice($('part-health'), { get: () => window.desktop.getPartHealth(), changed: callback => window.desktop.onPartHealth(callback),
@@ -198,7 +220,7 @@ export async function mountControlTools(): Promise<void> {
       onFirstUse: message => notify(message,false,'voice-setup'),
       onError: message => notify(message, true),
     });
-    codexTasks = new CodexTasks($('codex-tasks'), {
+    if (editionHas('tasks')) codexTasks = new CodexTasks($('codex-tasks'), { // I-246 step 3: an edition that lacks task execution has no panel and takes no proposal
       api: window.desktop,
       getSettings: () => settings,
       beforeStart: save,
@@ -206,7 +228,7 @@ export async function mountControlTools(): Promise<void> {
       onError: message => notify(message, true),
       onOpen: openCodexTaskPanel,
     });
-    taskProposalUnsubscribe = window.desktop.onCodexTaskProposal(prompt => {
+    if (editionHas('tasks')) taskProposalUnsubscribe = window.desktop.onCodexTaskProposal(prompt => {
       if (!codexTasks?.offer(prompt)) { codexTasks?.prepare(prompt); openCodexTaskPanel(); }
     });
     // Unbound v1 step 2: a line typed in her small box goes out exactly like this window's own chat box (the same sendChat and host `chat`; a draft being typed here is put back).

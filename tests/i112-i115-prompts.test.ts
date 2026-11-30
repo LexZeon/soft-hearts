@@ -8,6 +8,7 @@ import { COMPANION_RULES, COMPANION_WHY, companionRules } from '../shared/brain/
 import { getPromptSwitches, promptSwitchDefaults, promptSwitchesFromEnv, setPromptSwitches } from '../shared/brain/prompt-switches';
 import { claudeSessionSystemPrompt, composeSessionPrompt } from '../electron/brain/claude-session-prompt';
 import { claudeChatSystemPrompt } from '../electron/brain/claude';
+import { SLOT_AGENTS } from '../shared/foundation/edition.mjs';
 import { buildCompanionPersona } from '../electron/brain/conversation-context';
 import { MoodHost } from '../electron/mood/mood';
 import { moodSituation, SITUATION_FOLLOW_SENTENCE, todayLines } from '../electron/mood/mood-situation';
@@ -40,7 +41,8 @@ test('both switches off: the prompts are byte for byte what they were', () => {
   assert.equal(sha(COMPANION_RULES), OLD_RULES_SHA);
   assert.equal(sha(companionRules({ why: false })), OLD_RULES_SHA);
   assert.equal(sha(claudeSessionSystemPrompt()), OLD_SESSION_SHA);
-  assert.equal(sha(claudeChatSystemPrompt()), OLD_CHAT_SHA);
+  // The chat prompt names the program ("不要提及自己是 Claude Code …"); the pinned bytes are the Claude edition's, so another edition's program name is put back to it.
+  assert.equal(sha(claudeChatSystemPrompt().replaceAll(SLOT_AGENTS.chat.program, 'Claude Code')), OLD_CHAT_SHA);
 });
 
 test('I-112: the why paragraph is in the fixed prompt once, before the rules, on both paths, and never in a turn message', () => {

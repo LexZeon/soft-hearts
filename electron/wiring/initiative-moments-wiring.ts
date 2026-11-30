@@ -18,6 +18,7 @@ import type { InitiativeNeeds } from './initiative-wiring';
 import type { PartIpc } from './ipc-wiring';
 import { innerLoopHost } from './initiative-inner-loop-wiring';
 import { poseUses, poseUsesChatTurn } from './senses-pose-uses-wiring';
+import { herFolder } from './initiative-together-wiring';
 
 /** The moments host (null until wireInitiativeMoments ran). Read by the clock, the cue chain and the chat turn. */
 export let moments: MomentHost | null = null;
@@ -60,6 +61,9 @@ export function wireInitiativeMoments(needs: InitiativeNeeds): void {
     drowsy: () => { const phase = needs.companion?.mood.get().fatigue?.phase; return phase === 'drowsy' || phase === 'falling-asleep'; },
     pose: now => poseUses?.moment(now) ?? null, // I-189: slumped / close, staring, sitting long (local pose only), information through the same gate
     closeCut: closeCutNotice(), // I-203: a kiss / hug of her reply was interrupted: one immediate turn with the facts (no cooldown: not autonomous)
+    // I-247: a folder of her own (electron/initiative/her-folder/own.ts): the ask once a day until she asked, the user's tap once.
+    ownFolder: { ask: (id, now) => herFolder?.own.askMoment(id, now) ?? null, reply: id => herFolder?.own.replyMoment(id) ?? null, live: (kind, id) => herFolder?.own.live(kind, id) ?? false,
+      ended: (kind, id, outcome, why, said) => { herFolder?.own.ended(kind, id, outcome, why, said); } },
     journal: row => { needs.appJournal.record({ type: 'moment', ...row }); },
   });
   innerLoopHost.moments = moments; // the 1-second clock ticks it through the inner loop's host (electron/wiring/clock-wiring.ts reads only what it is handed)

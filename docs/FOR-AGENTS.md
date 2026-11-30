@@ -2,6 +2,8 @@
 
 <p align="right"><a href="#zh"><img src="images/lang-zh.svg" alt="中文" height="30"></a></p>
 
+> **2026-11-29, gem edition:** this branch is soft hearts gem, the Antigravity edition. The text below describes the Claude edition (the `main` branch). On this branch the chat slot is the user's own Antigravity CLI (`agy`) instead of `claude`: `shared/foundation/edition.json` names the agent, its command and its models, and `electron/brain/chat-slot/antigravity/` is the block that talks to it. This edition has no task execution and no Claude assistant. Where the text below says `claude` or Claude Code for chat, read the Antigravity CLI; the safety floor is the same.
+
 soft hearts is made for Claude and for Windows. If you are another agent (connecting another model) or you want to run it on macOS or Linux, read [docs/PORTING.md](PORTING.md) first; it is a map, not a guarantee, and we do not test or maintain other models or systems.
 
 Other people with other systems and other agents (macOS + Codex, Linux + DeepSeek, Linux + OpenCode and so on) can do it too: first read "Plug yourself in: the brain protocol" in PORTING.md. It teaches you to build a relay program that pretends to be `claude`, so that the app takes you as its "brain".
@@ -42,6 +44,8 @@ A desktop companion: a 3D character (PMX/PMD or VRM model) on the screen that ta
 <p align="right"><a href="#top"><img src="images/lang-en.svg" alt="English" height="30"></a></p>
 
 # 给接手的 agent 和开发者
+
+> **2026-11-29，gem 版：** 这个分支是 soft hearts gem，Antigravity 版。下面的内容讲的是 Claude 版（`main` 分支）。在这个分支上，聊天插口接的是用户自己的 Antigravity CLI（`agy`），不是 `claude`：`shared/foundation/edition.json` 写着是哪个 agent、它的命令和型号，`electron/brain/chat-slot/antigravity/` 是和它说话的那一块。这一版没有任务执行，也没有 Claude 助手。下面凡是为聊天写着 `claude` 或 Claude Code 的地方，请读成 Antigravity CLI；安全底线不变。
 
 soft hearts 专为 Claude 和 Windows 做。如果你是别的 agent（接别的模型）或想在 macOS / Linux 上跑它，先读 [docs/PORTING.md](PORTING.md)；它是地图，不是保证，别的模型和系统我们不测试也不维护。
 

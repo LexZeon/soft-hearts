@@ -5,7 +5,7 @@
 // "not here", and no tool is registered, whatever a settings file left on disk says.
 // No module-level side effects: the only module state is the one host, made on first use.
 import { app, dialog, shell, type BrowserWindow } from 'electron';
-import { VoiceKeepHost, voiceKeepAvailable, voiceKeepChannelTool, HER_READING, type KeepInfo, type SentenceTee } from '../voice';
+import { VoiceKeepHost, voiceKeepAvailable, voiceKeepChannelTool, voiceKeepIpcHandler, HER_READING, type KeepInfo, type SentenceTee } from '../voice';
 import { currentChannel } from './channel-gates-wiring';
 import type { PartIpc } from './ipc-wiring';
 
@@ -23,7 +23,7 @@ export function voiceKeepHere(): boolean { return voiceKeepAvailable(currentChan
 export function wireVoiceKeep(needs: VoiceKeepNeeds): {
   /** SpeechRuntime's tee (null where the tool does not exist or is off). */
   tee(info: KeepInfo): SentenceTee | null;
-  /** The control window's handler; registered only where the tool exists. */
+  /** The control window's handler; registered on every build (answers "not here" where the tool does not exist). */
   register(ipc: PartIpc): void;
 } {
   const keeper = (): VoiceKeepHost | null => {
@@ -44,9 +44,8 @@ export function wireVoiceKeep(needs: VoiceKeepNeeds): {
   return {
     tee: info => (voiceKeepHere() ? keeper()?.recorder.begin(HER_READING, info) ?? null : null),
     register(ipc) {
-      if (!voiceKeepHere()) return;
-      void keeper()?.start();
-      ipc.host('voiceKeep', request => keeper()?.handle(request) ?? null);
+      if (voiceKeepHere()) void keeper()?.start();
+      ipc.host('voiceKeep', voiceKeepIpcHandler(voiceKeepHere, keeper)); // every build registers it: "not here" is an answer, never a missing handler
     },
   };
 }

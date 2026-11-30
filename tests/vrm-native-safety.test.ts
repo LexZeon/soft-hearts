@@ -12,6 +12,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { SLOT_AGENTS } from '../shared/foundation/edition.mjs';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -135,9 +136,9 @@ test('load_model takes a .vrm only with the user\'s words and a 允许 in the di
   const loaded = await yes.registry.call('load_model', { path: 'C:\\m\\Mumi.vrm', userWords: '换成 Mumi 的 VRM' });
   assert.equal(loaded.ok, true, JSON.stringify(loaded));
   assert.equal(yes.asked.length, 1, 'the dialog opened even with the words (loading a file is sensitive)');
-  assert.equal(yes.asked[0].title, 'Claude 请求载入一个模型（MMD 或 VRM）');
+  assert.equal(yes.asked[0].title, `${SLOT_AGENTS.channel.name} 请求载入一个模型（MMD 或 VRM）`);
   assert.match(yes.asked[0].detail, /文件：Mumi\.vrm/);
-  assert.match(yes.asked[0].detail, /你在 Claude 里说：「换成 Mumi 的 VRM」/);
+  assert.match(yes.asked[0].detail, new RegExp(`你在 ${SLOT_AGENTS.channel.name} 里说：「换成 Mumi 的 VRM」`));
   assert.deepEqual(yes.loads, ['C:\\m\\Mumi.vrm']);
 
   const no = channel(); no.deny();

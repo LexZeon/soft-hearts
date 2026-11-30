@@ -6,12 +6,12 @@
  * only for the "我们的小东西" page (getOurThings, ourThingPicture, removeOurThing). Save goes through the native dialog: the renderer
  * never sends a path; the bytes written are the stored picture's own.
  */
-import { writeFile } from 'node:fs/promises';
 import { nativeImage } from 'electron';
 import { OUR_THING_THUMB_EDGE, OUR_THING_THUMB_MAX_BYTES, isOurThingId, ourThingsText, type OurThing, type OurThingsView } from '../../../shared/initiative/our-things';
 import type { GiveEvent } from '../../../shared/behaviors/give/interface';
 import { GiveHost, type GiveHostOptions, type GiveJournalInput } from './host';
 import { OurThingsStore } from './store';
+import { savePictureCopy } from './save-copy';
 
 type Register = (method: string, operation: (sender: number, ...args: any[]) => unknown, controlOnly?: boolean) => void;
 
@@ -114,7 +114,7 @@ export function createGive(wiring: GiveWiring) {
     if (!picture) return false;
     const target = await wiring.saveDialog(picture.type === 'image/png' ? '她给你的图.png' : '点心.jpg');
     if (!target) return false;
-    try { await writeFile(target, picture.bytes); return true; } catch { return false; }
+    return savePictureCopy(target, picture.bytes); // 2026-11-26 sweep: beside it first, then renamed (a full disk no longer cuts the chosen file short)
   };
   const dispose = () => { host.dispose(); for (const timer of pendingFolder.values()) clearTimeout(timer); pendingFolder.clear(); };
   return { host, store, register, save, dispose };

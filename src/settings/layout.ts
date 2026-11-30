@@ -46,7 +46,7 @@ export function renderControls(app: HTMLElement): void {
     <div class="brand"><div class="brand-mark">${icon("spark")}</div><div><span class="brand-name">soft hearts</span><small>3D DESKTOP COMPANION</small></div></div>
     <div class="sidebar-label">你的桌面伙伴</div>
     ${renderControlNavigation()}
-    <div class="sidebar-bottom"><div class="local-badge"><span class="dot"></span>本地桌面应用</div><small>为长久的陪伴，留一点空间。</small><span class="version"><b>v0.2.1</b></span></div>
+    <div class="sidebar-bottom"><div class="local-badge"><span class="dot"></span>本地桌面应用</div><small>为长久的陪伴，留一点空间。</small><span class="version"><b>v0.2.2</b></span></div>
   </aside>
   <div class="shell">
     <header class="topbar pet-recovery-topbar"><div><span class="eyebrow">YOUR LITTLE CORNER</span><h1 id="page-title">陪伴对话</h1></div><div class="top-status pet-recovery-status"><button id="show-pet" class="pet-recovery-button" type="button" title="显示桌宠，保留位置和镜头">${icon("eye")}<span>显示桌宠</span></button><button id="recover-pet" class="primary pet-recovery-button" type="button" title="居中显示，恢复默认大小与镜头；保留模型和连接">${icon("refresh")}<span>一键恢复桌宠</span></button><button id="user-profile-toggle" type="button" aria-controls="user-profile-panel" aria-expanded="false">用户画像</button><button id="notice-details" class="notice-details-button" type="button" hidden>查看问题详情</button><span id="privacy-indicator" class="privacy-pill">${icon("shield")} 输入与共享已关闭</span><span id="provider-badge" class="connection-pill">未连接</span></div></header>
@@ -58,12 +58,12 @@ export function renderControls(app: HTMLElement): void {
         <div id="stage" class="stage"></div>
         <div id="preview-camera-help" class="preview-camera-help hidden">按住左键原地转向 · 按住右键平移<br />WASD 前后左右 · Space 上升 · Z 下降<br /><small>Shift ¼ 微调 · Tab 重新取景 · Esc 完成调整</small></div>
         <div id="preview-empty" class="preview-empty"><div class="empty-orbit">${icon("box")}</div><h2>让你的伙伴住进来</h2><p>载入自己的模型（MMD 或 VRM）<br />从一个熟悉的身影开始。</p>${button("empty-import", uiText("选择模型（MMD 或 VRM）"), "plus", "primary")}</div>
-        <div class="preview-bottom"><div><strong id="model-name">尚未载入模型</strong><span id="stage-status">PMX / PMD / VRM · 本地读取</span></div><div class="view-actions">${button("surprise-preview", uiText("惊喜试作"), "spark")}${button("shy-preview", uiText("害羞试作"), "spark")}${button("surprise-stop", uiText("停止试作"), "stop")}${button("frame-portrait", uiText("半身"), "eye")}${button("frame-full", uiText("全身"), "box")}</div></div>
-        <div class="preview-footnotes"><div id="surprise-preview-status" class="preview-footnote" role="status">预览表情与头身（害羞含垂眼、低头、红晕和抿嘴笑），手暂未加入；不保存动作。</div>
-        <div id="preview-camera-hint" class="preview-footnote">点击「调整模式」控制镜头 · 构图同步至桌宠</div></div>
+        <div class="preview-lower"><div class="preview-bottom"><div><strong id="model-name">尚未载入模型</strong><span id="stage-status">PMX / PMD / VRM · 本地读取</span></div><div class="view-actions">${button("surprise-preview", uiText("惊喜试作"), "spark")}${button("shy-preview", uiText("害羞试作"), "spark")}${button("surprise-stop", uiText("停止试作"), "stop")}${button("frame-portrait", uiText("半身"), "eye")}${button("frame-full", uiText("全身"), "box")}</div></div>
+        <div class="preview-footnotes"><div id="preview-not-her-note" class="preview-footnote">${uiText("这里是试看，她本人在桌面上")}</div><div id="surprise-preview-status" class="preview-footnote" role="status">预览表情与头身（害羞含垂眼、低头、红晕和抿嘴笑），手暂未加入；不保存动作。</div>
+        <div id="preview-camera-hint" class="preview-footnote">点击「调整模式」控制镜头 · 构图同步至桌宠</div></div></div>
       </section>
       <section class="content-card">
-        <div id="tab-memory" class="tab-panel scroll-panel"><div id="memory-panel"></div><div class="settings-section" id="her-folder"></div><div class="settings-section" id="moving-memory" hidden></div><div class="settings-section" id="our-things"></div><div class="settings-section" id="people-things"></div></div>
+        <div id="tab-memory" class="tab-panel scroll-panel"><div id="memory-panel"></div><div class="settings-section" id="her-folder"></div><div class="settings-section" id="her-own-time"></div><div class="settings-section" id="moving-memory" hidden></div><div class="settings-section" id="our-things"></div><div class="settings-section" id="people-things"></div></div>
         <div id="tab-chat" class="tab-panel active chat-panel">
           <div class="panel-heading"><div><h2>聊一会儿</h2><p>今天，有什么想和我分享的？</p></div>${button("new-chat", uiText("新对话"), "plus", "subtle")}</div>
           <div id="messages" class="messages" aria-live="polite"><div class="welcome"><div class="welcome-mark">${icon("spark")}</div><h3>我在这里。</h3><p>先在「连接与声音」选择聊天模型，<br />然后开始你们的第一段对话。</p><div class="suggestions"><button data-prompt="你好，介绍一下你自己吧。">打个招呼</button><button data-prompt="今天想做点什么，陪我一起规划一下吧。">一起规划今天</button></div><p class="welcome-note">她的话由角色卡和 AI 模型一起生成，代表的是这个角色，不代表模型提供方（Anthropic）或开发者的立场。</p></div></div>
@@ -107,6 +107,7 @@ export function renderControls(app: HTMLElement): void {
           <div class="settings-section" id="user-activity"></div>
           <div class="settings-section" id="channel-gates"></div>
           <div class="settings-section" id="voice-keep" hidden></div>
+          <div class="settings-section" id="window-ui" hidden></div>
           <div class="settings-section" id="mood-judge"></div>
           <div class="settings-section" id="reactions"></div>
           <div class="settings-section" id="experience-journal"></div>

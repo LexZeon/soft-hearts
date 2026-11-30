@@ -65,4 +65,7 @@ export { PULL_ATTITUDE_KNOBS, pullAttitudeNow, pullGiveNow, pullStanceOf } from 
 export type { PullAttitude, PullMoodReading, PullStance as PullStanceOf } from '../behaviors/pull/attitude';
 // 2026-11-24 三人同框别卡 (docs/claude/2026-11-24-stage-smooth.md): the frame-time journal row's checked fields (the host's stage coordinator builds one from a page's numbers).
 export { frameTimeFrom, FRAME_TIERS } from './smooth-journal';
+// I-259 the small window's new interface: its four development switches (the control window's panel writes them, the small window reads them).
+export { WINDOW_UI_ALL_OFF, WINDOW_UI_KEY, WINDOW_UI_NEEDS, WINDOW_UI_STEPS, effectiveWindowUi, parseWindowUi, readWindowUi, windowUiStorage, writeWindowUi } from './window-ui-switches';
+export type { WindowUiStep, WindowUiStorage, WindowUiSwitches } from './window-ui-switches';
 export type { FrameTimeRow, FrameTier } from './smooth-journal';

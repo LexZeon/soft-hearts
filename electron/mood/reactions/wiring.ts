@@ -10,7 +10,7 @@ import { readReactionStageReply, type ReactionStageAnswer, type ReactionStageCue
 import type { ReactionDispositionsView, ReactionSwitchView, ReactionsBroadcast } from '../../../shared/behaviors/reactions/views';
 import { ReactionHost, type ReactionHostOptions, type ReactionJournalInput, type ReactionNowSource, type ReactionQuiet, type ReactionSafetyPort, type ReactionSensePort } from './host';
 import { createReactionPerformers } from './performers';
-import type { SpeakOnlyWarmPort } from '../../brain';
+import { smallCallsKeepWarm, type SpeakOnlyWarmPort } from '../../brain';
 import { ReactionStore } from './store';
 
 const FATIGUE_WORDS: Readonly<Record<string, string>> = { 'light-drowsy': '有点困', drowsy: '犯困', 'falling-asleep': '快睡着了' };
@@ -96,6 +96,16 @@ export const REACTION_STAGE_ANSWER_MS = 2_000;
 type Register = (method: string, operation: (sender: number, ...args: any[]) => unknown, controlOnly?: boolean) => void;
 
 /**
+ * Whether the reactions build their own warm haiku (WarmLine). Tests that hand in `ask` get none unless they also give WarmLine seams.
+ * I-246 step 4: and only when the block on the small-call socket keeps a warm process (brain small-call/index.ts smallCallsKeepWarm);
+ * otherwise every reaction call is a one-off through smallCall.
+ */
+export function reactionsWantWarmLine(wiring: Pick<ReactionsWiring, 'ask' | 'warmLine'>, keepsWarm: boolean = smallCallsKeepWarm()): boolean {
+  if (wiring.warmLine) return true;
+  return !wiring.ask && keepsWarm;
+}
+
+/**
  * I-037 新的反应方式 for the app: the store, the performers, the host, and five fixed IPC operations (reactionResult is the companion window's answer to a cue; getReactions, setReactions,
  * getReactionDispositions, setReactionDispositions; the channel desk:reactions). Brain interface (docs/claude/brain-interface.md):
  * its one call is electron/initiative/inner-loop/model.ts quickLineWithClaude (haiku, no tools, its own system prompt).
@@ -132,7 +142,7 @@ export function createReactions(wiring: ReactionsWiring) {
   const oneShot: ReactionAsk = wiring.ask ?? (async (prompt, systemPrompt, signal) => (await quickLineWithClaude(prompt, systemPrompt, signal)).text);
   // The warm haiku (I-037, docs/claude/2026-11-07-reactions-warm-haiku.md): only while the switch is on and nothing keeps haiku quiet;
   // started and rebuilt only when her reply is not running. Its call is used whenever it is alive; otherwise a one-off call.
-  const warm: ReactionWarmPort | null = wiring.warm !== undefined ? wiring.warm : wiring.ask && !wiring.warmLine ? null : new WarmLine({
+  const warm: ReactionWarmPort | null = wiring.warm !== undefined ? wiring.warm : !reactionsWantWarmLine(wiring) ? null : new WarmLine({
     systemPrompt: () => host.systemPrompt, allowed: () => host.on && quiet() === null, busy: () => safe(() => wiring.chatBusy?.() === true, false),
     log: line => { try { console.info('[soft hearts] reactions haiku', line); } catch { /* Best effort. */ } },
     ...(wiring.speakOnly ? { maxTurns: WARM_LINE_DEFAULTS.maxTurns * 2 } : {}),

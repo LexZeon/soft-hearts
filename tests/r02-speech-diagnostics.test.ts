@@ -12,6 +12,9 @@ import { CompletedReplySpeechQueue } from '../src/voice/completed-reply-speech-q
 import { flush, pcm, world } from './helpers/r02-audio-world';
 import { engine } from './helpers/r02-speech-engine';
 
+import { EDITION } from '../shared/foundation/edition.mjs';
+/** I-246 step 4: the product's names come from the edition file (scripts/dev/edition-literals.mjs). */
+const PRODUCT = EDITION.product;
 /*
  * R02 goal 4 (and the Codex X-032 review of goal 1): per-stage timings of one
  * playback on ONE renderer clock, host durations carried as durations, and a
@@ -172,7 +175,7 @@ test('R02 diagnostics: system voice records engine start, first boundary, lip-sy
 test('R02 diagnostics: the host writes only validated records, only in developer mode, bounded per minute', () => {
   let developer = false, now = 0;
   const lines: { file: string; line: string }[] = [];
-  const log = new SpeechDiagnosticsLog({ enabled: () => developer, file: () => '/profile/soft-hearts-claude/dev/speech-events.jsonl',
+  const log = new SpeechDiagnosticsLog({ enabled: () => developer, file: () => `/profile/${PRODUCT.profileFolders.stable}/dev/speech-events.jsonl`,
     now: () => now, wallNow: () => Date.UTC(2026, 10, 2), write: async (file, line) => { lines.push({ file, line }); } });
   const record: SpeechDiagnosticRecord = { v: 1, provider: 'bailian', voice: 'longanlingxin_v3.1', kind: 'reply', segmentIndex: 0, textLength: 12,
     outcome: 'ended', errorCode: null, t: { queued: 0, request: 3, firstPacket: 1290, playbackStart: 1400, ended: 3000 }, hostFirstAudioMs: 1281,
@@ -181,7 +184,7 @@ test('R02 diagnostics: the host writes only validated records, only in developer
   assert.equal(log.record(record), false, 'developer mode off: nothing is written');
   developer = true;
   assert.equal(log.record(record), true);
-  assert.equal(lines[0].file, '/profile/soft-hearts-claude/dev/speech-events.jsonl');
+  assert.equal(lines[0].file, `/profile/${PRODUCT.profileFolders.stable}/dev/speech-events.jsonl`);
   assert.deepEqual(JSON.parse(lines[0].line), { at: '2026-11-02T00:00:00.000Z', ...record });
   assert.equal(log.record({ ...record, text: '你好' }), false, 'an extra (text) field rejects the record');
   assert.equal(log.record({ ...record, voice: 'a\nb' }), false);

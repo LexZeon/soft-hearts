@@ -15,10 +15,24 @@ export function storedMemoryPin(rawProvider: unknown): { model: string; fresh: b
   return { model: validateProvider(rawProvider).model, fresh: true };
 }
 
-/** The stored file with the pin added and nothing else changed (written once, right after the first load that pinned it). */
+/** The plaintext key fields a save never writes (settings.ts persist deletes them; only their ciphertext siblings are stored). */
+const PLAINTEXT_KEY_FIELDS: readonly (readonly [string, string])[] = [['provider', 'apiKey'], ['voiceInput', 'apiKey'], ['tts', 'apiKey'], ['tts', 'fishApiKey']];
+
+/**
+ * The stored file with the pin added and nothing else changed (written once, right after the first load that pinned it), except
+ * (T-654, 2026-11-27) the plaintext key fields an old or hand-edited file may carry: a save never writes them, so neither does this.
+ */
 export function withStoredMemoryPin(raw: Record<string, unknown>, model: string): Record<string, unknown> {
   const provider = raw.provider && typeof raw.provider === 'object' && !Array.isArray(raw.provider) ? raw.provider as Record<string, unknown> : {};
-  return { ...raw, provider: { ...provider, memoryModel: model } };
+  const out: Record<string, unknown> = { ...raw, provider: { ...provider, memoryModel: model } };
+  for (const [part, field] of PLAINTEXT_KEY_FIELDS) {
+    const value = out[part];
+    if (!value || typeof value !== 'object' || Array.isArray(value) || !Object.hasOwn(value, field)) continue;
+    const copy = { ...value as Record<string, unknown> };
+    delete copy[field];
+    out[part] = copy;
+  }
+  return out;
 }
 
 /** `next` with the store's pin, whatever `next` carries (a save can change the chat model, never where her memory is filed). */

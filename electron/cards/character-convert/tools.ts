@@ -57,8 +57,9 @@ export function nameLine(text: string, to: string | null, term: boolean): string
   return text === to ? `保留「${text}」` : `「${text}」换成「${to}」`;
 }
 
-export function createConversionTools(service: () => ConversionService | null): AgentToolDefinition[] {
-  const live = () => { const value = service(); if (!value) throw unavailable('这个版本还不能转换角色。'); return value; };
+/** `lacking`: this edition has no assistant, so no conversion (I-246 step 3): every tool says so. */
+export function createConversionTools(service: () => ConversionService | null, lacking: string | null = null): AgentToolDefinition[] {
+  const live = () => { const value = service(); if (!value) throw unavailable(lacking ?? '这个版本还不能转换角色。'); return value; };
   return [
     {
       name: 'prepare_character_conversion', title: '看看转换会带过去什么', tier: 'read',

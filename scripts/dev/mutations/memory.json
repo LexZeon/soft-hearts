@@ -1780,5 +1780,775 @@
   "tests": [
    "tests/i222-memory-pin.test.ts"
   ]
+ },
+ {
+  "id": "T307-card-rows-assumed-back",
+  "part": "memory",
+  "file": "electron/memory/recycle/character.ts",
+  "find": "!(cardThere && CARD_ROWS.includes(id) && (id === 'character-cards' || now[id]))",
+  "replace": "!(cardThere && CARD_ROWS.includes(id))",
+  "what": "T-307：找回角色重试时，卡在了就当反应细调和头像也回来了，回收条目被删，那两样永远丢了",
+  "tests": [
+   "tests/recycle-restore-retry.test.ts"
+  ]
+ },
+ {
+  "id": "T307-no-read-back",
+  "part": "memory",
+  "file": "electron/memory/recycle/character.ts",
+  "find": "for (const id of written) if (!rowIsBack(id, check[id], kept(id))) failed.push(id);",
+  "replace": "",
+  "what": "T-307：找回后不读回核对，一样东西说\"好了\"却没写进去，回收条目照样删掉",
+  "tests": [
+   "tests/recycle-restore-retry.test.ts"
+  ]
+ },
+ {
+  "id": "T307-removed-before-all-back",
+  "part": "memory",
+  "file": "electron/memory/recycle/character.ts",
+  "find": "if (!failed.length) await ports.bin.remove(summary.id);",
+  "replace": "await ports.bin.remove(summary.id);",
+  "what": "T-307：有一部分没找回也把回收条目删了，没法再试",
+  "tests": [
+   "tests/recycle-restore-retry.test.ts"
+  ]
+ },
+ {
+  "id": "T307-back-rows-done-again",
+  "part": "memory",
+  "file": "electron/memory/recycle/character.ts",
+  "find": "const todo = ids.filter(id => !rowIsBack(id, now[id], kept(id)) && ",
+  "replace": "const todo = ids.filter(id => ",
+  "what": "T-307：重试时不看哪些已经回来了，上一次找回的记忆被当成\"新记下的\"又复制一份进回收站",
+  "tests": [
+   "tests/recycle-restore-retry.test.ts"
+  ]
+ },
+ {
+  "id": "T293-late-vector-kept",
+  "part": "memory",
+  "file": "electron/memory/memory-semantic/recall.ts",
+  "find": "if (still?.info.source !== item.segment.source) return;",
+  "replace": "",
+  "what": "T-293：算向量期间删掉的那段聊天，算完的向量照样存进文件、还会被当成候选",
+  "tests": [
+   "tests/memory-withdraw-residue.test.ts"
+  ]
+ },
+ {
+  "id": "T293-forgotten-set-saved",
+  "part": "memory",
+  "file": "electron/memory/memory-semantic/recall.ts",
+  "find": "if (this.loaded.get(characterId) !== vectors) return;",
+  "replace": "",
+  "what": "T-293：删角色记忆或删模型时正好在算向量，算完把她的旧向量整份写回文件",
+  "tests": [
+   "tests/memory-withdraw-residue.test.ts"
+  ]
+ },
+ {
+  "id": "T293-gone-kept-at-load",
+  "part": "memory",
+  "file": "electron/memory/memory-semantic/recall.ts",
+  "find": "        this.dropGone(vectors);\n",
+  "replace": "",
+  "what": "T-293：崩溃留下的已删聊天的向量，下次启动读进来照样被当成候选、一直留在文件里",
+  "tests": [
+   "tests/memory-withdraw-residue.test.ts"
+  ]
+ },
+ {
+  "id": "MN-merged-names-not-kept",
+  "part": "memory",
+  "file": "electron/memory/recycle/items-wiring.ts",
+  "find": "    ...(peopleJoined.length ? { peopleJoined } : {}),\n",
+  "replace": "",
+  "what": "删一段聊天时，只关于这段的\"合并叫法\"不存进回收条目，找回时回不来",
+  "tests": [
+   "tests/recycle-merged-names.test.ts"
+  ]
+ },
+ {
+  "id": "MN-merged-names-not-restored",
+  "part": "memory",
+  "file": "electron/memory/recycle/items-wiring.ts",
+  "find": "  await restorePeopleJoined(characterId, data.peopleJoined, s, say);\n",
+  "replace": "",
+  "what": "找回一段聊天时，不把条目里存的\"合并叫法\"放回去",
+  "tests": [
+   "tests/recycle-merged-names.test.ts"
+  ]
+ },
+ {
+  "id": "MN-merged-names-no-read-back",
+  "part": "memory",
+  "file": "electron/memory/people-things/host.ts",
+  "find": "      if (!allJoined(await readPeopleThingsDecisions(directory, characterId), back)) throw new Error('合并过的叫法没有写进文件。');\n",
+  "replace": "",
+  "what": "放回合并叫法后不读回核对：保存说\"好了\"却没写进文件，回收条目照样删掉",
+  "tests": [
+   "tests/recycle-merged-names.test.ts"
+  ]
+ },
+ {
+  "id": "MN-merged-names-failure-swallowed",
+  "part": "memory",
+  "file": "electron/memory/recycle/items-wiring.ts",
+  "find": "  catch { throw new Error('她认识的人和东西里合并过的叫法没能放回去，回收站里还留着这一项，稍后再试。'); }\n",
+  "replace": "  catch { return; }\n",
+  "what": "合并叫法放回失败时吞掉错误：回收条目被删，那几个合并永远没了",
+  "tests": [
+   "tests/recycle-merged-names.test.ts"
+  ]
+ },
+ {
+  "id": "MN-merged-names-overwrite-newer",
+  "part": "memory",
+  "file": "electron/memory/people-things/withdrawn.ts",
+  "find": "    if (decidedOtherwise) { newer.push([a, b]); continue; }\n",
+  "replace": "    if (decidedOtherwise) newer.push([a, b]);\n",
+  "what": "找回时用旧的合并盖掉用户后来的新决定（后来分开的两个叫法又被合到一起）",
+  "tests": [
+   "tests/recycle-merged-names.test.ts"
+  ]
+ },
+ {
+  "id": "MN-merged-names-keep-others",
+  "part": "memory",
+  "file": "electron/memory/people-things/withdrawn.ts",
+  "find": " && !(after.has(a) && after.has(b))).map(",
+  "replace": ").map(",
+  "what": "回收条目把和别的聊天有关的合并叫法也一起存了（碰到别的聊天的决定）",
+  "tests": [
+   "tests/recycle-merged-names.test.ts"
+  ]
+ },
+ {
+  "id": "MN-hint-without-writing",
+  "part": "memory",
+  "file": "electron/memory/residue-hint.ts",
+  "find": "\n  return false;\n}\n",
+  "replace": "\n  return true;\n}\n",
+  "what": "删聊天后的那一句提示：她没有回顾、日记、笔记的角色也照样提示（空的不该提示）",
+  "tests": [
+   "tests/memory-delete-hint.test.ts"
+  ]
+ },
+ {
+  "id": "MN-hint-for-profile-delete",
+  "part": "memory",
+  "file": "electron/memory/recoverable-forget.ts",
+  "find": "outcome.entries.some(entry => entry.part === 'chat')",
+  "replace": "outcome.entries.length > 0",
+  "what": "只删了画像和日记（没删聊天）也告诉用户\"回顾和日记里可能还提到聊天\"",
+  "tests": [
+   "tests/memory-delete-hint.test.ts"
+  ]
+ },
+ {
+  "id": "MN-hint-shown-without-flag",
+  "part": "memory",
+  "file": "src/memory/MemoryPanel.ts",
+  "find": "this.tellHerWriting(!!done && done.herWriting === true);",
+  "replace": "this.tellHerWriting(true);",
+  "what": "记忆页删完一段聊天，不看主机说有没有她写的东西，每次都提示那一句",
+  "tests": [
+   "tests/memory-panel.test.ts"
+  ]
+ },
+ {
+  "id": "T615-P1-companions-before-keep",
+  "part": "memory",
+  "file": "electron/memory/user-profile.ts",
+  "find": "      if (!keep) await this.forgetCompanions(scopeId);\n",
+  "replace": "      await this.forgetCompanions(scopeId);\n",
+  "what": "T-615 P1：Claude 删画像和日记时，计划和回顾在进回收站之前就删了；回收站写不进时它们就没了",
+  "tests": [
+   "tests/t615-delete-restore-failures.test.ts"
+  ]
+ },
+ {
+  "id": "T615-P2-back-rows-kept-again",
+  "part": "memory",
+  "file": "electron/memory/recoverable-forget.ts",
+  "find": "const todo = rows.filter(row => !sameData(there?.[row], extras![row]));",
+  "replace": "const todo = rows;",
+  "what": "T-615 P2：画像找回停在半路后重试，已经放回的计划又被当成\"换下来的\"复制一份进回收站",
+  "tests": [
+   "tests/t615-delete-restore-failures.test.ts"
+  ]
+ },
+ {
+  "id": "T615-P2-profile-kept-again",
+  "part": "memory",
+  "file": "electron/memory/user-profile.ts",
+  "find": "      if (current && sameData(current, next)) return;",
+  "replace": "      if (false) return;",
+  "what": "T-615 P2：画像找回重试时，上一次已经放回的画像又被当成\"换下来的\"进回收站",
+  "tests": [
+   "tests/t615-delete-restore-failures.test.ts"
+  ]
+ },
+ {
+  "id": "T615-P2-no-read-back",
+  "part": "memory",
+  "file": "electron/memory/recoverable-forget.ts",
+  "find": "    for (const row of todo) if (!failed.includes(row) && !sameData(back?.[row], extras![row])) failed.push(row);\n",
+  "replace": "",
+  "what": "T-615 P2：画像找回后不读回核对，计划或回顾说\"好了\"却没写进去，条目照样删掉",
+  "tests": [
+   "tests/t615-delete-restore-failures.test.ts"
+  ]
+ },
+ {
+  "id": "T615-P2-row-failure-swallowed",
+  "part": "memory",
+  "file": "electron/memory/recoverable-forget.ts",
+  "find": "    if (failed.length) throw restoreFailed(PROFILE_EXTRA_ROWS.filter(row => failed.includes(row)));\n",
+  "replace": "",
+  "what": "T-615 P2：画像找回时计划或回顾没放回去也不说，条目照样删掉",
+  "tests": [
+   "tests/t615-delete-restore-failures.test.ts"
+  ]
+ },
+ {
+  "id": "T615-P2-profile-no-read-back",
+  "part": "memory",
+  "file": "electron/memory/user-profile.ts",
+  "find": "      if (!sameData(await this.readStored(scopeId), next)) throw Error('用户画像没能写回去，回收站里还留着这一项，稍后再试。'); // T-615: read back\n",
+  "replace": "",
+  "what": "T-615：画像写回后不读回核对，写没落地也当找回了",
+  "tests": [
+   "tests/t615-delete-restore-failures.test.ts"
+  ]
+ },
+ {
+  "id": "T615-I2-partial-entry-discarded",
+  "part": "memory",
+  "file": "electron/memory/recycle-wiring.ts",
+  "find": "if (await nothingWent(async () => (await take())?.data ?? null, item.data)) await stores.bin.discard(entry.id)",
+  "replace": "if (true) await stores.bin.discard(entry.id)",
+  "what": "T-615 I2：单条删除删掉了一部分再出错，唯一的回收条目被撤掉，删掉的那部分两头都没有",
+  "tests": [
+   "tests/t615-delete-restore-failures.test.ts"
+  ]
+ },
+ {
+  "id": "T615-I2-untouched-entry-kept",
+  "part": "memory",
+  "file": "electron/memory/recycle-wiring.ts",
+  "find": "if (await nothingWent(async () => (await take())?.data ?? null, item.data)) await stores.bin.discard(entry.id)",
+  "replace": "if (false) await stores.bin.discard(entry.id)",
+  "what": "T-615 I2：删除一样没删成也把回收条目留着，回收站里多一份还在原处的东西",
+  "tests": [
+   "tests/i144b-recycle-items.test.ts"
+  ]
+ },
+ {
+  "id": "T615-I2-retake-always-same",
+  "part": "memory",
+  "file": "electron/memory/recycle/safe-steps.ts",
+  "find": "  try { return sameData(await retake(), kept); } catch { return false; }",
+  "replace": "  return true;",
+  "what": "T-615 I2：删到一半出错时不看还剩什么，一律当作没删",
+  "tests": [
+   "tests/t615-delete-restore-failures.test.ts"
+  ]
+ },
+ {
+  "id": "T615-I4-keyword-false-ignored",
+  "part": "memory",
+  "file": "electron/memory/recycle/items-wiring.ts",
+  "find": "  if (data.keyword && s.keywords && !await s.keywords.restoreEntry(characterId, data.keyword)) throw restoreFailed(['memory-keywords']);",
+  "replace": "  if (data.keyword) await s.keywords?.restoreEntry(characterId, data.keyword);",
+  "what": "T-615 I4：找回一段聊天时关键词没写进去也不说，条目照样删掉",
+  "tests": [
+   "tests/t615-delete-restore-failures.test.ts"
+  ]
+ },
+ {
+  "id": "T615-I4-note-keyword-ignored",
+  "part": "memory",
+  "file": "electron/memory/recycle/items-wiring.ts",
+  "find": "    if (data.keyword && s.keywords && !await s.keywords.restoreEntry(summary.characterId, data.keyword as KeywordRecord)) throw restoreFailed(['memory-keywords']);\n    await restorePeopleJoined(summary.characterId, data.peopleJoined, s, say);",
+  "replace": "    if (data.keyword) await s.keywords?.restoreEntry(summary.characterId, data.keyword as KeywordRecord);\n    await restorePeopleJoined(summary.characterId, data.peopleJoined, s, say);",
+  "what": "T-615 I4：找回一条聊天笔记时关键词没写进去也不说，条目照样删掉",
+  "tests": [
+   "tests/t615-delete-restore-failures.test.ts"
+  ]
+ },
+ {
+  "id": "T615-I4-listen-note-retry-stuck",
+  "part": "memory",
+  "file": "electron/memory/recycle/items-wiring.ts",
+  "find": " && !sameData(s.listen.core.noteCopy(summary.characterId, String(part?.item?.value?.id))?.item.value, part?.item?.value)",
+  "replace": "",
+  "what": "T-615 I4：一起听的笔记上次已经放回、停在关键词上，重试时说\"已经在了\"，条目永远找不回",
+  "tests": [
+   "tests/t615-delete-restore-failures.test.ts"
+  ]
+ },
+ {
+  "id": "T615-I4-plans-swallowed",
+  "part": "memory",
+  "file": "electron/memory/recycle/items-wiring.ts",
+  "find": ".catch(stepFailed('upcoming-plans'))",
+  "replace": ".catch(() => 0)",
+  "what": "T-615 I4：找回一段聊天时它的计划没放回去也不说，条目照样删掉",
+  "tests": [
+   "tests/t615-delete-restore-failures.test.ts"
+  ]
+ },
+ {
+  "id": "T615-I4-plans-when-recording-off",
+  "part": "memory",
+  "file": "electron/memory/recycle/items-wiring.ts",
+  "find": "plans.recording?.() !== false",
+  "replace": "true",
+  "what": "T-615 I4：「允许记录」关着时找回一段聊天，因为计划放不回去整段都找不回（原来是聊天回来、计划不回）",
+  "tests": [
+   "tests/t615-delete-restore-failures.test.ts"
+  ]
+ },
+ {
+  "id": "T615-I4-beats-swallowed",
+  "part": "memory",
+  "file": "electron/memory/recycle/items-wiring.ts",
+  "find": "await s.speechBeats?.restore(scope, data.speechBeats).catch(stepFailed('speech-beats'))",
+  "replace": "await s.speechBeats?.restore(scope, data.speechBeats).catch(() => undefined)",
+  "what": "T-615 I4：找回一段聊天时边说边演的拍子没放回去也不说，条目照样删掉",
+  "tests": [
+   "tests/t615-delete-restore-failures.test.ts"
+  ]
+ },
+ {
+  "id": "T615-I4-agent-beats-swallowed",
+  "part": "memory",
+  "file": "electron/memory/recoverable-forget.ts",
+  "find": "await ports.beats.restore(scope, beats).catch(stepFailed('speech-beats'))",
+  "replace": "await ports.beats.restore(scope, beats).catch(() => undefined)",
+  "what": "T-615 I4：Claude 找回聊天记忆时拍子没放回去也不说，条目照样删掉",
+  "tests": [
+   "tests/t615-delete-restore-failures.test.ts"
+  ]
+ },
+ {
+  "id": "T615-I5-overwrite-before-keep",
+  "part": "memory",
+  "file": "electron/memory/recycle/safe-steps.ts",
+  "find": "  const kept = there !== null ? await steps.keep(there) : null;",
+  "replace": "  const kept = null as RecycleSummaryView | null;",
+  "what": "T-615 I5：找回称呼、里程碑、歌、助手对话时先覆盖再存换下来的；存不进回收站时新的那份就没了",
+  "tests": [
+   "tests/t615-delete-restore-failures.test.ts"
+  ]
+ },
+ {
+  "id": "T615-I5-spare-copy-left",
+  "part": "memory",
+  "file": "electron/memory/recycle/safe-steps.ts",
+  "find": "if (after !== undefined && sameData(after, now)) await steps.discard(kept.id)",
+  "replace": "if (false) await steps.discard(kept.id)",
+  "what": "T-615 I5：找回没写成，先存进回收站的\"换下来的\"副本却留着，回收站里多一份还在原处的东西",
+  "tests": [
+   "tests/t615-delete-restore-failures.test.ts"
+  ]
+ },
+ {
+  "id": "L01-chat-extras-not-kept",
+  "part": "memory",
+  "file": "electron/memory/recoverable-forget.ts",
+  "find": "...(beats ? { beats } : {}), ...(extras ? { extras } : {}) });",
+  "replace": "...(beats ? { beats } : {}) });",
+  "what": "L-01：你的 Claude 删聊天记忆时，聊天小记、关键词、计划、标记、那件事、合并叫法都不存进回收条目，找回时回不来",
+  "tests": [
+   "tests/l01-chat-part-restore.test.ts"
+  ]
+ },
+ {
+  "id": "L01-chat-extras-not-restored",
+  "part": "memory",
+  "file": "electron/memory/recoverable-forget.ts",
+  "find": "    if (extras !== undefined) await ports.chatExtras!.restore(scope, extras, code => { if (!said.includes(code)) said.push(code); });\n",
+  "replace": "",
+  "what": "L-01：找回聊天记忆时不把条目里存的小记、计划等放回去，条目照样删掉",
+  "tests": [
+   "tests/l01-chat-part-restore.test.ts"
+  ]
+ },
+ {
+  "id": "L01-chat-extras-port-missing",
+  "part": "memory",
+  "file": "electron/memory/recoverable-forget.ts",
+  "find": "    if (extras !== undefined && !ports.chatExtras) throw new Error('聊天小记和计划现在还不能放回，回收站里还留着，稍后再试。');\n",
+  "replace": "",
+  "what": "L-01：放回那一部分还没接上时照样找回聊天、删掉条目，小记和计划永远没了",
+  "tests": [
+   "tests/l01-chat-part-restore.test.ts"
+  ]
+ },
+ {
+  "id": "L01-moving-with-profile",
+  "part": "memory",
+  "file": "electron/memory/recoverable-forget.ts",
+  "find": "{ moving: !parts.includes('profile') }",
+  "replace": "{ moving: true }",
+  "what": "L-01：聊天和画像一起删时，那件事也存进聊天条目，只找回聊天就把随画像删掉的那件事带回来",
+  "tests": [
+   "tests/l01-chat-part-restore.test.ts"
+  ]
+ },
+ {
+  "id": "L01-joined-not-kept",
+  "part": "memory",
+  "file": "electron/memory/recycle/chat-part-wiring.ts",
+  "find": "  if (joined.length) out.peopleJoined = joined;\n",
+  "replace": "",
+  "what": "L-01 #3：你的 Claude 删聊天记忆时只关于那些聊天的合并叫法不存，找回时回不来",
+  "tests": [
+   "tests/l01-chat-part-restore.test.ts"
+  ]
+ },
+ {
+  "id": "L01-notes-not-kept",
+  "part": "memory",
+  "file": "electron/memory/recycle/chat-part-wiring.ts",
+  "find": "  if (notes) out.notes = notes;\n",
+  "replace": "",
+  "what": "L-01：你的 Claude 删聊天记忆时聊天小记不存，找回后要用你的 Claude 重新写",
+  "tests": [
+   "tests/l01-chat-part-restore.test.ts"
+  ]
+ },
+ {
+  "id": "L01-keywords-not-kept",
+  "part": "memory",
+  "file": "electron/memory/recycle/chat-part-wiring.ts",
+  "find": "    if (kept.length) out.keywords = kept;\n",
+  "replace": "",
+  "what": "L-01：你的 Claude 删聊天记忆时小记的关键词不存，找回后按关键词想不起来",
+  "tests": [
+   "tests/l01-chat-part-restore.test.ts"
+  ]
+ },
+ {
+  "id": "L01-marks-not-kept",
+  "part": "memory",
+  "file": "electron/memory/recycle/chat-part-wiring.ts",
+  "find": "  if (marks) out.marks = marks;\n",
+  "replace": "",
+  "what": "L-01 #5：你的 Claude 删聊天记忆时\"可记录\"标记不存，找回时回不来",
+  "tests": [
+   "tests/l01-chat-part-restore.test.ts"
+  ]
+ },
+ {
+  "id": "L01-plans-not-kept",
+  "part": "memory",
+  "file": "electron/memory/recycle/chat-part-wiring.ts",
+  "find": "  if (plans) out.plans = plans;\n",
+  "replace": "",
+  "what": "L-01 #5：你的 Claude 删聊天记忆时从那些聊天记下的计划不存，找回后她不会再提醒",
+  "tests": [
+   "tests/l01-chat-part-restore.test.ts"
+  ]
+ },
+ {
+  "id": "L01-moving-not-kept",
+  "part": "memory",
+  "file": "electron/memory/recycle/chat-part-wiring.ts",
+  "find": "    if (moving && Object.keys(moving.files).length) out.moving = moving;\n",
+  "replace": "",
+  "what": "L-01 #2：你的 Claude 删聊天记忆时最打动她的那件事不存，被清掉后找回聊天也回不来",
+  "tests": [
+   "tests/l01-chat-part-restore.test.ts"
+  ]
+ },
+ {
+  "id": "L01-notes-failure-swallowed",
+  "part": "memory",
+  "file": "electron/memory/recycle/chat-part-wiring.ts",
+  "find": ".catch(stepFailed('memory-notes'))",
+  "replace": ".catch(() => undefined)",
+  "what": "L-01：找回聊天记忆时小记没放回去也不说，条目照样删掉",
+  "tests": [
+   "tests/l01-chat-part-restore.test.ts"
+  ]
+ },
+ {
+  "id": "L01-keywords-false-ignored",
+  "part": "memory",
+  "file": "electron/memory/recycle/chat-part-wiring.ts",
+  "find": "  if (e.keywords?.length && s.keywords && !await s.keywords.restoreEntries(scope.characterId, e.keywords)) throw restoreFailed(['memory-keywords']);",
+  "replace": "  if (e.keywords?.length) await s.keywords?.restoreEntries(scope.characterId, e.keywords);",
+  "what": "L-01：找回聊天记忆时关键词没写进去也不说，条目照样删掉",
+  "tests": [
+   "tests/l01-chat-part-restore.test.ts"
+  ]
+ },
+ {
+  "id": "L01-marks-failure-swallowed",
+  "part": "memory",
+  "file": "electron/memory/recycle/chat-part-wiring.ts",
+  "find": ".catch(stepFailed('upcoming-marks'))",
+  "replace": ".catch(() => undefined)",
+  "what": "L-01：找回聊天记忆时\"可记录\"标记没放回去也不说，条目照样删掉",
+  "tests": [
+   "tests/l01-chat-part-restore.test.ts"
+  ]
+ },
+ {
+  "id": "L01-plans-failure-swallowed",
+  "part": "memory",
+  "file": "electron/memory/recycle/chat-part-wiring.ts",
+  "find": ".catch(stepFailed('upcoming-plans'))",
+  "replace": ".catch(() => 0)",
+  "what": "L-01：找回聊天记忆时计划没放回去也不说，条目照样删掉",
+  "tests": [
+   "tests/l01-chat-part-restore.test.ts"
+  ]
+ },
+ {
+  "id": "L01-plans-when-recording-off",
+  "part": "memory",
+  "file": "electron/memory/recycle/chat-part-wiring.ts",
+  "find": "  const recording = s.upcomingStore?.recording?.() !== false;",
+  "replace": "  const recording = true;",
+  "what": "L-01：「允许记录」关着时也去放回计划，被拒后整条找不回来",
+  "tests": [
+   "tests/l01-chat-part-restore.test.ts"
+  ]
+ },
+ {
+  "id": "L01-moving-file-gone",
+  "part": "memory",
+  "file": "electron/memory/recycle/items-wiring.ts",
+  "find": "  if (now?.files[rel] === undefined) return; // L-01: the file went since; what went with her profile stays with it\n",
+  "replace": "",
+  "what": "L-01 #2：那件事随画像删掉之后，找回聊天又把它写回来",
+  "tests": [
+   "tests/l01-chat-part-restore.test.ts"
+  ]
+ },
+ {
+  "id": "L01-moving-deleted-since",
+  "part": "memory",
+  "file": "electron/memory/recycle/items-wiring.ts",
+  "find": "  if (current && (current.deleted ?? []).some(text => !deleted.has(text))) return; // L-01: he deleted one since; his deletion stays\n",
+  "replace": "",
+  "what": "L-01 #2：用户后来删掉的那件事，找回一段聊天时又被旧文件盖回来",
+  "tests": [
+   "tests/l01-chat-part-restore.test.ts"
+  ]
+ },
+ {
+  "id": "L01-moving-prune-pending",
+  "part": "memory",
+  "file": "electron/memory/recycle/items-wiring.ts",
+  "find": "  await s.movingMemory?.store.reload(scope); // L-01: after the store's queue, so a prune still being written (the deletion does not wait for it) is on disk\n",
+  "replace": "",
+  "what": "L-01 #2：删除后的清理还没写完就找回，读到旧文件以为不用放，清理写完那件事就没了",
+  "tests": [
+   "tests/l01-chat-part-restore.test.ts"
+  ]
+ },
+ {
+  "id": "L01-note-joined-not-restored",
+  "part": "memory",
+  "file": "electron/memory/recycle/items-wiring.ts",
+  "find": "    await restorePeopleJoined(summary.characterId, data.peopleJoined, s, say); // L-01 #3: the merged names only this note wrote (absent on older entries)\n",
+  "replace": "",
+  "what": "L-01 #3：找回一条聊天小记时不把只关于它的合并叫法放回去",
+  "tests": [
+   "tests/l01-chat-part-restore.test.ts"
+  ]
+ },
+ {
+  "id": "L01-note-joined-not-kept",
+  "part": "memory",
+  "file": "electron/memory/recycle-wiring.ts",
+  "find": "part, keyword, ...(peopleJoined.length ? { peopleJoined } : {}) });",
+  "replace": "part, keyword });",
+  "what": "L-01 #3：删一条聊天小记时只关于它的合并叫法不存进回收条目",
+  "tests": [
+   "tests/l01-chat-part-restore.test.ts"
+  ]
+ },
+ {
+  "id": "L01-window-replaced-dropped",
+  "part": "memory",
+  "file": "electron/memory/recycle-wiring.ts",
+  "find": "return { restored: summary, failed: [], ...memoryPartTold(outcome) };",
+  "replace": "return { restored: summary, failed: [], replaced: null };",
+  "what": "L-01 #4：找回画像时换进回收站的新画像，窗口不知道，用户看不到\"之后新记下的已经换进回收站\"",
+  "tests": [
+   "tests/l01-chat-part-restore.test.ts"
+  ]
+ },
+ {
+  "id": "SW5-handoff-consent-recheck",
+  "part": "memory",
+  "file": "electron/memory/moving-memory/handoff.ts",
+  "find": "if (this.disposed || run.controller.signal.aborted || !profiles.diaryTicketValid(run.ticket)",
+  "replace": "if (this.disposed || run.controller.signal.aborted",
+  "what": "最打动的事交接：写当天记号的那一小会儿里用户关掉“允许记录”，仍把聊天发给模型（2026-11-26 线索 #8）",
+  "tests": [
+   "tests/i139-moving-memory.test.ts"
+  ]
+ },
+ {
+  "id": "SW5-handoff-switch-recheck",
+  "part": "memory",
+  "file": "electron/memory/moving-memory/handoff.ts",
+  "find": "!profiles.diaryTicketValid(run.ticket) || !this.safe(() => this.options.enabled())) return;\n    const keyOf",
+  "replace": "!profiles.diaryTicketValid(run.ticket)) return;\n    const keyOf",
+  "what": "最打动的事交接：写当天记号时开关被关掉，仍把聊天发给模型",
+  "tests": [
+   "tests/i139-moving-memory.test.ts"
+  ]
+ },
+ {
+  "id": "SW5-handoff-deleted-still-sent",
+  "part": "memory",
+  "file": "electron/memory/moving-memory/handoff.ts",
+  "find": "const sent = chat.filter(m => still.has(keyOf(m)));",
+  "replace": "const sent = chat;",
+  "what": "最打动的事交接：写当天记号时被删掉的聊天记录仍发给模型",
+  "tests": [
+   "tests/i139-moving-memory.test.ts"
+  ]
+ },
+ {
+  "id": "DL4-left-in-place-swallowed",
+  "part": "memory",
+  "file": "electron/memory/recoverable-forget.ts",
+  "find": "            if (port && extras?.[row] !== undefined) await port.remove(scope, extras[row]).catch(() => { if (!notRemoved.includes(row)) notRemoved.push(row); });",
+  "replace": "            if (port && extras?.[row] !== undefined) await port.remove(scope, extras[row]).catch(() => undefined);",
+  "what": "2026-11-26 sweep 4：你的 Claude 删画像和日记时，她的笔记删不掉却报已删除（回收站有一份，原处的还在）",
+  "tests": [
+   "tests/sweep-forget-left-behind.test.ts"
+  ]
+ },
+ {
+  "id": "DL5-restore-past-limit",
+  "part": "memory",
+  "file": "electron/memory/period-review/store.ts",
+  "find": "      if (back && state.items.filter(item => item.kind === value.kind).length >= (value.kind === 'week' ? REVIEW_LIMITS.weeks : REVIEW_LIMITS.months)) { full = true; return null; }",
+  "replace": "      if (back && state.items.filter(item => item.kind === value.kind).length > 1e9) { full = true; return null; }",
+  "what": "2026-11-26 sweep 5：周回顾满 120 段时找回一段不查上限，写出第 121 段，下次整份回顾读不出",
+  "tests": [
+   "tests/sweep-review-restore-cap.test.ts"
+  ]
+ },
+ {
+  "id": "DL5-write-unchecked",
+  "part": "memory",
+  "file": "electron/memory/period-review/store.ts",
+  "find": "    validateReviewData(kept);\n",
+  "replace": "\n",
+  "what": "2026-11-26 sweep 5：回顾保存时不按读的规矩查，一次成功的保存变成下次读不出",
+  "tests": [
+   "tests/sweep-review-restore-cap.test.ts"
+  ]
+ },
+ {
+  "id": "DL7-notes-save-past-cap",
+  "part": "memory",
+  "file": "electron/memory/memory-notes/store.ts",
+  "find": "    if (Buffer.byteLength(text) > this.maxBytes) return Promise.reject(new Error('memory notes too large to save; the last saved file is kept'));",
+  "replace": "    if (Buffer.byteLength(text) > Infinity) return Promise.reject(new Error());",
+  "what": "2026-11-26 sweep 7：聊天小记保存不查大小，超过读的上限后下次启动整份被当成坏档挪开",
+  "tests": [
+   "tests/sweep-notes-size-cap.test.ts"
+  ]
+ },
+ {
+  "id": "DL2-unreadable-retention-default",
+  "part": "memory",
+  "file": "electron/memory/memory-recycle-bin.ts",
+  "find": "        else if (!this.daysKnown) this.days = RECYCLE_MAX_DAYS;",
+  "replace": "        else this.days = RECYCLE_DEFAULT_DAYS;",
+  "what": "2026-11-26 sweep 2：回收站读不到保留天数时按默认 7 天清，用户设了 30 天的东西被永久删除",
+  "tests": [
+   "tests/sweep-recycle-retention.test.ts"
+  ]
+ },
+ {
+  "id": "L02-1-bin-entry-flush",
+  "part": "memory",
+  "file": "electron/memory/memory-recycle-bin.ts",
+  "find": "  try { await flushFile(temporary); await rename(temporary, file); }",
+  "replace": "  try { await rename(temporary, file); }",
+  "what": "L-02 #1：回收站条目改名前不落盘，断电后刚删进回收站的东西可能读不出",
+  "tests": [
+   "tests/l02-power-cut-flush.test.ts"
+  ]
+ },
+ {
+  "id": "L02-1-bin-restore-flush",
+  "part": "memory",
+  "file": "electron/memory/recycle/ports.ts",
+  "find": "  await flushFile(temporary); // L-02: what comes back from the bin is on the disk before its name is\n",
+  "replace": "",
+  "what": "L-02 #1：从回收站找回的文件改名前不落盘",
+  "tests": [
+   "tests/l02-power-cut-flush.test.ts"
+  ]
+ },
+ {
+  "id": "L02-3-journal-newline",
+  "part": "memory",
+  "file": "electron/memory/journal/writer.ts",
+  "find": "    const lead = state.unterminated ? '\\n' : '';",
+  "replace": "    const lead = '';",
+  "what": "L-02 #3：体验记录的半行把下一条完整记录粘成一条坏行，当天之后的都读不出",
+  "tests": [
+   "tests/l02-journal-tail.test.ts"
+  ]
+ },
+ {
+  "id": "L02-4-invitation-tail",
+  "part": "memory",
+  "file": "electron/memory/memory.ts",
+  "find": "            if ((this.journal === 'conversation' || index > 0) && index === rows.length - 1 && !source.endsWith(\"\\n\")) { incompleteTail = true; break; }",
+  "replace": "            if (this.journal === 'conversation' && index === rows.length - 1 && !source.endsWith(\"\\n\")) { incompleteTail = true; break; }",
+  "what": "L-02 #4：纪念邀请归档的最后一行没写完时每次启动都打不开，纪念邀请永久关着",
+  "tests": [
+   "tests/l02-invitation-tail.test.ts"
+  ]
+ },
+ {
+  "id": "L02-3-journal-ceiling",
+  "part": "memory",
+  "file": "electron/memory/journal/writer.ts",
+  "find": "      if (state.size + lead.length + markerBytes <= this.limit()) {",
+  "replace": "      if (state.size + markerBytes <= this.limit()) {",
+  "what": "L-02 #3：补的那个换行不算进每天 8 MiB 的上限，坏尾巴的一天会超出上限",
+  "tests": [
+   "tests/l02-journal-tail.test.ts"
+  ]
+ },
+ {
+  "id": "L02-4-invitation-header",
+  "part": "memory",
+  "file": "electron/memory/memory.ts",
+  "find": "if ((this.journal === 'conversation' || index > 0) && index === rows.length - 1",
+  "replace": "if (true && index === rows.length - 1",
+  "what": "L-02 #4：只有一行读不出的内容（不是我们的归档）的邀请文件被当成半行恢复，整理时把它覆盖",
+  "tests": [
+   "tests/text-invitation-archive.test.ts"
+  ]
+ },
+ {
+  "id": "A-own-time-forget",
+  "part": "memory",
+  "file": "electron/initiative/her-folder/keepsake.ts",
+  "find": "    if (this.ownTime && !await this.ownTime.forgetCharacter(characterId))",
+  "replace": "    if (false)",
+  "what": "删角色勾选同时删除记忆时，她自己的时间的账本那几行留着",
+  "tests": [
+   "tests/i247-own-time.test.ts"
+  ]
  }
 ]

@@ -32,6 +32,7 @@ import type { MoodView } from '../shared/mood/mood-runtime';
 import type { AmbientContextItem } from '../shared/senses/ambient-audio';
 import type { ChatMessage } from '../shared/contracts';
 import type { HerStateNow } from '../shared/mood/her-state';
+import { SLOT_AGENTS } from '../shared/foundation/edition.mjs';
 
 const sha = (text: string) => createHash('sha256').update(text, 'utf8').digest('hex');
 const u = (content: string): ChatMessage => ({ role: 'user', content });
@@ -125,8 +126,9 @@ function texts(): Record<string, string> {
     // (a) the fixed system prompts
     'session-system:default': claudeSessionSystemPrompt(),
     'session-system:speak-only': claudeSessionSystemPrompt({ settingsCatalog: false }),
-    'chat-system:fallback': claudeChatSystemPrompt(),
-    'claude-system:one-off': CLAUDE_SYSTEM_PROMPT,
+    // The prompt names the program ("不要提及自己是 Claude Code …"): the pinned bytes are the Claude edition's, so another edition's program name is put back to it.
+    'chat-system:fallback': claudeChatSystemPrompt().replaceAll(SLOT_AGENTS.chat.program, 'Claude Code'),
+    'claude-system:one-off': CLAUDE_SYSTEM_PROMPT.replaceAll(SLOT_AGENTS.chat.program, 'Claude Code'),
     // (b) the follow-up header
     'follow-up-header': CLAUDE_FOLLOW_UP_HEADER,
     // (c) per-turn assembly
@@ -155,8 +157,9 @@ function texts(): Record<string, string> {
     'perception-rule': PERCEPTION_RULE,
     'perception-inner-loop-rule': PERCEPTION_INNER_LOOP_RULE,
     ...Object.fromEntries(Object.entries(PERCEPTION_FIXTURES).map(([name, [turn, now]]) => [`perception-line:${name}`, perceptionTurnLine(turn, now)])),
-    'interconnect:on': interconnectTurnLine(true),
-    'interconnect:off': interconnectTurnLine(false),
+    // This line names the agent ("用户自己的 Claude"): put the Claude edition's name back, as with the prompts above.
+    'interconnect:on': interconnectTurnLine(true).replaceAll(SLOT_AGENTS.chat.name, 'Claude'),
+    'interconnect:off': interconnectTurnLine(false).replaceAll(SLOT_AGENTS.chat.name, 'Claude'),
     'face-stranger-line': FACE_STRANGER_LINE,
     'visitor-mark': VISITOR_MARK,
     'ambient-label': initiativeContent({ kind: 'proactive', id: 'p', at: 0, sources: ['ambient'], labels: ['系统声音'] }, '这首歌好温柔。'),

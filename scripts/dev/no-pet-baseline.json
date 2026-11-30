@@ -456,6 +456,7 @@
   "tests/feed-cue-timing.test.ts": 7,
   "tests/fixtures/app-tools-golden.json": 194,
   "tests/fixtures/contracts-surface.json": 38,
+  "tests/fixtures/edition-words-golden.json": 11,
   "tests/fixtures/first-chunk-replay.ts": 1,
   "tests/fixtures/journal-behaviour.json": 10,
   "tests/fixtures/journal-surface.json": 6,
