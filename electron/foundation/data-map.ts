@@ -17,6 +17,7 @@ import type { DataStoreRow } from './data-map-types';
 import { MEMORY_ROWS } from './data-map-rows-memory';
 import { APP_ROWS } from './data-map-rows-app';
 import { CHARACTER_ROWS } from './data-map-rows-character';
+import { EDITION_ROWS } from './data-map-rows-edition';
 
 // The row types live in data-map-types.ts (re-exported here, so every import of data-map keeps working).
 export type {
@@ -25,8 +26,11 @@ export type {
 import type { DataScope, CharacterForgetPolicy, RecordingOffPolicy, AgentDeletePolicy } from './data-map-types';
 import { ASSISTANT_NAME } from '../../shared/foundation/assistant-name';
 
-/** The table, in order: memory, then her own state and the app's records, then the character and what is outside the profile. */
-export const DATA_MAP = [...MEMORY_ROWS, ...APP_ROWS, ...CHARACTER_ROWS] as const satisfies readonly DataStoreRow[];
+/**
+ * The table, in order: memory, then her own state and the app's records, then an edition block's own (data-map-rows-edition.ts: none on
+ * the Claude edition), then the character and what is outside the profile.
+ */
+export const DATA_MAP = [...MEMORY_ROWS, ...APP_ROWS, ...EDITION_ROWS, ...CHARACTER_ROWS] as const satisfies readonly DataStoreRow[];
 
 type Row = (typeof DATA_MAP)[number];
 export type DataStoreId = Row['id'];

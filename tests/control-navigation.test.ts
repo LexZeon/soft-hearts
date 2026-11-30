@@ -1,8 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { ControlNavigation, renderControlNavigation } from "../src/settings/ControlNavigation";
+import { editionHas } from "../shared/foundation/edition.mjs";
 import {
-  CONTROL_NAVIGATION, CONTROL_PAGE_TITLES, ControlNavigationState, isNavigationGroup,
+  CONTROL_NAVIGATION, CONTROL_PAGE_TITLES, ControlNavigationState, isNavigationGroup, PAGE_NEEDS,
   type ControlNavigationNode, type ControlNavigationLeaf, type ControlNavigationLocation, type ControlPage,
 } from "../src/settings/control-navigation-state";
 
@@ -59,7 +60,8 @@ function fixture() {
 }
 
 test("the fixed directory keeps seven pages, unique routes and at most three levels", () => {
-  assert.deepEqual(CONTROL_NAVIGATION.map(node => node.id), Object.keys(CONTROL_PAGE_TITLES));
+  // A page of a feature this edition lacks has a title but no entry in the directory.
+  assert.deepEqual(CONTROL_NAVIGATION.map(node => node.id), Object.keys(CONTROL_PAGE_TITLES).filter(page => { const need = PAGE_NEEDS[page as ControlPage]; return !need || editionHas(need); }));
   // C2: the character page is second, right below the chat.
   assert.deepEqual(CONTROL_NAVIGATION.slice(0, 2).map(node => node.id), ["chat", "characters"]);
   assert.equal(new Set(nodes.map(node => node.id)).size, nodes.length);
@@ -127,15 +129,19 @@ test("leaf selection reports the previous page once and updates current ancestry
 
 test("programmatic navigation always reveals ancestors and rejects arbitrary targets or unknown pages", () => {
   const f = fixture();
-  f.navigation.navigate("agent", "codex-task-approvals");
-  f.button("agent").click(); f.button("agent-progress").click();
-  assert.equal(f.button("agent").attributes.get("aria-expanded"), "false");
-  assert.equal(f.button("agent-progress").attributes.get("aria-expanded"), "false");
-  f.navigation.navigate("agent", "codex-task-approvals");
-  assert.equal(f.button("agent").attributes.get("aria-expanded"), "true");
-  assert.equal(f.button("agent-progress").attributes.get("aria-expanded"), "true");
-  assert.equal(f.routes.at(-1)?.previous.page, "agent");
-  assert.equal(f.routes.at(-1)?.location.target, "codex-task-approvals");
+  // A page with a group inside its root: the task page where this edition has it, the voice pages where it lacks tasks.
+  const deep = editionHas("tasks")
+    ? { page: "agent" as ControlPage, group: "agent-progress", target: "codex-task-approvals" }
+    : { page: "providers" as ControlPage, group: "providers-asr", target: "voiceprint" };
+  f.navigation.navigate(deep.page, deep.target);
+  f.button(deep.page).click(); f.button(deep.group).click();
+  assert.equal(f.button(deep.page).attributes.get("aria-expanded"), "false");
+  assert.equal(f.button(deep.group).attributes.get("aria-expanded"), "false");
+  f.navigation.navigate(deep.page, deep.target);
+  assert.equal(f.button(deep.page).attributes.get("aria-expanded"), "true");
+  assert.equal(f.button(deep.group).attributes.get("aria-expanded"), "true");
+  assert.equal(f.routes.at(-1)?.previous.page, deep.page);
+  assert.equal(f.routes.at(-1)?.location.target, deep.target);
   f.navigation.navigate("privacy", '#quit-app[onclick="run"]');
   assert.equal(f.navigation.current.target, "runtime-voice", "invalid target falls back to a known leaf");
   const before = f.routes.length;

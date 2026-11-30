@@ -1,22 +1,25 @@
-// The one place that names this edition (soft hearts next) on disk, in Windows and in Electron.
-// Scripts and the packaged desktop entry import it. tests/app-identity.test.ts proves that
-// nothing here can match the Codex edition, which runs side by side on the same PC.
+// This edition's names on disk, in Windows and in Electron, read from the edition file (shared/foundation/edition.json, I-246).
+// Scripts and the packaged desktop entry import it. tests/app-identity.test.ts proves that nothing here can match the Codex edition,
+// which runs side by side on the same PC; tests/edition-identity.test.ts pins the values the user's data lives under.
 import path from 'node:path';
+import { CHANNELS, EDITION } from '../../shared/foundation/edition.mjs';
 
-export const PACKAGE_NAME = 'soft-hearts-next';
-export const PRODUCT_NAME = 'soft hearts next';
-export const APP_ID = 'io.softhearts.next';
+const { product } = EDITION;
+export const PACKAGE_NAME = product.packageName;
+export const PRODUCT_NAME = product.name;
+export const APP_ID = product.appId;
+/** electron-builder names the executable after productName. */
 export const EXECUTABLE_NAME = PRODUCT_NAME + '.exe';
-/** The user's existing profile. Equal to PROFILE_FOLDER in electron/profile.ts and the string inlined in electron/desktop-entry.ts. */
-export const STABLE_PROFILE_FOLDER = 'soft-hearts-claude';
-export const DEVELOPMENT_PROFILE_FOLDER = 'soft-hearts-claude-dev';
-export const CHANNELS = Object.freeze(['stable', 'development']);
+/** The user's existing profile: PROFILE_FOLDER in electron/profile.ts and the default profile of electron/desktop-entry.ts. */
+export const STABLE_PROFILE_FOLDER = product.profileFolders.stable;
+export const DEVELOPMENT_PROFILE_FOLDER = product.profileFolders.development;
+export { CHANNELS };
 export const SHORTCUT_NAMES = Object.freeze({
-  development: 'soft hearts next - 最新开发版.lnk',
-  stable: 'soft hearts next - 稳定版.lnk',
+  development: product.shortcuts.development,
+  stable: product.shortcuts.stable,
 });
 /** The one desktop shortcut made at install time (scripts/desktop-shortcut.ps1): it starts the source folder, not a packaged channel. */
-export const SOURCE_SHORTCUT_NAME = PRODUCT_NAME + '.lnk';
+export const SOURCE_SHORTCUT_NAME = product.shortcuts.source;
 /** Separate taskbar identities, so a running development build never groups with the stable one. */
 export const APP_USER_MODEL_IDS = Object.freeze({ stable: APP_ID, development: APP_ID + '.dev' });
 

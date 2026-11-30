@@ -6,6 +6,10 @@ import path from 'node:path';
 import os from 'node:os';
 import { commitDeliveryPointer, pinDelivery } from '../scripts/pin-delivery.mjs';
 
+import { EDITION } from '../shared/foundation/edition.mjs';
+import { skipUnlessClaudeEdition } from './helpers/edition-skips';
+/** I-246 step 4: the product's names come from the edition file (scripts/dev/edition-literals.mjs). */
+const PRODUCT = EDITION.product;
 const digest = (value: string | Buffer) => createHash('sha256').update(value).digest('hex');
 async function fixture() {
   const directory = await mkdtemp(path.join(os.tmpdir(), 'soft-delivery-pin-'));
@@ -16,12 +20,12 @@ async function fixture() {
   const sourceFile = path.join(frozen, 'shared', 'version.ts');
   const testFile = path.join(frozen, 'tests', 'version.test.ts');
   const asar = path.join(bundle, 'resources', 'app.asar');
-  const executable = path.join(bundle, 'soft hearts next.exe');
+  const executable = path.join(bundle, `${PRODUCT.name}.exe`);
   const latest = path.join(root, 'release', 'win-arm64-unpacked');
   const current = path.join(root, 'release', 'desktop-current.json');
   const manifest = path.join(root, 'release', 'desktop-delivered.json');
   const oldLauncher = path.join(root, 'release', 'start-delivered.ps1');
-  const shortcut = path.join(directory, 'desktop', 'soft hearts next - 稳定版.lnk');
+  const shortcut = path.join(directory, 'desktop', `${PRODUCT.shortcuts.stable}`);
   const profile = path.join(root, 'release', 'desktop-profile.json');
   const privateFile = path.join(root, 'private-profile', 'characters.json');
   for (const file of [sourceFile, testFile, asar, shortcut, privateFile, path.join(latest, 'resources', 'app.asar')])
@@ -35,7 +39,7 @@ async function fixture() {
   await writeFile(current, '{"latest":"unchanged"}');
   await writeFile(privateFile, 'private fixture outside the app');
   await writeFile(profile, JSON.stringify({ version: 1, directory: path.dirname(privateFile) }));
-  await writeFile(manifest, '{"version":1,"buildId":"historical-f037","executable":"release/delivered/f037/soft hearts next.exe"}\n');
+  await writeFile(manifest, `{"version":1,"buildId":"historical-f037","executable":"release/delivered/f037/${PRODUCT.name}.exe"}\n`);
   await writeFile(oldLauncher, '# historical fixed launcher bytes; never executed\n');
   await writeFile(shortcut, 'historical complete-delivery shortcut bytes; never invoked');
   const mandatoryProductTests = ['tests/desktop-channel.test.ts', 'tests/desktop-entry-chain.test.ts', 'tests/desktop-shortcut.test.ts', 'tests/pin-delivery.test.ts'];
@@ -99,7 +103,7 @@ test('native product coverage cannot silently drop its mandatory tests or turn b
   } finally { await f.close(); }
 });
 
-test('staging preserves both pointers, shortcut and profile while copying a complete immutable bundle', async () => {
+test('staging preserves both pointers, shortcut and profile while copying a complete immutable bundle', { skip: skipUnlessClaudeEdition() }, async () => {
   const f = await fixture();
   try {
     const protectedFiles = [f.current, f.manifest, f.shortcut, f.profile, f.privateFile, f.oldLauncher];
@@ -118,9 +122,9 @@ test('staging preserves both pointers, shortcut and profile while copying a comp
     assert.equal(result.manifest.validationSourceHash, f.initialProof.sourceHash);
     assert.equal(result.manifest.validationInputCount, f.base.inputs.length);
     assert.equal(result.manifest.asarSha256, f.initialProof.asarSha256);
-    assert.match(result.manifest.executable, /^release\/stable\/[a-f0-9]{64}\/win-arm64-unpacked\/soft hearts next\.exe$/);
+    assert.match(result.manifest.executable, new RegExp(`^release/stable/[a-f0-9]{64}/win-arm64-unpacked/${PRODUCT.name}\\.exe$`));
     assert.equal(await readFile(path.join(result.target, 'resources', 'app.asar'), 'utf8'), 'complete validated app');
-    assert.deepEqual((await readdir(result.target)).sort(), ['library.dll', 'resources', 'soft hearts next.exe']);
+    assert.deepEqual((await readdir(result.target)).sort(), ['library.dll', 'resources', `${PRODUCT.name}.exe`]);
     assert.equal(path.basename(result.manifestFile), 'stable-manifest.json');
     assert.equal(path.dirname(result.manifestFile), path.dirname(result.target));
     assert.equal(digest(await readFile(result.manifestFile)), result.manifestSha256);
@@ -164,7 +168,7 @@ test('development staging and pointer commit cannot replace the complete stable 
     assert.match(development.manifest.executable, /^release\/development\/[a-f0-9]{64}\//);
     assert.equal(development.history, null);
     await assert.rejects(commitDeliveryPointer(f.root, development), /exact development shortcut/);
-    const developmentLink = path.join(path.dirname(f.shortcut), 'soft hearts next - 最新开发版.lnk');
+    const developmentLink = path.join(path.dirname(f.shortcut), `${PRODUCT.shortcuts.development}`);
     await writeFile(developmentLink, 'synthetic development shortcut bytes: no shell operation');
     const developmentReceipt = await syntheticShortcutReceipt(f, development, developmentLink);
     for (const mismatch of [{ shortcutPath: f.shortcut }, { kind: 'native-stable-shortcut-v1' }, { arguments: '--soft-hearts-channel=stable' },
@@ -192,7 +196,7 @@ test('modified frozen source, ASAR or executable cannot advance the complete del
     await writeFile(f.asar, 'changed app package');
     await assert.rejects(pinDelivery(f.root, f.candidate, f.options), /binary bytes changed/);
     await writeFile(f.asar, 'complete validated app');
-    await writeFile(path.join(f.bundle, 'soft hearts next.exe'), 'changed executable');
+    await writeFile(path.join(f.bundle, `${PRODUCT.name}.exe`), 'changed executable');
     await assert.rejects(pinDelivery(f.root, f.candidate, f.options), /binary bytes changed/);
     assert.deepEqual(await readFile(f.manifest), previous);
     assert.equal(await readFile(path.join(pinned.target, 'resources', 'app.asar'), 'utf8'), 'complete validated app');

@@ -2,7 +2,8 @@
 // plain-language copy for it. Nothing here runs a command or touches a file.
 import { CLAUDE_FAILURE_KINDS, type ClaudeFailureKind } from './claude-failure';
 import { t, currentUiLanguage } from '../foundation/ui-language';
-import { ASSISTANT_CLI_NAME } from '../foundation/assistant-name';
+import { ASSISTANT_CLI_NAME, ASSISTANT_COMMAND, CHAT_AGENT_IS_WRITTEN } from '../foundation/assistant-name';
+import { KEY_FALLBACK_NAME } from '../foundation/edition.mjs';
 
 export type ChatFailureKind = ClaudeFailureKind;
 /** The six failure kinds, plus the line she says when chat comes back. */
@@ -100,6 +101,29 @@ export function formatResumeTime(resumeAt: number, now: number, timeZone?: strin
   return `${date} ${clock}`;
 }
 
+/**
+ * I-246 shared pieces (item 3): the two hints that name the command the user runs. The Claude edition's sentences stay as written (the
+ * desktop app's own copy is a Claude Code matter); another edition names its own program and command from the edition file.
+ */
+export function signInAgainHint(written: boolean = CHAT_AGENT_IS_WRITTEN, command: string = ASSISTANT_COMMAND, fallback: string | null = KEY_FALLBACK): string {
+  return withKeyFallback(written ? t('需要重新登录一次：看一下说明，在终端运行 claude 完成登录，然后点「重试」。')
+    : tr('需要重新登录一次：看一下说明，在终端运行 {0} 完成登录，然后点「重试」。', command), fallback);
+}
+export function installHint(written: boolean = CHAT_AGENT_IS_WRITTEN, command: string = ASSISTANT_COMMAND, program: string = ASSISTANT_CLI_NAME,
+  fallback: string | null = KEY_FALLBACK): string {
+  return withKeyFallback(written ? t('请安装官方 Claude Code，并在终端运行一次 claude 登录（Claude 桌面应用自带的那一份不能单独用），然后点「重试」。')
+    : tr('请安装 {1}，并在终端运行一次 {0} 登录，然后点「重试」。', command, program), fallback);
+}
+
+/**
+ * I-246 deep: an edition whose chat program has a direct agent with a key as its fallback (deep: DeepSeek Harness, then the DeepSeek API)
+ * says where that fallback is, after the program's own sign-in or install hint. null on every other edition (its hints stay as they were).
+ */
+const KEY_FALLBACK: string | null = KEY_FALLBACK_NAME;
+function withKeyFallback(hint: string, fallback: string | null): string {
+  return fallback ? hint + tr('也可以在设置的「聊天连接」里改用 {0} 的 API 密钥直连。', fallback) : hint;
+}
+
 export interface OutageDescription { reason: string; hint: string; actions: ChatAvailabilityAction[] }
 export function describeOutage(view: Pick<ChatAvailabilityView, 'kind' | 'resumeAt'>, now = Date.now(), timeZone?: string): OutageDescription {
   const kind = view.kind ?? 'other';
@@ -109,7 +133,7 @@ export function describeOutage(view: Pick<ChatAvailabilityView, 'kind' | 'resume
   const actions = actionsFor(kind);
   switch (kind) {
     case 'login-expired':
-      return { reason: t('Claude Code 的登录过期了'), hint: t('需要重新登录一次：看一下说明，在终端运行 claude 完成登录，然后点「重试」。'), actions };
+      return { reason: t('Claude Code 的登录过期了'), hint: signInAgainHint(), actions };
     case 'quota':
       return { reason: t('Claude 的使用额度暂时用完了'), hint: eta ?? t('没有读到恢复时间，额度刷新后点「重试」就行。'), actions };
     case 'network':
@@ -117,7 +141,7 @@ export function describeOutage(view: Pick<ChatAvailabilityView, 'kind' | 'resume
     case 'certificate':
       return { reason: t('网络是通的，但安全连接被拦住了（常见于公司代理或杀毒软件的网络扫描）'), hint: t('这不是断网，重试多半没用。看一下说明里“公司代理和证书”一节，让网络管理员或安全软件放行后，再点「重试」。'), actions };
     case 'not-found':
-      return { reason: t('找不到 Claude Code'), hint: t('请安装官方 Claude Code，并在终端运行一次 claude 登录（Claude 桌面应用自带的那一份不能单独用），然后点「重试」。'), actions };
+      return { reason: t('找不到 Claude Code'), hint: installHint(), actions };
     case 'rate-limited':
       return { reason: t('Claude 现在有点忙（请求太密或服务繁忙）'), hint: eta ?? t('过一小会儿再点「重试」。'), actions };
     default:

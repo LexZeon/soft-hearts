@@ -564,5 +564,16 @@
   "tests": [
    "tests/i222-memory-pin.test.ts"
   ]
+ },
+ {
+  "id": "EL1-nav-keeps-lacked-pages",
+  "part": "renderer",
+  "file": "src/settings/control-navigation-state.ts",
+  "find": "return !feature || editionHas(feature, edition); });",
+  "replace": "return true; });",
+  "what": "这一版没有任务执行或助手，侧边栏照样显示「任务」「助手」两个入口（点进去是空的）",
+  "tests": [
+   "tests/edition-lacks.test.ts"
+  ]
  }
 ]

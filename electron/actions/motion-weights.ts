@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { lstat, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { flushFile } from '../foundation/atomic-file';
 import {
   parseWeightQuery, parseWeightSave, parseWeightTags, weightData, motionWeightPackId,
   type MotionWeightAsset, type MotionWeightResults, type MotionWeightTag, type MotionWeightView,
@@ -109,6 +110,7 @@ export class MotionWeightStore {
         await writeFile(temporary, bytes, { flag: 'wx' });
         created = true;
         await verify(); current();
+        await flushFile(temporary); // L-02
         await rename(temporary, this.file);
       } finally { if (created) await rm(temporary, { force: true }); }
       return { asset: { ...live.asset }, token: request.token, revision, tags: structuredClone(saved.tags) };

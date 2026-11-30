@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { createReadStream, type BigIntStats } from 'node:fs';
 import { mkdir, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { flushFile } from '../foundation/atomic-file';
 import { isModelFileExtension } from '../../shared/foundation/model-format';
 import { AppArchiveChanged, type OwnAppArchive } from './own-app-archive';
 import {
@@ -218,6 +219,7 @@ export class BlushCalibrationStore {
       try {
         await mkdir(this.directory, { recursive: true });
         await writeFile(temporary, JSON.stringify(stored, null, 2), { encoding: 'utf8', flag: 'wx', mode: 0o600 });
+        await flushFile(temporary); // L-02
         await rename(temporary, this.file);
       } catch (error) {
         await rm(temporary, { force: true }).catch(() => {});

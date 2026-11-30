@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "server": { "name": "soft-hearts-next", "title": "soft hearts" },
+  "server": { "name": "soft-hearts-deep", "title": "soft hearts" },
   "tools": [
     {
       "name": "get_status",
@@ -86,7 +86,7 @@
       "inputSchema": {
         "type": "object",
         "properties": {
-          "id": { "type": "string", "enum": ["read_aloud", "readout_volume", "pet_visible", "always_on_top", "follow_mouse", "breath", "fps", "slow_warm_up", "realer_emotions", "experience_journal", "voice_provider", "drama3_monthly_limit", "recycle_bin_days", "voice_input", "voice_call", "local_asr", "click_through", "ui_language", "developer_mode", "music_strength", "music_always_dance", "voice_rate", "voice_mood_influence", "voice_first_chunk", "pause_talk", "chat_model", "proactive_vision", "feed_recognition", "pose_sensing", "physics_hair", "physics_chest", "physics_quality", "mood_judge", "user_activity", "new_reactions", "proactive_talk", "self_look", "crisis_region", "unbound_default_place"] },
+          "id": { "type": "string", "enum": ["read_aloud", "readout_volume", "pet_visible", "always_on_top", "follow_mouse", "breath", "fps", "slow_warm_up", "realer_emotions", "experience_journal", "voice_provider", "drama3_monthly_limit", "recycle_bin_days", "voice_input", "voice_call", "local_asr", "click_through", "ui_language", "developer_mode", "music_strength", "music_always_dance", "voice_rate", "voice_mood_influence", "voice_first_chunk", "pause_talk", "chat_model", "proactive_vision", "feed_recognition", "pose_sensing", "physics_hair", "physics_chest", "physics_quality", "mood_judge", "user_activity", "new_reactions", "proactive_talk", "self_look", "crisis_region", "unbound_default_place", "her_own_time_quota"] },
           "value": { "description": "布尔、整数或枚举值，见 list_settings" },
           "duration": { "type": "string", "enum": ["day", "week", "month", "forever"], "description": "只在打开更真实的情绪（realer_emotions true）时用：开多久，day 一天、week 一周、month 一个月、forever 一直开。不填就是一周。到时间它会自己关掉，不弹窗，她也不会提；用户说了开多久就照用户的，没说就不填。" },
           "userWords": { "type": "string", "maxLength": 2000, "description": "三方互通打开时必填：用户在这次对话里说的原话，原样复制（不要改写，不要替用户编）。没有原话就先问用户。三方互通关着时可以省略（会弹窗确认）。" }
@@ -868,7 +868,8 @@
       "kind": "enum",
       "tier": "reversible",
       "choices": [{ "value": "default", "label": "把她现在站的位置设为默认" }, { "value": "none", "label": "不设默认位置（出来时站在上次的地方）" }]
-    }
+    },
+    {"id":"her_own_time_quota","chat":false,"consent":"spending","interconnectOnly":true,"label":"她自己的时间的额度","description":"她自己的时间（I-247 第 2 步）的自主额度：打开后，在额度之内她会在用户不在或闲着时自己写信、放进她的文件夹，用的是用户自己的订阅用量，不再每次问；超出的不做。off 关（默认）；small 每周约 5 封信、单件最多 2 封；medium 30 / 10；large 150 / 100（一封信约 0.05 美元的等价用量，估的）。打开和调大是花钱的决定：要带 userWords（用户的原话），soft hearts 还会弹窗给用户看这句原话，用户点“允许”才改；调小和关掉直接改，不要原话。和控制窗口「她自己的时间」里的「自主额度」是同一个值。这周还剩多少、她做了什么，看 list_settings 的 ownTime（只读）；收回她写的某一件只能用户自己在那一页点。只在“三方互通”打开时开放。","kind":"enum","tier":"reversible","confirmWhen":["small","medium","large"],"choices":[{"value":"off","label":"关"},{"value":"small","label":"小（每周约 5 封信）"},{"value":"medium","label":"中（每周约 30 封信）"},{"value":"large","label":"大（每周约 150 封信）"}]}
   ],
   "neverExposed": [
     "读取、修改或导出 API 密钥和其他密钥",

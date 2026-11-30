@@ -1867,6 +1867,17 @@
   ]
  },
  {
+  "id": "L02-1-model-profile-flush",
+  "part": "stage",
+  "file": "electron/stage/model-profile-store.ts",
+  "find": "        await flushFile(temporary); // L-02\n",
+  "replace": "",
+  "what": "L-02 #1：模型档案改名前不落盘",
+  "tests": [
+   "tests/l02-power-cut-flush.test.ts"
+  ]
+ },
+ {
   "id": "checkup-kept-not-rewritten",
   "part": "stage",
   "file": "src/stage/model-profile-save.ts",
@@ -1908,6 +1919,458 @@
   "what": "角色页「这个模型能做什么」读不到体检时一直显示\"正在读取\"，不说为什么",
   "tests": [
    "tests/i024-capability-ui.test.ts"
+  ]
+ },
+ {
+  "id": "I259-1-sense-no-dot",
+  "part": "stage",
+  "file": "src/stage/window-controls/registry.ts",
+  "find": "const SENSE = { sensing: true, dot: true, keepIcon: true, stateFrom: 'aria-pressed' } as const;",
+  "replace": "const SENSE = { sensing: true, dot: false, keepIcon: true, stateFrom: 'aria-pressed' } as const;",
+  "what": "小窗：碰感知的开关（摄像头、屏幕、麦克风、一起看、一起听）登记时不带“开着”的小点（I-161）",
+  "tests": [
+   "tests/i259-window-registry.test.ts"
+  ]
+ },
+ {
+  "id": "I259-2-sense-no-small-icon",
+  "part": "stage",
+  "file": "src/stage/window-controls/registry.ts",
+  "find": "const SENSE = { sensing: true, dot: true, keepIcon: true, stateFrom: 'aria-pressed' } as const;",
+  "replace": "const SENSE = { sensing: true, dot: true, keepIcon: false, stateFrom: 'aria-pressed' } as const;",
+  "what": "小窗：开着的感知平时不再留小图标（I-161）",
+  "tests": [
+   "tests/i259-window-registry.test.ts"
+  ]
+ },
+ {
+  "id": "I259-3-sense-state-unread",
+  "part": "stage",
+  "file": "src/stage/window-controls/registry.ts",
+  "find": "const SENSE = { sensing: true, dot: true, keepIcon: true, stateFrom: 'aria-pressed' } as const;",
+  "replace": "const SENSE = { sensing: true, dot: true, keepIcon: true } as const;",
+  "what": "小窗：碰感知的开关没登记“开着从哪读”",
+  "tests": [
+   "tests/i259-window-registry.test.ts"
+  ]
+ },
+ {
+  "id": "I259-4-strip-drops-inside-more",
+  "part": "stage",
+  "file": "src/stage/window-controls/senses-strip.ts",
+  "find": "SENSING_CONTROLS.filter(entry => entry.keepIcon && states[entry.id] === true)",
+  "replace": "SENSING_CONTROLS.filter(entry => entry.keepIcon && entry.zone === 'senses' && states[entry.id] === true)",
+  "what": "小窗：收进“更多”里的麦克风开着时，平时不再留小图标",
+  "tests": [
+   "tests/i259-window-sense-strip.test.ts",
+   "tests/i259-window-more-fold.test.ts"
+  ]
+ },
+ {
+  "id": "I259-5-more-no-live-dot",
+  "part": "stage",
+  "file": "src/stage/window-controls/senses-strip.ts",
+  "find": "return SENSING_CONTROLS.some(entry => entry.zone === 'more' && states[entry.id] === true);",
+  "replace": "return false;",
+  "what": "小窗：“更多”里有感知开着时，“更多”键不亮点",
+  "tests": [
+   "tests/i259-window-sense-strip.test.ts",
+   "tests/i259-window-more-fold.test.ts"
+  ]
+ },
+ {
+  "id": "I259-6-fold-keeps-panels",
+  "part": "stage",
+  "file": "src/stage/window-controls/fold-all.ts",
+  "find": "this.ports.closePanels(); this.ports.closeMore();",
+  "replace": "this.ports.closeMore();",
+  "what": "小窗：全部收起时，开着的面板（摄像头等）没一起收起",
+  "tests": [
+   "tests/i259-window-more-fold.test.ts"
+  ]
+ },
+ {
+  "id": "I259-7-click-her-passes-on",
+  "part": "stage",
+  "file": "src/stage/window-controls/fold-all.ts",
+  "find": "if (fold.clickedHer()) { event.stopImmediatePropagation(); event.preventDefault(); }",
+  "replace": "if (fold.clickedHer()) { /* the click goes on to her */ }",
+  "what": "小窗：收起后点她回来的那一下没被吞掉（变成碰她，违反 I-194）",
+  "tests": [
+   "tests/i259-window-more-fold.test.ts"
+  ]
+ },
+ {
+  "id": "I259-8-fold-leaves-dots",
+  "part": "stage",
+  "file": "src/stage/window-controls/window-controls.css",
+  "find": "body.ub-folded #ub-sense-dots, ",
+  "replace": "",
+  "what": "小窗：全部收起后感知的小图标没收起（用户说不留点）",
+  "tests": [
+   "tests/i259-window-more-fold.test.ts"
+  ]
+ },
+ {
+  "id": "I259-9-fold-leaves-more-panel",
+  "part": "stage",
+  "file": "src/stage/window-controls/window-controls.css",
+  "find": "body.ub-folded #ub-more-panel, ",
+  "replace": "",
+  "what": "小窗：全部收起后“更多”面板没收起",
+  "tests": [
+   "tests/i259-window-more-fold.test.ts"
+  ]
+ },
+ {
+  "id": "I259-10-esc-keeps-more",
+  "part": "stage",
+  "file": "src/stage/window-controls/more-menu.ts",
+  "find": "escape(): boolean { if (!this.openNow) return false; this.close(); return true; }",
+  "replace": "escape(): boolean { return false; }",
+  "what": "小窗：按 Esc 收不起“更多”面板",
+  "tests": [
+   "tests/i259-window-more-fold.test.ts"
+  ]
+ },
+ {
+  "id": "I259-11-dots-clickable",
+  "part": "stage",
+  "file": "src/stage/window-controls/window-controls.css",
+  "find": ".ub-sense-dots { position:absolute; top:9px; right:9px; z-index:27; display:flex; gap:3px; pointer-events:none; }",
+  "replace": ".ub-sense-dots { position:absolute; top:9px; right:9px; z-index:27; display:flex; gap:3px; pointer-events:auto; }",
+  "what": "小窗：平时的小图标能点到（点击穿透会被它挡住）",
+  "tests": [
+   "tests/i259-window-sense-strip.test.ts"
+  ]
+ },
+ {
+  "id": "I259-12-pill-unpainted",
+  "part": "stage",
+  "file": "src/stage/window-controls/window-controls.css",
+  "find": "background:#15222cf2; box-shadow:0 5px 18px #0004; backdrop-filter:blur(8px); opacity:var(--ub-fade); transition:opacity .18s; }",
+  "replace": "opacity:var(--ub-fade); transition:opacity .18s; }",
+  "what": "小窗：底栏的底不画出来，电话和说话框之间的缝成了会漏过去的洞（W1）",
+  "tests": [
+   "tests/i259-window-talk-bar.test.ts"
+  ]
+ },
+ {
+  "id": "I259-13-stop-needs-bar",
+  "part": "stage",
+  "file": "src/stage/window-controls/window-controls.css",
+  "find": "#stop-chat:not(.hidden) { opacity:1; pointer-events:auto;",
+  "replace": "#stop-chat:not(.hidden) { pointer-events:auto;",
+  "what": "小窗：她说话时停止键不自己出现（底栏没靠近时看不到）",
+  "tests": [
+   "tests/i259-window-talk-bar.test.ts"
+  ]
+ },
+ {
+  "id": "I259-14-english-lost",
+  "part": "stage",
+  "file": "src/stage/window-controls/texts.ts",
+  "find": "    '收起这排按钮': 'Hide these buttons',\n",
+  "replace": "",
+  "what": "小窗：新按钮（收起这排按钮）缺英文说明",
+  "tests": [
+   "tests/i259-window-registry.test.ts"
+  ]
+ },
+ {
+  "id": "I259-15-steps-ignore-needs",
+  "part": "stage",
+  "file": "shared/stage/window-ui-switches.ts",
+  "find": "result[step] = chosen[step] && (needs === null || result[needs]);",
+  "replace": "result[step] = chosen[step];",
+  "what": "小窗新界面：后一步不看前一步有没有开",
+  "tests": [
+   "tests/i259-window-switches.test.ts"
+  ]
+ },
+ {
+  "id": "I259-16-first-time-forgotten",
+  "part": "stage",
+  "file": "src/stage/window-controls/bottom-bar.ts",
+  "find": ": firstTime ? 'first' : 'base';",
+  "replace": ": 'base';",
+  "what": "小窗：第一次用时说话框里不写“在这里和她说话”",
+  "tests": [
+   "tests/i259-window-talk-bar.test.ts"
+  ]
+ },
+ {
+  "id": "I259-17-call-status-not-in-box",
+  "part": "stage",
+  "file": "src/stage/window-controls/bottom-bar.ts",
+  "find": "return phase === 'her' ? 'her' :",
+  "replace": "return phase === 'her' ? 'base' :",
+  "what": "小窗：她说话时，说话框占位里不显示通话状态",
+  "tests": [
+   "tests/i259-window-talk-bar.test.ts"
+  ]
+ },
+ {
+  "id": "I259-18-fold-list-forgets-panel",
+  "part": "stage",
+  "file": "src/stage/window-controls/fold-all.ts",
+  "find": "  '#ub-more-panel',\n",
+  "replace": "",
+  "what": "小窗：全部收起的名单漏了“更多”面板（改了名单没改样式，或反过来）",
+  "tests": [
+   "tests/i259-window-more-fold.test.ts"
+  ]
+ },
+ {
+  "id": "I259-20-esc-always-used",
+  "part": "stage",
+  "file": "src/stage/window-controls/panels.ts",
+  "find": "if (event.key !== 'Escape' || !shell.escape()) return false;",
+  "replace": "if (event.key !== 'Escape') return false; shell.escape();",
+  "what": "Esc 在没有面板开着时也被吃掉（别的东西收不到 Esc）",
+  "tests": [
+   "tests/i259-window-panels.test.ts"
+  ]
+ },
+ {
+  "id": "I259-21-two-panels-open",
+  "part": "stage",
+  "file": "src/stage/window-controls/panels.ts",
+  "find": "close: next.filter(key => key !== keep), fresh:",
+  "replace": "close: [], fresh:",
+  "what": "开新面板时不收旧面板（同时开着两个面板）",
+  "tests": [
+   "tests/i259-window-panels.test.ts"
+  ]
+ },
+ {
+  "id": "I259-22-camera-text-deleted",
+  "part": "stage",
+  "file": "src/stage/window-controls/panels.ts",
+  "find": "text.querySelector('small')?.classList.add('ub-long');",
+  "replace": "text.querySelector('small')?.remove();",
+  "what": "摄像头面板的长说明被删掉而不是折起来（隐私说明丢了）",
+  "tests": [
+   "tests/i259-window-panels.test.ts"
+  ]
+ },
+ {
+  "id": "I259-23-panel-too-tall",
+  "part": "stage",
+  "file": "src/stage/window-controls/window-panels.css",
+  "find": "width:auto; max-width:none; max-height:33.3vh; margin:0; box-sizing:border-box; overflow:auto; z-index:32;",
+  "replace": "width:auto; max-width:none; max-height:60vh; margin:0; box-sizing:border-box; overflow:auto; z-index:32;",
+  "what": "瘦身面板可以高过窗口的三分之一",
+  "tests": [
+   "tests/i259-window-panels.test.ts"
+  ]
+ },
+ {
+  "id": "I259-24-call-dot-twice",
+  "part": "stage",
+  "file": "src/stage/window-controls/window-controls.css",
+  "find": "body.ub-sense .voice-call-dot { display:none !important; }",
+  "replace": "body.ub-sense .voice-call-dot { display:block !important; }",
+  "what": "通话的绿点和右上的麦克风小图标同时显示（开着的感知出现两处）",
+  "tests": [
+   "tests/i259-window-one-place.test.ts"
+  ]
+ },
+ {
+  "id": "I259-25-narrow-folds-a-lit-sense",
+  "part": "stage",
+  "file": "src/stage/window-controls/narrow-fold.ts",
+  "find": "const order = [...keys].filter(key => !key.on).sort(",
+  "replace": "const order = [...keys].sort(",
+  "what": "窗口窄时开着的感知也被收进「更多」（开着的感知要永远看得见）",
+  "tests": [
+   "tests/i259-window-narrow.test.ts"
+  ]
+ },
+ {
+  "id": "I259-26-narrow-folds-important-first",
+  "part": "stage",
+  "file": "src/stage/window-controls/narrow-fold.ts",
+  "find": ".sort((a, b) => b.importance - a.importance);",
+  "replace": ".sort((a, b) => a.importance - b.importance);",
+  "what": "窗口窄时先收最重要的键（摄像头）而不是最不重要的",
+  "tests": [
+   "tests/i259-window-narrow.test.ts"
+  ]
+ },
+ {
+  "id": "I259-27-hint-fades-with-bar",
+  "part": "stage",
+  "file": "src/stage/window-controls/window-panels.css",
+  "find": "{ opacity:1 !important; pointer-events:auto !important; position:relative;",
+  "replace": "{ position:relative;",
+  "what": "通话提示又跟着说话栏一起淡出（看不见也点不到）",
+  "tests": [
+   "tests/i259-window-hint.test.ts"
+  ]
+ },
+ {
+  "id": "I259-28-icons-stay-over-strip",
+  "part": "stage",
+  "file": "src/stage/window-controls/window-controls.css",
+  "note1": "no-pet-ok: quotes the existing css class and element names of the small window",
+  "find": ".pet-toolbar.is-visible:not(.is-collapsed) ~ .ub-sense-dots { opacity:0; visibility:hidden; }",
+  "note2": "no-pet-ok: quotes the existing css class and element names of the small window",
+  "replace": ".pet-toolbar.is-visible:not(.is-collapsed) ~ .ub-sense-dots { opacity:1; }",
+  "what": "感知条出来时小图标不让开（开着的感知出现两处）",
+  "tests": [
+   "tests/i259-window-one-place.test.ts"
+  ]
+ },
+ {
+  "id": "I259-29-icons-hidden-when-strip-collapsed",
+  "part": "stage",
+  "file": "src/stage/window-controls/window-controls.css",
+  "note1": "no-pet-ok: quotes the existing css class and element names of the small window",
+  "find": ".pet-toolbar.is-collapsed ~ .ub-sense-dots { right:48px; }",
+  "note2": "no-pet-ok: quotes the existing css class and element names of the small window",
+  "replace": ".pet-toolbar.is-collapsed ~ .ub-sense-dots { opacity:0; }",
+  "what": "感知条折成「>」键时小图标也看不见（开着的感知哪里都看不到）",
+  "tests": [
+   "tests/i259-window-one-place.test.ts"
+  ]
+ },
+ {
+  "id": "I259-30-look-button-stray-row",
+  "part": "stage",
+  "file": "src/stage/window-controls/window-controls.css",
+  "note1": "no-pet-ok: quotes the existing css class and element names of the small window",
+  "find": ".pet-chat.ub-bar #pet-look-screen { grid-area:look; position:relative; margin:0 0 0 4px; }",
+  "note2": "no-pet-ok: quotes the existing css class and element names of the small window",
+  "replace": ".pet-chat.ub-bar #pet-look-screen { position:relative; margin:0 0 0 4px; }",
+  "what": "「给她看看屏幕」没有自己的格子，又掉进说话栏下面的一行把整条栏顶高",
+  "tests": [
+   "tests/i259-window-talk-bar.test.ts"
+  ]
+ },
+ {
+  "id": "I259-31-source-menu-covers-face",
+  "part": "stage",
+  "file": "src/stage/window-controls/window-panels.css",
+  "find": "top:auto !important; bottom:calc(var(--ub-panel-bottom) + var(--ub-hint-h, 0px)) !important;",
+  "replace": "bottom:calc(var(--ub-panel-bottom) + var(--ub-hint-h, 0px)) !important;",
+  "what": "选屏幕、窗口、麦克风的列表又挂在右上角盖住她的脸（它自己写的行内位置赢了）",
+  "tests": [
+   "tests/i259-window-panels.test.ts"
+  ]
+ },
+ {
+  "id": "I259-32-bar-never-folds",
+  "part": "stage",
+  "file": "src/stage/window-controls/narrow-fold.ts",
+  "find": "this.ports.after?.(); // round 3",
+  "replace": "// round 3",
+  "what": "窄窗口里说话栏不再折：「给她看看屏幕」等键占着地方，说话框被挤到没法写字",
+  "tests": [
+   "tests/i259-window-narrow-bar.test.ts"
+  ]
+ },
+ {
+  "id": "I259-33-talk-box-no-minimum",
+  "part": "stage",
+  "file": "src/stage/window-controls/window-panels.css",
+  "find": "grid-template-columns:auto minmax(76px, 1fr) auto auto auto;",
+  "replace": "grid-template-columns:auto minmax(0, 1fr) auto auto auto;",
+  "what": "说话框的最小宽度没了，别的键又能把它挤成一个字",
+  "tests": [
+   "tests/i259-window-narrow-bar.test.ts"
+  ]
+ },
+ {
+  "id": "I259-34-plan-ignores-minimum",
+  "part": "stage",
+  "file": "src/stage/window-controls/narrow-bar.ts",
+  "find": "if (talkWith(kept.length - folded.length, false) >= minTalk) break;",
+  "replace": "if (talkWith(kept.length - folded.length, false) >= 0) break;",
+  "what": "算说话栏时只要不超出就不折，说话框可以只剩几个像素",
+  "tests": [
+   "tests/i259-window-narrow-bar.test.ts"
+  ]
+ },
+ {
+  "id": "I259-35-fold-important-look-key-first",
+  "part": "stage",
+  "file": "src/stage/window-controls/narrow-bar.ts",
+  "find": "for (const key of [...kept].sort((a, b) => b.importance - a.importance)) {",
+  "replace": "for (const key of [...kept].sort((a, b) => a.importance - b.importance)) {",
+  "what": "说话栏先折更重要的「给她看看屏幕」，留下不常用的「让她看看我」",
+  "tests": [
+   "tests/i259-window-narrow-bar.test.ts"
+  ]
+ },
+ {
+  "id": "I259-36-phone-send-never-shrink",
+  "part": "stage",
+  "file": "src/stage/window-controls/narrow-bar.ts",
+  "find": "const compact = talkWith(left, false) < minTalk;",
+  "replace": "const compact = false;",
+  "what": "窗口窄到折完看看键还放不下时，电话和发送键不缩小，说话框被挤到不够宽",
+  "tests": [
+   "tests/i259-window-narrow-bar.test.ts"
+  ]
+ },
+ {
+  "id": "I259-37-folded-look-key-unlabeled",
+  "part": "stage",
+  "file": "src/stage/window-controls/narrow-bar.ts",
+  "find": "label.textContent = button.getAttribute('aria-label') || button.title; button.append(label);",
+  "replace": "label.textContent = ''; button.append(label);",
+  "what": "收进「更多」的看看键没有字，只剩一个认不出的图标",
+  "tests": [
+   "tests/i259-window-narrow-bar.test.ts"
+  ]
+ },
+ {
+  "id": "I259-38-level-and-hint-overlap",
+  "part": "stage",
+  "file": "src/stage/window-controls/window-panels.css",
+  "note1": "no-pet-ok: quotes the existing css class and element names of the small window",
+  "find": "body.ub-hint.ub-hint-busy .pet-chat.ub-bar>#pet-voice-state { display:none; }",
+  "note2": "no-pet-ok: quotes the existing css class and element names of the small window",
+  "replace":"body.ub-hint.ub-hint-busy .pet-chat.ub-bar>#pet-voice-state { display:block; }",
+  "what": "通话提示出现时音量那行不让位，两条叠在同一格里",
+  "tests": [
+   "tests/i259-window-hint-row.test.ts"
+  ]
+ },
+ {
+  "id": "I259-39-level-line-outranks-hint",
+  "part": "stage",
+  "file": "src/stage/window-controls/hint-above.ts",
+  "find": "return hintShown ? 'hint' : levelShown ? 'level' : null;",
+  "replace": "return levelShown ? 'level' : hintShown ? 'hint' : null;",
+  "what": "音量那行盖过了通话提示（要回答的问题被压住）",
+  "tests": [
+   "tests/i259-window-hint-row.test.ts"
+  ]
+ },
+ {
+  "id": "I259-40-tooltip-squeezed",
+  "part": "stage",
+  "file": "src/stage/window-controls/window-panels.css",
+  "note1": "no-pet-ok: quotes the existing css class and element names of the small window",
+  "find": "body.ub-sense .pet-tooltip { width:max-content;",
+  "note2": "no-pet-ok: quotes the existing css class and element names of the small window",
+  "replace":"body.ub-sense .pet-tooltip { width:auto;",
+  "what": "感知条的提示又被挤到贴着窗口边一字一行",
+  "tests": [
+   "tests/i259-window-narrow-bar.test.ts"
+  ]
+ },
+ {
+  "id": "I259-41-placeholder-cut-in-the-middle",
+  "part": "stage",
+  "file": "src/stage/window-controls/narrow-bar.ts",
+  "find": "return chain.find(text => textWidth(text, fontPx) <= room) ?? chain[chain.length - 1];",
+  "replace": "return chain[0];",
+  "what": "窄说话框里的提示词不换短的，被从中间截断",
+  "tests": [
+   "tests/i259-window-narrow-bar.test.ts"
   ]
  }
 ]

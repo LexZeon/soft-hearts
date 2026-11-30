@@ -4,7 +4,7 @@
  "slack": 4096,
  "hotspots": {
   "electron/main.ts": {
-   "bytes": 63616,
+   "bytes": 63592,
    "reason": "2026-11-17 baseline when the check was added"
   },
   "src/main.ts": {
@@ -16,8 +16,8 @@
    "reason": "2026-11-17 baseline when the check was added"
   },
   "electron/safety/preload.ts": {
-   "bytes": 36914,
-   "reason": "2026-11-24 2026-11-24 (docs/claude/2026-11-24-voice-keep.md): one typed entry, voiceKeep (one request object, controls only), for the dev-only keep-her-voice switch in the control window's developer area; the preload is one explicit whitelist object and cannot be split. The handler answers {available:false} on stable and packaged builds"
+   "bytes": 37094,
+   "reason": "2026-11-28: rememberGreeting forwards its one mode argument (+8, docs/claude/2026-11-28-first-greeting-race.md); and (docs/claude/2026-11-28-i246-shared-pieces.md): three typed entries on one line, getAgentKey / setAgentKey / clearAgentKey (control window only), for the API-key panel of an edition whose chat agent signs in with a key; the preload is one explicit whitelist object and cannot be split. The host answers only { stored, wanted }, never the key"
   }
  },
  "handlers": {

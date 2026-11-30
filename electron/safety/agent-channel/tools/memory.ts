@@ -5,7 +5,14 @@ import type { AgentRecyclePart, AgentRecycleSummary } from '../../../../shared/s
 import { AgentToolError, type AgentCallContext, type AgentToolDefinition } from '../registry';
 import { argsObject, cardId, noArgs, oneOf } from '../validate';
 import { title, unavailable, type ToolContext } from './common';
-import { ASSISTANT_NAME } from '../../../../shared/foundation/assistant-name';
+import { SLOT_AGENTS } from '../../../../shared/foundation/edition.mjs';
+import { DATA_MAP } from '../../../foundation/data-map';
+
+/** 2026-11-26 sweep: what has its copy in the bin but is still in its place (it could not be removed), by the data map's names. */
+export function leftInPlaceMessage(rows: readonly string[]): string {
+  const names = [...new Set(rows.map(id => DATA_MAP.find(row => row.id === id)?.label ?? '').filter(Boolean))];
+  return `${names.length ? names.join('、') : '有一部分'}没能从原处删掉：回收站里有一份，原处的还在，她仍然记得；可以稍后再删一次。`;
+}
 
 export function memoryTools(context: ToolContext): AgentToolDefinition<any, any>[] {
   const { bridge, card, targetCardStill } = context;
@@ -15,7 +22,7 @@ export function memoryTools(context: ToolContext): AgentToolDefinition<any, any>
       // I-025: deletion needs the user's own words (confirm tier; 三方互通 is always on for this tool).
       // 敏感操作弹窗 (2026-11-12): deleting always opens the dialog, after the user's words.
       name: 'delete_memories', title: title('delete_memories'), tier: 'confirm', interconnectOnly: true, alwaysConfirm: true,
-      confirmation: (target: { name: string; parts: AgentRecyclePart[] }) => ({ title: `${ASSISTANT_NAME} 请求删除「${target.name}」的记忆`,
+      confirmation: (target: { name: string; parts: AgentRecyclePart[] }) => ({ title: `${SLOT_AGENTS.channel.name} 请求删除「${target.name}」的记忆`,
         detail: `${target.parts.map(part => part === 'chat' ? '聊天记忆' : '画像和日记').join('、')}会先进回收站，${bridge.memories?.days() ?? 7} 天内可以找回。` }),
       wordsItem: (target: { parts: AgentRecyclePart[] }) => ({ item: 'delete_memories', value: target.parts.join(',') }),
       validate: raw => {
@@ -47,9 +54,13 @@ export function memoryTools(context: ToolContext): AgentToolDefinition<any, any>
         return {
           character: { id: target.id, name: target.name },
           recycled: outcome.entries.map(entry => ({ entryId: entry.id, part: entry.part, label: entry.label, expiresAt: new Date(entry.expiresAt).toISOString() })),
-          nothingToDelete: outcome.empty, failed: outcome.failed,
+          nothingToDelete: outcome.empty, failed: outcome.failed, ...(outcome.notRemoved?.length ? { notRemoved: outcome.notRemoved } : {}),
           note: `没有永久删除：在回收站里留 ${memories.days()} 天，期间可以用 restore_memories 或 undo_last_action 找回，到期才清理。`
-            + (outcome.failed.length ? ' 有一部分没能放进回收站，所以那部分没有删除。' : ''),
+            + (outcome.failed.length ? ' 有一部分没能放进回收站，所以那部分没有删除。' : '')
+            + (outcome.notRemoved?.length ? ` ${leftInPlaceMessage(outcome.notRemoved)}` : '')
+            + (outcome.herWriting ? ' 她自己写的回顾、日记和笔记没有动，里面可能还提到这些聊天；可以告诉用户去画像页的日记和回顾里自己删。' : ''),
+          // 2026-11-26 (owner: "可以，提示一句"): tell the user once; nothing of hers was deleted or marked.
+          ...(outcome.herWriting ? { herWritingMayMention: true } : {}),
         };
       },
     },
@@ -57,7 +68,7 @@ export function memoryTools(context: ToolContext): AgentToolDefinition<any, any>
       // I-077 step 2: the songs she recognises (a few numbers each, no audio, no titles). Clearing is a delete: the user's own words (confirm tier,
       // 三方互通 always on for this tool), and the undo puts the same numbers back. Nothing reads them out: the channel can only clear.
       name: 'clear_song_memory', title: title('clear_song_memory'), tier: 'confirm', interconnectOnly: true, alwaysConfirm: true, validate: noArgs,
-      confirmation: () => ({ title: `${ASSISTANT_NAME} 请求清除她记得的歌`, detail: '她认得的常放的歌会全部忘掉（只是每首歌前奏的几个数，不是声音，也没有歌名）；之后要重新听过几遍才会再认得。' }),
+      confirmation: () => ({ title: `${SLOT_AGENTS.channel.name} 请求清除她记得的歌`, detail: '她认得的常放的歌会全部忘掉（只是每首歌前奏的几个数，不是声音，也没有歌名）；之后要重新听过几遍才会再认得。' }),
       wordsItem: () => ({ item: 'clear_song_memory', value: null }),
       prepare: () => { if (!bridge.songs) throw unavailable('这个版本还没有她记得歌的功能。'); return null; },
       noticeDetail: () => '她记得的歌被清除了',
@@ -95,7 +106,9 @@ export function memoryTools(context: ToolContext): AgentToolDefinition<any, any>
         const outcome = await bridge.memories!.restore(entry.id, context.check);
         return { restored: { characterName: entry.characterName, part: entry.part, label: entry.label },
           ...(outcome.replaced ? { replaced: { entryId: outcome.replaced.id, label: outcome.replaced.label,
-            note: '她在删除之后又记了新的画像或日记；那一份没有丢，换进了回收站。' } } : {}) };
+            note: '她在删除之后又记了新的画像或日记；那一份没有丢，换进了回收站。' } } : {}),
+          // 2026-11-26: in 「你生活里的人和事」 the user had decided otherwise about some merged names since the chat was deleted: his newer decision stayed.
+          ...(outcome.said?.includes('people-newer-decision') ? { note: '「你生活里的人和事」里，有几个合并过的叫法用户后来另有决定，保留了他新的决定，那几个没有改回去。' } : {}) };
       },
     },
   ];

@@ -68,6 +68,8 @@ test('every file under electron/ that builds a stream-json session argv is a lis
   const sessionArgv = /['"]--(?:output|input)-format['"]/;
   const found: string[] = [];
   for (const file of await sourceFiles('electron')) {
+    // Another agent's chat block builds its own program's command line (I-246); Claude Code's peer settings are not its own.
+    if (/^electron\/brain\/chat-slot\/(?!claude-code\/)[^/]+\//.test(file)) continue;
     const text = await readFile(path.join(ROOT, file), 'utf8');
     if (sessionArgv.test(text)) found.push(file);
     // Settings only through the helper: no builder writes its own --settings flag.

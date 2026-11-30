@@ -13,9 +13,9 @@ import { argsObject, cardId, noArgs, oneOf } from '../validate';
 import { title, unavailable, invalidInput, type ToolContext } from './common';
 import { type PaidVoice, PROVIDER_LABEL, paidVoice } from './setting-values';
 import {
-  characterVoiceConfirmation, characterVoiceRequest, characterVoiceRows, characterVoiceSpends, drama3View, isPaidProvider, type CharacterVoiceChoice, type CharacterVoiceRequest,
+  characterVoiceConfirmation, characterVoiceRequest, characterVoiceRows, characterVoiceSpends, drama3View, isPaidProvider, previewVoice, type CharacterVoiceChoice, type CharacterVoiceRequest,
 } from './voice-spend';
-import { ASSISTANT_NAME } from '../../../../shared/foundation/assistant-name';
+import { SLOT_AGENTS } from '../../../../shared/foundation/edition.mjs';
 
 const CHARACTER_VOICE_CHOICES: readonly CharacterVoiceChoice[] = ['system', 'bailian', 'fish', 'default'];
 /**
@@ -217,16 +217,17 @@ export function voiceTools(context: ToolContext): AgentToolDefinition<any, any>[
     },
     {
       name: 'voice_preview', title: title('voice_preview'), tier: 'confirm', validate: noArgs,
-      prepare: () => { controlsReady(false); return paidVoice(bridge.settings()); },
+      // T-653: the voice the 「试听」 click plays (hers, resolved as the button does), not the default for new characters.
+      prepare: () => { controlsReady(false); return previewVoice(bridge.settings(), bridge.characters()); },
       // 敏感操作弹窗 (2026-11-12): a paid voice's preview is spending: the dialog as well. The free system voice keeps the words-only path.
       alwaysConfirmFor: (provider: PaidVoice) => provider !== 'system',
       confirmation: (provider: PaidVoice) => ({
-        title: `${ASSISTANT_NAME} 请求试听语音`,
+        title: `${SLOT_AGENTS.channel.name} 请求试听语音`,
         detail: `${PREVIEW_DETAIL[provider]}\n试听内容：“${PREVIEW_LINE}”`,
       }),
       noticeDetail: (provider: PaidVoice) => PREVIEW_NOTICE[provider],
       run: (provider: PaidVoice, context: AgentCallContext) => {
-        if (paidVoice(bridge.settings()) !== provider) throw unavailable('语音方案在确认之后变了，已取消。');
+        if (previewVoice(bridge.settings(), bridge.characters()) !== provider) throw unavailable('语音方案在确认之后变了，已取消。');
         if (!rendererAction({ kind: 'voice-preview' }, context)) throw unavailable('控制窗口尚未就绪。');
         return { requested: true, provider };
       },

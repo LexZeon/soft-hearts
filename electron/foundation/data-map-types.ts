@@ -51,6 +51,16 @@ export type AgentDeletePolicy =
  */
 export type RecyclePolicy = 'take' | 'items' | 'skip' | 'stays';
 
+/**
+ * I-255 (the development build is where they live, stable is the fallback): when stable is upgraded to the same build as the development
+ * channel, what goes one way from the development profile to stable (scripts/experience/carry-her-over.mjs, docs/claude/2026-11-28-i255-carry-her-over.md).
+ *  - 'hers': her (cards, chat memory, diary, profile, familiarity, her notes, mood, her own time, what she left for the user): carried.
+ *  - 'app': the app's own (settings, windows, switches, channels, caches, logs, sensing state): each profile keeps its own.
+ *  - 'bound': holds something encrypted with this profile's own key (safeStorage, wrapped in the profile's Local State): never carried,
+ *    it would not decrypt under another profile's key, and the voiceprint and face enrolment are the most sensitive things kept.
+ */
+export type CarryPolicy = 'hers' | 'app' | 'bound';
+
 /** (d) Character card export. */
 export type CardExportPolicy = 'included' | 'never';
 /** (f) Diagnostics. */
@@ -82,6 +92,8 @@ export interface DataStoreRow {
   readonly diaryCleared?: boolean;
   readonly agentDelete: AgentDeletePolicy;
   readonly cardExport: CardExportPolicy;
+  /** I-255: carried from the development profile to stable at a same-version upgrade (see CarryPolicy). */
+  readonly carry: CarryPolicy;
   /** In scripts/experience/backup-profile.mjs's copy. */
   readonly backup: boolean;
   readonly diagnostics: DiagnosticsPolicy;

@@ -123,6 +123,7 @@ export class UnboundWindowStage extends WindowStageEnv implements StageSurface {
     style = 0, private readonly random: () => number = Math.random, grants: WindowPreviewGrants | null = null) {
     super();
     this.motions = new WindowMotions(host, () => this.motionEnv());
+    this.motions.hostCues = !grants; // the control window's preview never does what the host's cues ask (she is not there)
     this.motions.mouth.talkingFace = (name, holdS) => this.showExpression(name, { holdS, onset: 'quick' }).ok; // I-175: a pout while she speaks
     this.ownLife = windowOwnLifeFor(options, this.face, () => this.motions.gatesChanged(true, false)); // batch 6; the dance starts: an automatic body motion hands back
     this.face.onBlushCue = state => this.options.onBlushCue?.(state); // 体验记录 'blush-stage': the old stage's wiring (stage-wiring.ts onBlushCue)

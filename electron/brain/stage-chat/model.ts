@@ -6,7 +6,8 @@
  * Nothing else in electron/brain/stage-chat/ knows Claude's arguments or events.
  */
 import os from 'node:os';
-import { streamClaude, type ClaudeTask, type ClaudeUsage } from '../claude';
+import type { ClaudeTask, ClaudeUsage } from '../claude';
+import { smallCall } from '../small-call'; // I-246 step 4: the small-call socket
 
 /** The decision always asks the small model. */
 export const CHIME_DECISION_MODEL = 'haiku';
@@ -32,11 +33,11 @@ async function once(model: string, systemPrompt: string, prompt: string, signal:
 }
 
 /** Her decision's raw answer (electron/brain/stage-chat/facts.ts parseChimeDecision reads it). */
-export function chimeDecisionWithClaude(prompt: string, signal: AbortSignal, stream: ChimeStream = streamClaude): Promise<string> {
+export function chimeDecisionWithClaude(prompt: string, signal: AbortSignal, stream: ChimeStream = smallCall): Promise<string> {
   return once(CHIME_DECISION_MODEL, CHIME_DECISION_SYSTEM_PROMPT, prompt, signal, stream);
 }
 
 /** Her line's raw answer (shared/senses/sense-router.ts parseSenseLine reads it). `model`: the chat model setting as stored. */
-export function chimeLineWithClaude(prompt: string, model: string, signal: AbortSignal, stream: ChimeStream = streamClaude): Promise<string> {
+export function chimeLineWithClaude(prompt: string, model: string, signal: AbortSignal, stream: ChimeStream = smallCall): Promise<string> {
   return once(model, CHIME_LINE_SYSTEM_PROMPT, prompt, signal, stream);
 }

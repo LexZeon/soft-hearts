@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { platformTarget, pinnedPnpm, checkNode, findOnPath, setupPlan, applicationEnvironment, packagingArguments, findUnixClaude, claudeVersion, claudeNextStep, findOtherAgents, otherAgentHint, OTHER_AGENTS } from '../scripts/setup-platform.mjs';
+import { skipUnlessClaudeCode } from './helpers/edition-skips';
 
 test('release architecture matrix includes native Windows x64 and both macOS architectures', () => {
   for (const [os, arch] of [['win32','x64'],['win32','arm64'],['darwin','arm64'],['darwin','x64'],['linux','x64']]) assert.equal(platformTarget(os,arch).arch,arch);
@@ -52,7 +53,7 @@ const fakeIo = executables => ({
   stat: async f => { if (!executables.includes(f)) throw new Error('ENOENT'); return { isFile: () => true }; },
   access: async () => undefined,
 });
-test('Claude Code on PATH is found; PATH wins over install folders; CLAUDE_PATH wins over PATH', async () => {
+test('Claude Code on PATH is found; PATH wins over install folders; CLAUDE_PATH wins over PATH', { skip: skipUnlessClaudeCode('chat') }, async () => {
   const onPath = path.posix.resolve('/opt/tools/claude');
   const local = '/home/u/.local/bin/claude';
   const io = fakeIo([onPath, local, '/explicit/claude']);

@@ -25,7 +25,7 @@ export interface PanelPlacePorts {
 
 const NONE: DefaultPlaceLook = { set: false, here: false };
 
-export function panelPlace(ports: PanelPlacePorts): { look(): DefaultPlaceLook; set(on: boolean): Promise<DefaultPlaceLook> } {
+export function panelPlace(ports: PanelPlacePorts): { look(): DefaultPlaceLook; set(on: unknown): Promise<DefaultPlaceLook> } {
   const row = (action: PanelPlaceRow['action'], outcome: PanelPlaceRow['outcome']) => { try { ports.journal?.({ type: 'default-place', action, outcome }); } catch { /* the journal never stops a click */ } };
   /** True when everything written reached the disk (a keeper without `persisted` writes nothing it can lose; a disk that does not answer in time counts as not written). */
   const onDisk = async (places: PanelPlaces): Promise<boolean> => {
@@ -36,6 +36,8 @@ export function panelPlace(ports: PanelPlacePorts): { look(): DefaultPlaceLook; 
   return {
     look: () => { try { return ports.places()?.look() ?? NONE; } catch { return NONE; } },
     async set(on) {
+      // T-661 (2026-11-27): only an explicit boolean keeps or clears; a wrong type from the page changes nothing and writes no row (as I-209's company row).
+      if (typeof on !== 'boolean') { try { return ports.places()?.look() ?? NONE; } catch { return NONE; } }
       let places: PanelPlaces | null = null;
       try { places = ports.places(); } catch { /* none */ }
       if (!places) { row(on ? 'keep' : 'clear', 'not-out'); return { ...NONE, refused: 'not-out' }; }

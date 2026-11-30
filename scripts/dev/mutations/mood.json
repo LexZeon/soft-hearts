@@ -1104,6 +1104,39 @@
   ]
  },
  {
+  "id": "L02-1-blush-flush",
+  "part": "mood",
+  "file": "electron/mood/blush-calibration.ts",
+  "find": "        await flushFile(temporary); // L-02\n",
+  "replace": "",
+  "what": "L-02 #1：脸红校准改名前不落盘",
+  "tests": [
+   "tests/l02-power-cut-flush.test.ts"
+  ]
+ },
+ {
+  "id": "L02-1-mood-flush",
+  "part": "mood",
+  "file": "electron/mood/mood.ts",
+  "find": "      await flushFile(temp); // L-02: at most once a second (scheduleSave), off the main thread\n",
+  "replace": "",
+  "what": "L-02 #1：心情状态改名前不落盘，断电后 mood-state.json 变空，心情从此无法保存",
+  "tests": [
+   "tests/l02-power-cut-flush.test.ts"
+  ]
+ },
+ {
+  "id": "L02-1-fatigue-flush",
+  "part": "mood",
+  "file": "electron/mood/fatigue-host.ts",
+  "find": "await flushFile(temp); await rename(temp, this.file);",
+  "replace": "await rename(temp, this.file);",
+  "what": "L-02 #1：疲倦状态改名前不落盘",
+  "tests": [
+   "tests/l02-power-cut-flush.test.ts"
+  ]
+ },
+ {
   "id": "ASAR-archive-branch",
   "part": "mood",
   "file": "electron/mood/blush-calibration.ts",
@@ -1134,6 +1167,17 @@
   "what": "普通模型文件在读的过程中被改了也照样算出身份（不再前后核对一次）",
   "tests": [
    "tests/asar-model-identity.test.ts"
+  ]
+ },
+ {
+  "id": "HS12-reactions-warm-anyway",
+  "part": "mood",
+  "file": "electron/mood/reactions/wiring.ts",
+  "find": "  return !wiring.ask && keepsWarm;",
+  "replace": "  return !wiring.ask;",
+  "what": "小调用那一块不留待命进程时，反应判断照样自己起一个（绕过小调用插口）",
+  "tests": [
+   "tests/fake-agent-chat.test.ts"
   ]
  }
 ]

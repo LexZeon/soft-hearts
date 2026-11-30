@@ -22,3 +22,13 @@ export class ReadCancelCauses {
   /** A new reply's reading begins: a cause noted for an older one does not carry over. */
   clear(): void { this.cause = null; }
 }
+
+/**
+ * L-03: the reason a reading window gives the host when it gives up a reading (IPC cancelReplySpeech's second argument). A closed word is taken
+ * as sent; null means "no host cause" (the window's own reading record carries it); nothing, or anything else, is an older window or a stray
+ * value, which meant "the bubble would not show" before, so: error.
+ */
+export function windowCancelCause(by: unknown): ReadingCancelBy | undefined {
+  if (by === null) return undefined;
+  return (READING_CANCEL_BYS as readonly unknown[]).includes(by) ? by as ReadingCancelBy : 'error';
+}

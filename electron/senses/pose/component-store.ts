@@ -20,6 +20,7 @@ import { copyFile, lstat, mkdir, readdir, readFile, rename, rm, stat, writeFile 
 import path from 'node:path';
 import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
+import { STABLE_PROFILE_FOLDER } from '../../../scripts/lib/app-identity.mjs';
 import {
   ComponentVerifyError, extractTarGz, extractZipFile, findZipDirectory, inflateZipEntry, parseZipEntries, pickZipEntry, verifyFile, zipEntrySpan,
 } from './archive';
@@ -79,7 +80,7 @@ function safeRelative(rel: string): string {
 /** Where components live on this computer; null when there is no per-user local app-data folder. */
 export function defaultComponentRoot(env: NodeJS.ProcessEnv = process.env): string | null {
   const local = env.LOCALAPPDATA;
-  return local && path.isAbsolute(local) ? path.join(local, 'soft-hearts-claude', 'components') : null;
+  return local && path.isAbsolute(local) ? path.join(local, STABLE_PROFILE_FOLDER, 'components') : null;
 }
 
 export class PoseComponentStore {

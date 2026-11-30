@@ -34,7 +34,7 @@ import { ambientDisplayedComments } from './senses-wiring';
 import { testNotes } from './initiative-wiring';
 import { userProfilePanel } from './memory-wiring';
 import { characterName, characterState, chatContext } from './cards-wiring';
-import { openingGreetingFor, presentGreeting } from './greeting-wiring'; // 2026-11-25
+import { greetingHold, openingGreetingFor, presentGreeting } from './greeting-wiring'; // 2026-11-25
 import { petUI } from './pet-window-wiring';
 import { codexTasks } from './control-window-wiring';
 import { refilledRowsFor, rememberRefilledRows, shownReplyText, speechBeats } from './speech-beats-wiring'; // 边说边演
@@ -197,8 +197,8 @@ export function wireDocumentVisibility(): void {
     } else if (hostVisible && replyPresentation.canPresent(activeChat)) petUI?.refreshAnswerReader(reply, !!activeChat);
   });
 }
-export function showCharacterGreeting(remember: boolean): void { // src/wiring/greeting-wiring.ts
-  const greeting = presentGreeting();
+export function showCharacterGreeting(remember: boolean, deferArchive = false): void { // src/wiring/greeting-wiring.ts
+  const greeting = presentGreeting(deferArchive);
   if (greeting && remember) history = [{ role: 'assistant', content: greeting }];
 }
 export function rememberInitiative(message: VisionInitiative): void {
@@ -306,6 +306,7 @@ export async function sendChat(bypassSuggestion = false, look: boolean | 'me' = 
     const shared = await timed('look', window.desktop.sharedAttachments(lookHint(content, look)));
     if (activeChat !== id) return drop('superseded');
     shots = turnAttachments(shots, shared);
+    greetingHold.flush(history.length > 1); // I-252
     const profile = userProfilePanel?.messageExpectation();
     await window.desktop.chat({
       id,
@@ -401,7 +402,7 @@ export function clearChat(broadcast = true, greeting = false, keepDraft = false)
   renderAttachments();
   $("messages").replaceChildren();
   text("chat-state", uiText("新对话已开始"));
-  if (greeting) showCharacterGreeting(true);
+  if (greeting) showCharacterGreeting(true, true); // I-252: archived at the first send
   if (broadcast) chatChannel.postMessage({ type: 'clear', greeting, cancelledId, context: chatContext(), ...(keepDraft ? { keepDraft: true as const } : {}) });
 }
 export function beginChat(chat: ChatStarted, voice = false): void {

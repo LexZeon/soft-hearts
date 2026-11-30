@@ -11,11 +11,15 @@ import type { SharedAudioOutput } from '../audio-output';
 import { decodeCue } from '../../initiative';
 import { fallbackUtteranceLang, pickSystemVoice } from '../voice-language';
 import { uiText } from '../../foundation/ui-language';
+import { t } from '../../../shared/foundation/ui-language';
 import { CallFillerScheduler, type CallFillerPlayer } from './filler-scheduler';
 import { CallTurnClock } from './turn-clock';
 import { FillerMouthSignal } from './filler-mouth';
 import { CallMicAdvisor, localCallDeviceStorage, readPageDevices, type CallBarPorts } from './call-mic'; // I-177: the call's ears
 import { CallDeviceBar } from './call-devices-card';
+import { CallBarQueue } from './call-bar-queue'; // I-258: the hints take turns
+import { CALL_DEVICES_KNOBS } from '../../../shared/behaviors/call-devices/knobs';
+import { callStatusLine } from './call-status-line';
 import { CallDuck, callKnobsFor } from './call-duck'; // I-177 batch 2: 先侧耳听，再判断
 
 interface CallApi {
@@ -40,6 +44,10 @@ export interface CallControlsOptions {
   notify(message: string, error?: boolean): void;
   /** I-177 seam: Claude's judgement of a NEW device set (stripped names only; one ask per set). Absent: the keyword verdict alone. */
   askDevices?(devices: { inputs: string[]; outputs: string[] }): Promise<unknown>;
+  /** I-259: the call's state for the new talk bar (the status goes into the talk box). Absent: nothing. */
+  onBarState?(state: { inCall: boolean; herTurn: boolean; waiting: boolean }): void;
+  /** I-259 step 1: the new talk bar shows 「等待麦克风就绪…」 itself, so the line below the chat does not. */
+  foldWaiting?(): boolean;
 }
 
 /** The short sounds in her current voice: cached clips (a paid voice) or the free system voice saying the fixed text. */
@@ -111,7 +119,11 @@ export class CallControls {
   private mark: HTMLElement | null = null;
   private dot: HTMLElement | null = null;
   private busy = false;
-  private bar: CallBarPorts | null = null;
+  private bar: CallBarQueue | null = null;
+  /** I-258: she is speaking now (the line beside the button says so), and the user's first turn of this call was heard. */
+  private herTurn = false;
+  private waiting = false;
+  private userSpoke = false;
   /** I-177: the devices the call sees (priority list, hint, suggestion card). Present after init(). */
   advisor: CallMicAdvisor | null = null;
   /** I-177 batch 2: what this call plays on (null until the names were read): headphones lower the talking-over-her gate. */
@@ -156,7 +168,9 @@ export class CallControls {
       dot.className = 'voice-call-dot'; dot.hidden = true; dot.title = uiText(VOICE_CALL_TEXT.listening); dot.setAttribute('aria-label', uiText(VOICE_CALL_TEXT.listening));
       document.body.append(dot);
     }
-    const bar: CallBarPorts = this.bar = slot ? new CallDeviceBar(slot) : { line() {}, card() {}, clear() {} };
+    const queue = this.bar = new CallBarQueue({ inner: slot ? new CallDeviceBar(slot) : { line() {}, card() {}, clear() {} }, timers: { set: (callback, ms) => setTimeout(callback, ms), clear: handle => clearTimeout(handle as ReturnType<typeof setTimeout>) },
+      noticeMs: CALL_DEVICES_KNOBS.noticeShowMs, settleMs: CALL_DEVICES_KNOBS.settleMs });
+    const bar: CallBarPorts = queue;
     this.advisor = new CallMicAdvisor({ read: readPageDevices, storage: localCallDeviceStorage(), now: () => Date.now(), bar, ask: this.options.askDevices,
       wait: ms => new Promise(resolve => setTimeout(resolve, ms)), said: text => this.options.notify(uiText(text)) });
     try { navigator.mediaDevices?.addEventListener('devicechange', () => { void this.advisor?.devicesChanged().then(reading => { if (reading && this.inCall) { this.output = reading.output; this.options.media()?.setCall(callKnobsFor(this.output)); } }); this.options.audio.sinkChanged(); }); } catch { /* no device events */ } // I-177 batch 2: an unplugged output → back to the default
@@ -170,6 +184,8 @@ export class CallControls {
   async micChoice(): Promise<{ deviceId: string | null; labelsKnown: boolean }> {
     return this.advisor ? this.advisor.choice() : { deviceId: null, labelsKnown: true };
   }
+  /** I-258: the queue the call's hints go through (one at a time). */
+  get hintQueue(): CallBarQueue | null { return this.bar; }
   get inCall(): boolean { return this.view.on && this.view.owner === this.options.windowKind; }
   /** Unbound v1 step 3: this is the call's window and she is out, so it reads her call replies although its page is hidden. */
   get readsOut(): boolean { return callReadsOut(this.view, this.options.windowKind); }
@@ -189,12 +205,13 @@ export class CallControls {
     // Unbound v1 step 3: listening for her name (no call yet) listens as in a call; the host lets only words with her name through.
     if (!now) this.output = null;
     this.options.media()?.setCall(now ? callKnobsFor(this.output) : !view.on && view.wake === this.options.windowKind ? VOICE_CALL_KNOBS : null);
+    if (!was && now) { this.userSpoke = false; this.herTurn = false; this.bar?.connected(); } // I-258: no hint until the first turn is done
     if (!was && now) void this.advisor?.callStarted().then(reading => { // the hint, the note, at most one question; never blocks the call
       if (!reading || !this.inCall) return;
       this.output = reading.output; this.options.media()?.setCall(callKnobsFor(this.output)); // batch 2: headphones (no echo) lower the gate
     });
     if (was && !now) {
-      this.bar?.clear(); this.duck.reset();
+      this.bar?.hangUp(); this.herTurn = false; this.waiting = false; this.duck.reset();
       this.scheduler.reset(); this.clock.flush(); this.player.clips.clear(); this.clipsKey = '';
       if (view.ended && view.ended !== 'user') this.options.notify(uiText(VOICE_CALL_TEXT.ended[view.ended]));
     }
@@ -254,16 +271,27 @@ export class CallControls {
   /** I-177 batch 2: her reading was stopped in this window (a clear sentence or a stop word reached her). */
   readingStopped(): void { this.duck.stopped(); }
   /** The recognized text of the user's turn reached this window. */
-  text(): void { if (this.inCall) this.clock.text(); }
+  text(): void { if (this.inCall) { this.clock.text(); this.userSpoke = true; } }
   /** The first characters of her reply arrived. */
   firstChar(): void { if (this.inCall) { this.clock.firstChar(); this.scheduler.answered(); } }
   /** Her whole reply has been written. */
-  replyDone(): void { if (this.inCall) this.clock.replyDone(); }
+  replyDone(): void { if (this.inCall) { this.clock.replyDone(); if (this.userSpoke) this.bar?.firstTurnDone(); } }
   /** Her reply's reading is about to sound (loading) or sounds (true). */
   replySound(sounding: boolean): void {
     if (!this.inCall) return;
     this.scheduler.replySounding();
     if (sounding) this.clock.firstSound();
+  }
+
+  /**
+   * I-258: the voice status line (below the chat) in the small window. In a call it stays quiet; the line beside the button says
+   * 「在听」 or 「她在说话」 instead (src/voice/voice-call/call-status-line.ts). Returns what the status line shows.
+   */
+  voiceLine(message: string): string {
+    const line = callStatusLine({ merge: this.inCall && this.options.windowKind === 'pet', message, herTurnText: t('voice.capture.callReading'), listeningText: t('voice.capture.listening'), // no-pet-ok: the window-kind value
+      waitingText: t('voice.capture.waiting'), foldWaiting: this.options.foldWaiting?.() === true });
+    if (this.inCall && (this.herTurn !== line.herTurn || this.waiting !== (line.waiting === true))) { this.herTurn = line.herTurn; this.waiting = line.waiting === true; this.render(); }
+    return line.show;
   }
 
   private render(): void {
@@ -273,7 +301,8 @@ export class CallControls {
       this.button.classList.toggle('is-on', on); this.button.disabled = this.busy;
       this.button.setAttribute('aria-pressed', String(on));
     }
-    if (this.mark) { this.mark.hidden = !on; this.mark.textContent = on ? uiText(VOICE_CALL_TEXT.listening) : ''; }
+    if (this.mark) { this.mark.hidden = !on; this.mark.textContent = on ? uiText(this.herTurn ? VOICE_CALL_TEXT.herTurn : VOICE_CALL_TEXT.listening) : ''; this.mark.title = on ? uiText(VOICE_CALL_TEXT.title) : ''; }
     if (this.dot) this.dot.hidden = !on;
+    this.options.onBarState?.({ inCall: this.inCall, herTurn: this.herTurn, waiting: this.inCall && this.waiting });
   }
 }

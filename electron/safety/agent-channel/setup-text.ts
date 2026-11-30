@@ -1,10 +1,15 @@
 // Registration text for the control window. Pure, so it is tested without Electron.
+import { EDITION, isDevelopmentProfile } from '../../../shared/foundation/edition.mjs';
 
 export interface ShimLaunch { command: string; args: string[]; env: Record<string, string> }
 
-/** The stable and development builds have separate profiles, pipes and tokens, so each registers under its own name. */
+/**
+ * The stable and development builds have separate profiles, pipes and tokens, so each registers under its own name. I-246 step 3:
+ * the development name is for the edition file's development profile folder (Windows rules: case and trailing dots do not count);
+ * every other folder (the stable profile, a test profile) gets the stable name. Until step 3 any folder ending in "-dev" counted.
+ */
 export function agentServerName(profileDirectory: string): string {
-  return /-dev$/i.test(profileDirectory.replace(/[\\/]+$/u, '').split(/[\\/]/u).pop() ?? '') ? 'soft-hearts-next-dev' : 'soft-hearts-next';
+  return isDevelopmentProfile(profileDirectory) ? EDITION.product.channelServers.development : EDITION.product.channelServers.stable;
 }
 
 /**

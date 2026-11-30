@@ -32,7 +32,7 @@ function fixture(options: { chatSettlesAfterMs?: number } = {}) {
   const names = ['appJournal', 'appSession', 'localAsr', 'faceCheck', 'singleEmojiCues', 'singleEmojiWindow', 'companionCommands', 'userProfileSource',
     'diaryWriter', 'herNote', 'movingMemory', 'reviewWriter', 'userProfileManagement', 'textMemorialHost', 'r20ProactiveOffers', 'petWindowDrag', 'petPresentation',
     'unboundEntry', 'unbound', 'unboundTyping', 'unboundCards', 'controlAwake', 'fatigueActivity', 'speechPlaybackActivity', 'clearVisionContext', 'screen', 'stopSystemAudio', 'speechRuntime',
-    'codexTasks', 'petReply', 'motionLibrary', 'asrTask', 'voiceCall', 'voiceHost', 'media', 'mediaChanged', 'proactiveVision', 'innerLoopHost', 'keepsake',
+    'codexTasks', 'petReply', 'motionLibrary', 'asrTask', 'voiceCall', 'voiceHost', 'media', 'mediaChanged', 'proactiveVision', 'innerLoopHost', 'keepsake', 'ownTime',
     'specialDay', 'proactiveSpeechGate', 'screenSnapshots', 'screenGlance', 'visualSelfRuntime', 'cameraSamples', 'claudeChat', 'chatOutage', 'rps', 'moduleRouter',
     'pauseTalk', 'feeding', 'give', 'hands', 'moodJudge', 'reactions', 'userActivity', 'companion', 'memoryNotes', 'semantic', 'upcoming', 'watchTogether',
     'textInvitationMemory', 'journalExtras', 'userProfiles', 'globalShortcut', 'tray'];
@@ -60,7 +60,7 @@ const QUIT_STEPS = [
   'fatigueActivity.dispose', 'speechPlaybackActivity.dispose', 'clock.stop', 'clearVisionContext', 'screen.removeListener display-removed',
   'screen.removeListener display-metrics-changed', 'stopSystemAudio', 'speechRuntime.stop', 'codexTasks.close', 'petReply.dispose', 'motionLibrary.cancel',
   'asrTask.controller.abort', 'voiceCall.dispose', 'voiceHost.dispose', 'media.reset', 'mediaChanged', 'proactiveVision.dispose', 'innerLoopHost.loop.dispose',
-  'keepsake.dispose', 'specialDay.dispose', 'proactiveSpeechGate.dispose', 'screenSnapshots.dispose', 'screenGlance.dispose', 'visualSelfRuntime.dispose',
+  'keepsake.dispose', 'ownTime.dispose', 'specialDay.dispose', 'proactiveSpeechGate.dispose', 'screenSnapshots.dispose', 'screenGlance.dispose', 'visualSelfRuntime.dispose',
   'cameraSamples.cancel', 'task.abort chat', 'claudeChat.dispose', 'chatOutage.dispose', 'rps.dispose', 'moduleRouter.dispose', 'pauseTalk.dispose',
   'feeding.dispose', 'give.dispose', 'hands.dispose', 'moodJudge.dispose', 'reactions.dispose', 'userActivity.flush', 'globalShortcut.unregisterAll', 'tray.destroy',
 ];

@@ -8,6 +8,7 @@ import { pathToFileURL, fileURLToPath } from 'node:url';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const electronStandIn = pathToFileURL(path.join(here, 'electron.ts')).href;
 const claudeStandIn = pathToFileURL(path.join(here, 'claude.ts')).href;
+const blocksStandIn = pathToFileURL(path.join(here, 'edition-blocks.ts')).href;
 (module as unknown as { registerHooks(hooks: { resolve(specifier: string, context: { parentURL?: string }, next: (s: string, c: unknown) => { url: string }): { url: string; shortCircuit?: boolean } }): void })
   .registerHooks({
     resolve(specifier, context, next) {
@@ -15,6 +16,8 @@ const claudeStandIn = pathToFileURL(path.join(here, 'claude.ts')).href;
       if (specifier === 'original-fs') return { url: 'node:fs', shortCircuit: true };
       const resolved = next(specifier, context);
       if (/\/electron\/brain\/claude\.ts$/.test(resolved.url) && context.parentURL !== claudeStandIn) return { url: claudeStandIn, shortCircuit: true };
+      // I-246 shared tests: an edition's own blocks are stood in too (edition-blocks.ts here: empty on the Claude edition).
+      if (/\/electron\/brain\/edition-blocks\.ts$/.test(resolved.url)) return { url: blocksStandIn, shortCircuit: true };
       return resolved;
     },
   });

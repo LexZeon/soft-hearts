@@ -2,6 +2,7 @@
 // renderer pieces the channel needs ("由 Claude 操作" notices and the two preview actions).
 // Everything shown is host data set as textContent; nothing from the agent becomes markup.
 import { uiText, uiTemplate } from '../foundation/ui-language';
+import { channelSetupHints } from './agent-channel-hints';
 import type { AgentCallOutcome, AgentChannelNotice, AgentChannelRendererAction, AgentChannelView } from '../../shared/safety/agent-channel';
 
 export interface AgentChannelPorts {
@@ -118,9 +119,11 @@ export class AgentChannelPanel {
     this.undoButton.dataset.agentChannel = 'undo';
     this.undoButton.onclick = () => { const id = this.view?.lastAction?.undo?.id; if (id) void this.run(() => this.ports.undo!(id)); };
     this.setup.dataset.agentChannel = 'setup';
-    this.setup.append(element('summary', '', uiText('怎么接上 Claude')),
-      element('p', 'hint', uiText('Claude Code：三方互通打开时会自动接上；没接上时在终端运行一次下面这行。')), this.claudeCode, this.copyButton('copy-claude-code', () => this.claudeCode.textContent ?? ''),
-      element('p', 'hint', uiText('Claude 桌面版：设置 → 开发者 → 编辑配置，把下面的 mcpServers 合并进 claude_desktop_config.json，保存后重启 Claude 桌面版。')),
+    // I-246 shared pieces (item 3): the hints follow the channel slot's agent (agent-channel-hints.ts); the Claude edition's stay as written.
+    const hints = channelSetupHints();
+    this.setup.append(element('summary', '', hints.summary),
+      element('p', 'hint', hints.command), this.claudeCode, this.copyButton('copy-claude-code', () => this.claudeCode.textContent ?? ''),
+      element('p', 'hint', hints.config),
       this.desktopConfig, this.copyButton('copy-desktop-config', () => this.desktopConfig.textContent ?? ''));
     // I-144: the recycle bin lives next to where things are deleted (角色页 and 记忆页); here only a pointer.
     const recycle = element('p', 'hint', uiText('删掉的东西在角色页和记忆页的回收站里。'));
@@ -175,7 +178,8 @@ export class AgentChannelPanel {
     const link = mutual?.enabled ? mutual.claudeCode : null;
     this.link.textContent = link?.message ?? '';
     this.link.hidden = !link?.message;
-    this.relink.hidden = !link || !this.ports.relink || !['removed', 'failed', 'missing', 'stale', 'unverified'].includes(link.state);
+    // I-246 step 3: an edition whose agent registered the channel at install time only looks (link-slot.ts): nothing to 重新接上 from here.
+    this.relink.hidden = !link || !this.ports.relink || link.registers === 'install' || !['removed', 'failed', 'missing', 'stale', 'unverified'].includes(link.state);
     this.relink.disabled = this.busy;
     this.toggle.checked = !!view?.enabled;
     // With 三方互通 on the channel is always open; its own switch matters again once that is off.

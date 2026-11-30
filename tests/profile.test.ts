@@ -11,8 +11,9 @@ import {
 import os from "node:os";
 import path from "node:path";
 import { prepareProfileDirectory } from "../electron/profile";
+import { skipUnlessClaudeEdition } from './helpers/edition-skips';
 
-test("profile rename prefers the previous profile, copies only settings and retains sources", async () => {
+test("profile rename prefers the previous profile, copies only settings and retains sources", { skip: skipUnlessClaudeEdition() }, async () => {
   const appData = await mkdtemp(path.join(os.tmpdir(), "soft-profile-"));
   try {
     const legacy = path.join(appData, "delicate-hearts");

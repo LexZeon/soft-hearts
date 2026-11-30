@@ -28,7 +28,7 @@ import { MediaRuntime, callGlancesRevoked, cameraImagesRevoked, type MediaOwner 
 import { saveResetsVision, visionContextChange, visionContextKey } from '../senses/vision-context';
 import { waitsForHer } from './quiet-wiring';
 import { poseCameraPolicy } from '../senses/pose/electron-wiring';
-import { chatAvailability, streamClaude } from '../brain';
+import { chatAvailability, smallCall } from '../brain';
 import { quickLineWithClaude } from '../initiative';
 import type { SettingsStore } from '../settings';
 import { PROFILE_FOLDER } from '../profile';
@@ -214,7 +214,7 @@ export function wireLook(needs: SensesNeeds, listen: ListenPart, voice: VoiceInp
       let text = '';
       const append = (part: string) => { if (text.length + part.length > 2_000) throw new Error('Vision reply too long'); text += part; };
       try {
-      if (settings.provider.kind === 'claude') await streamClaude({ kind: 'chat', model: settings.provider.model,
+      if (settings.provider.kind === 'claude') await smallCall({ kind: 'chat', model: settings.provider.model,
         workingDirectory: path.join(store.directory, 'chat'), writable: false,
         get prompt() { const data = visualSelfData(visualLease);
           return withSpeechLanguage(`${settings.persona}${personalizeLanguageContext(languageProfile)}${data ? `\n\n${data}` : ''}\n\n${request.messages[0].content}`, cardLanguageOf(characterCards.getActive())); },

@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { asciiJson, prepareSourceProfile } from '../scripts/source-profile.mjs';
 import { DEVELOPMENT_PROFILE_FOLDER, PROFILE_FOLDER, prepareProfileDirectory } from '../electron/profile.ts';
+import { skipUnlessClaudeEdition } from './helpers/edition-skips';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const run = promisify(execFile);
@@ -48,7 +49,7 @@ async function fixture(body) {
   }
 }
 
-test('a source run gets the development profile, seeded once from stable, and stable stays byte-identical', async () => fixture(async ({ appData, workspace, stable, environment }) => {
+test('a source run gets the development profile, seeded once from stable, and stable stays byte-identical', { skip: skipUnlessClaudeEdition() }, async () => fixture(async ({ appData, workspace, stable, environment }) => {
   const before = await snapshot(stable), development = path.join(appData, 'soft-hearts-claude-dev');
   const first = await prepareSourceProfile(workspace, environment);
   assert.equal(first.directory, development);
@@ -71,7 +72,7 @@ test('a source run gets the development profile, seeded once from stable, and st
   assert.deepEqual(await snapshot(stable), later);
 }));
 
-test('the source app resolves the development folder; the stable profile is refused outside the stable channel', async () => fixture(async ({ appData, workspace, stable, environment }) => {
+test('the source app resolves the development folder; the stable profile is refused outside the stable channel', { skip: skipUnlessClaudeEdition() }, async () => fixture(async ({ appData, workspace, stable, environment }) => {
   assert.equal(PROFILE_FOLDER, 'soft-hearts-claude'); assert.equal(DEVELOPMENT_PROFILE_FOLDER, 'soft-hearts-claude-dev');
   const before = await snapshot(stable);
   const { directory } = await prepareSourceProfile(workspace, environment);
@@ -85,8 +86,8 @@ test('the source app resolves the development folder; the stable profile is refu
   assert.deepEqual(await snapshot(stable), before);
 }));
 
-test('the command-line helper prints ASCII-only JSON that names the development folder, from a non-ASCII workspace', async () => fixture(async ({ temporary, appData, workspace, stable }) => {
-  for (const file of ['scripts/source-profile.mjs', 'scripts/lib/desktop-profiles.mjs', 'scripts/lib/app-identity.mjs']) {
+test('the command-line helper prints ASCII-only JSON that names the development folder, from a non-ASCII workspace', { skip: skipUnlessClaudeEdition() }, async () => fixture(async ({ temporary, appData, workspace, stable }) => {
+  for (const file of ['scripts/source-profile.mjs', 'scripts/lib/desktop-profiles.mjs', 'scripts/lib/app-identity.mjs', 'shared/foundation/edition.mjs', 'shared/foundation/edition-features.mjs', 'shared/foundation/edition.json']) {
     await mkdir(path.dirname(path.join(workspace, file)), { recursive: true }); await cp(path.join(root, file), path.join(workspace, file));
   }
   const before = await snapshot(stable);

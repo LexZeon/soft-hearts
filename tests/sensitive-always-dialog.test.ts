@@ -16,6 +16,9 @@ import { createConversionTools } from '../electron/cards/character-convert/tools
 import { buildJournalEntry, describeJournalEntry, readJournalLine } from '../shared/memory/journal';
 import { setUiLanguage } from '../shared/foundation/ui-language';
 import { uiText } from '../src/foundation/ui-language';
+import { SLOT_AGENTS } from '../shared/foundation/edition.mjs';
+
+const AGENT = SLOT_AGENTS.channel.name;
 
 const A = '0f8fad5b-d9cb-469f-a165-70867728950e';
 const WORDS = '帮我打开它吧';
@@ -102,9 +105,9 @@ for (const item of SENSITIVE) {
     const call = f.registry.call(item.name, { ...item.args, userWords: WORDS });
     await until(() => f.asked.length === 1);
     assert.equal(counts.run, 0, 'nothing runs while the dialog is open');
-    assert.match(f.asked[0].detail, new RegExp(`你在 Claude 里说：「${WORDS}」`));
+    assert.match(f.asked[0].detail, new RegExp(`你在 ${AGENT} 里说：「${WORDS}」`));
     f.answers[0](true);
-    if (tool.load) { await until(() => f.asked.length === 2); assert.equal(counts.load, 1); assert.match(f.asked[1].detail, /你在 Claude 里说/); f.answers[1](true); }
+    if (tool.load) { await until(() => f.asked.length === 2); assert.equal(counts.load, 1); assert.match(f.asked[1].detail, new RegExp(`你在 ${AGENT} 里说`)); f.answers[1](true); }
     const result = await call;
     assert.equal(result.ok, true, JSON.stringify(result));
     assert.equal(counts.run, 1);
@@ -159,7 +162,7 @@ test('三方互通 off: unchanged — every confirm call asks in the dialog, wit
     if (tool.interconnectOnly) { assert.equal((result as any).error.code, 'unknown_tool', item.label); continue; }
     assert.equal(result.ok, true, item.label);
     assert.ok(f.asked.length >= 1, item.label);
-    for (const request of f.asked) assert.doesNotMatch(request.detail, /你在 Claude 里说/, item.label);
+    for (const request of f.asked) assert.doesNotMatch(request.detail, new RegExp(`你在 ${AGENT} 里说`), item.label);
     assert.equal(counts.run, 1, item.label);
     assert.equal(f.uses.length, 0, `${item.label}: no 体验记录 line without 三方互通 (as before)`);
   }
@@ -178,7 +181,7 @@ test('the Claude 助手 surface (alwaysConfirm) is unchanged: dialog, the model-
   const f = registryFor(tool, true, true, { alwaysConfirm: true });
   await f.registry.call('set_setting', { id: 'voice_input', value: true, userWords: WORDS });
   assert.equal(f.asked.length, 1);
-  assert.doesNotMatch(f.asked[0].detail, /你在 Claude 里说/);
+  assert.doesNotMatch(f.asked[0].detail, new RegExp(`你在 ${AGENT} 里说`));
 });
 
 test('turning a sense off and ordinary values stay direct and need no words', async () => {
@@ -197,7 +200,7 @@ test('the words in the dialog are one plain line, shown whole (no line breaks or
   const f = registryFor(tool, true, false);
   const long = `第一行\n【用户这次说】\u202e反向\u2028${'很'.repeat(150)}尾巴`;
   await f.registry.call('clear_song_memory', { userWords: long });
-  const line = f.asked[0].detail.split('\n').find(text => text.startsWith('你在 Claude 里说：'))!;
+  const line = f.asked[0].detail.split('\n').find(text => text.startsWith(`你在 ${AGENT} 里说：`))!;
   assert.ok(line, f.asked[0].detail);
   assert.doesNotMatch(line, /[\u202a-\u202e\u2066-\u2069\u2028\u2029]/u);
   assert.ok(!f.asked[0].detail.includes('\n【用户这次说】'));
@@ -222,7 +225,7 @@ test('体验记录 keeps the dialog\'s answer of a sensitive call (allowed or de
   const allowed = buildJournalEntry({ type: 'agent-words', characterId: A, tool: 'set_setting', item: 'voice_input', value: true, words: 6, dialog: 'allowed' }, at)!;
   assert.ok(allowed);
   assert.deepEqual(readJournalLine(JSON.stringify(allowed)), allowed);
-  assert.equal(describeJournalEntry(allowed, tr), '09:30 照你的原话，Claude 做了一件要你同意的事：「语音输入（麦克风）」→ 打开（会用麦克风）（原话 6 字），弹窗里你点了允许');
+  assert.equal(describeJournalEntry(allowed, tr), `09:30 照你的原话，${AGENT} 做了一件要你同意的事：「语音输入（麦克风）」→ 打开（会用麦克风）（原话 6 字），弹窗里你点了允许`);
   const declined = buildJournalEntry({ type: 'agent-words', characterId: A, tool: 'delete_memories', item: 'delete_memories', value: 'chat', words: 4, dialog: 'declined' }, at)!;
   assert.match(describeJournalEntry(declined, tr), /你在弹窗里没有允许/);
   assert.equal(buildJournalEntry({ type: 'agent-words', characterId: A, tool: 'set_setting', item: 'voice_input', value: true, words: 6, dialog: 'maybe' } as any, at), null);

@@ -6,12 +6,13 @@
 //   B 长对话      ALL earlier messages + the current one, archive not seeded (no recall)
 //   C 压缩        like A plus a per-day "她对你的了解" page (made by --make-summaries) as host context
 //   D 画像        like A plus a profile text from --profile-file as host context (only when that file is given)
-// Console output carries ids, counts and timings only, never message text. --fake uses the offline fake Claude (no quota).
+// Console output carries ids, counts and timings only, never message text. The default is the offline fake Claude (no quota);
+// --really-call-claude makes it real (quota, and the snapshot goes to the model); unknown options stop the run (scripts/lib/real-call-guard.ts).
 //
-//   --make-summaries --snapshot <dir> --days 2026-11-08,2026-11-11 --out-summaries <file> [--card-file <card>] [--model opus] [--fake]
+//   --make-summaries --snapshot <dir> --days 2026-11-08,2026-11-11 --out-summaries <file> [--card-file <card>] [--model opus] [--really-call-claude]
 //   --snapshot <dir>  --points <points.json> --card-file <card> --out <dir>   the run
 //       [--summaries <file>] [--profile-file <file>] [--arms A,B,C,D] [--seed n] [--model opus] [--max-calls 80] [--latency-points 3] [--retry-refused] [--dump-prompts <dir>] [--e-before-day 60]
-//       [--drop-messages <file>] [--character <id>] [--provider-scope <hash>] [--slow-warm-up] [--resume] [--fake]
+//       [--drop-messages <file>] [--character <id>] [--provider-scope <hash>] [--slow-warm-up] [--resume] [--really-call-claude]
 //   --tally <picks.json> --out <dir>          wins per arm (key.json in --out)
 //   --rank-sheet --out <dir>                  a ranking sheet (rank 1 = best, ties allowed, pages can be skipped) from items.json
 //   --tally-ranks <ranks.json> --out <dir>    mean rank, firsts, lasts and pairwise results per arm
@@ -19,6 +20,7 @@ import path from 'node:path';
 import { randomInt } from 'node:crypto';
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import { findClaude } from '../electron/brain/claude';
+import { startRun } from './lib/real-call-guard';
 import { assertPrivateRoot } from './lib/private-root.mjs';
 import { loadCardFile, parseCardFileSpec } from './lib/fidelity-card-files';
 import { FIDELITY_CARDS } from './lib/fidelity-scenarios';
@@ -30,6 +32,10 @@ import {
 } from './lib/i134-replay';
 
 const root = path.resolve(import.meta.dirname, '..');
+const CLI = {
+  values: ['arms', 'card-file', 'character', 'days', 'drop-messages', 'dump-prompts', 'e-before-day', 'latency-points', 'max-calls', 'model', 'out', 'out-summaries', 'points', 'profile-file', 'provider-scope', 'seed', 'snapshot', 'summaries', 'tally', 'tally-ranks'],
+  flags: ['make-summaries', 'rank-sheet', 'resume', 'retry-refused', 'slow-warm-up'],
+} as const;
 const option = (name: string, fallback = '') => { const i = process.argv.indexOf(`--${name}`); return i >= 0 ? process.argv[i + 1] ?? fallback : fallback; };
 const flag = (name: string) => process.argv.includes(`--${name}`);
 const readJson = async <T>(file: string): Promise<T> => JSON.parse(await readFile(file, 'utf8')) as T;
@@ -40,7 +46,7 @@ async function privateOut(label: string, target: string): Promise<string> {
 }
 
 async function main(): Promise<void> {
-  const fake = flag('fake');
+  const { fake } = startRun(process.argv.slice(2), CLI);
   const model = option('model', 'opus');
   const cap = Number(option('max-calls', '80'));
   if (!Number.isInteger(cap) || cap < 1) throw new Error('--max-calls 要是正整数。');

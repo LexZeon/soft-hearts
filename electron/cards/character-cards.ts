@@ -162,6 +162,10 @@ const validModelReference = (value: unknown): value is string =>
   !value.includes("\0") &&
   (isBundledModelKey(value) || path.isAbsolute(value));
 
+/** The largest characters.json read, and written (2026-11-26 sweep: one rule, so a save never stops the next start). */
+export const CHARACTER_CARDS_FILE_MAX_BYTES = 8_000_000;
+export const CARDS_TOO_LARGE_MESSAGE = '角色卡太多或太长，存不下了；这次改动没有保存，原来的角色卡都还在。可以先删掉一张，或把人设写短一些。';
+
 /** Paths originate only from the host's native model selection, never imported JSON. */
 export class CharacterCardStore {
   private state: StoredCards = { version: 1, cards: [], activeId: "" };
@@ -185,6 +189,7 @@ export class CharacterCardStore {
     private readonly writeAtomic: AtomicFileWriter = atomicWriteFile,
     private readonly log?: (line: string) => void,
     private readonly clock: () => number = Date.now,
+    private readonly maxBytes: number = CHARACTER_CARDS_FILE_MAX_BYTES,
   ) {
     this.file = path.join(directory, "characters.json");
   }
@@ -202,7 +207,7 @@ export class CharacterCardStore {
     await mkdir(this.directory, { recursive: true });
     let raw: Record<string, unknown>;
     try {
-      if ((await stat(this.file)).size > 8_000_000)
+      if ((await stat(this.file)).size > this.maxBytes)
         throw new Error("角色卡存储文件过大。");
       raw = object(JSON.parse(await readFile(this.file, "utf8")));
     } catch (error) {
@@ -401,7 +406,7 @@ export class CharacterCardStore {
   }
   private async persist(next: StoredCards): Promise<CharacterCardState> {
     const cards = this.storedRecords(next.cards);
-    await this.writeAtomic(this.file, JSON.stringify(this.fileKept.writeInto({ ...next, cards, revision: this.revision + 1 }), null, 2));
+    await this.writeAtomic(this.file, this.fitting(JSON.stringify(this.fileKept.writeInto({ ...next, cards, revision: this.revision + 1 }), null, 2)));
     this.state = next;
     this.revision++;
     this.forgetRemovedCards(next.cards);
@@ -409,8 +414,13 @@ export class CharacterCardStore {
     this.presetOriginalRecords = { cards: structuredClone(cards), activeId: next.activeId };
     return this.publicState();
   }
+  /** The text to write; CARDS_TOO_LARGE_MESSAGE (nothing written) when the read would refuse it. */
+  private fitting(text: string): string {
+    if (Buffer.byteLength(text) > this.maxBytes) throw new Error(CARDS_TOO_LARGE_MESSAGE);
+    return text;
+  }
   private async persistPreservingRecords(next: StoredCards, cards: unknown[], activeId: unknown): Promise<CharacterCardState> {
-    await this.writeAtomic(this.file, JSON.stringify(this.fileKept.writeInto({ version: 1, revision: this.revision + 1, cards, activeId }), null, 2));
+    await this.writeAtomic(this.file, this.fitting(JSON.stringify(this.fileKept.writeInto({ version: 1, revision: this.revision + 1, cards, activeId }), null, 2)));
     this.state = next; this.revision++;
     this.forgetRemovedCards(next.cards);
     this.remember(next.cards, cards);

@@ -2,6 +2,8 @@
 
 <p align="right"><a href="#zh"><img src="images/lang-zh.svg" alt="中文" height="30"></a></p>
 
+> **Note (2026-11-29): this is the `deep` branch, the soft hearts deep edition (Beta).** Its chat slot is the user's own DeepSeek Harness (`dsh --profile acp`, default model `deepseek-flash`), with the user's own DeepSeek API key as a fallback, not `claude`; Claude tasks and the Claude assistant are not in this edition. The text below was written for the Claude edition: the brain interface it describes is the same, so it still shows where an agent plugs in, but any `claude` command line, model name or login in it does not apply here. The install page for this edition is [START-HERE.md](../START-HERE.md).
+
 soft hearts is made for Claude and for Windows. If you are another agent (connecting another model) or you want to run it on macOS or Linux, read [docs/PORTING.md](PORTING.md) first; it is a map, not a guarantee, and we do not test or maintain other models or systems.
 
 Other people with other systems and other agents (macOS + Codex, Linux + DeepSeek, Linux + OpenCode and so on) can do it too: first read "Plug yourself in: the brain protocol" in PORTING.md. It teaches you to build a relay program that pretends to be `claude`, so that the app takes you as its "brain".
@@ -42,6 +44,8 @@ A desktop companion: a 3D character (PMX/PMD or VRM model) on the screen that ta
 <p align="right"><a href="#top"><img src="images/lang-en.svg" alt="English" height="30"></a></p>
 
 # 给接手的 agent 和开发者
+
+> **说明（2026-11-29）：这是 `deep` 分支，也就是 soft hearts deep 版（Beta）。**它的聊天用用户自己的 DeepSeek Harness（`dsh --profile acp`，默认模型 `deepseek-flash`），备用办法是用户自己的 DeepSeek API 密钥，不是 `claude`；这一版没有 Claude 任务和 Claude 助手。下面的正文是为 Claude 版写的：它描述的大脑接口是一样的，所以仍能看出 agent 接在哪里，但里面提到的 `claude` 命令行、模型名和登录在这里不适用。这一版的安装页是 [START-HERE.md](../START-HERE.md)。
 
 soft hearts 专为 Claude 和 Windows 做。如果你是别的 agent（接别的模型）或想在 macOS / Linux 上跑它，先读 [docs/PORTING.md](PORTING.md)；它是地图，不是保证，别的模型和系统我们不测试也不维护。
 

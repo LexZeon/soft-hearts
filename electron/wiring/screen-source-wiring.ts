@@ -4,10 +4,10 @@
 // No module-level side effects (tests/wiring-skeleton.test.ts): nothing is made before the first call.
 import { BrowserWindow, desktopCapturer } from 'electron';
 import type { ScreenSourceView } from '../../shared/senses';
-import { ScreenSourceChoice } from '../senses';
+import { ScreenSourceChoice, handleSourceGone } from '../senses';
 import type { PartIpc } from './ipc-wiring';
 import { broadcast } from './shell-wiring';
-import { watchContinuity } from './senses-wiring';
+import { closeScreenShare, screenShareOn, watchContinuity } from './senses-wiring';
 
 let choice: ScreenSourceChoice | null = null;
 let listeners: Set<(view: ScreenSourceView) => void> | null = null;
@@ -17,7 +17,7 @@ export function screenSourceChoice(): ScreenSourceChoice {
   return choice ??= new ScreenSourceChoice({
     capturer: desktopCapturer,
     ownWindows: () => BrowserWindow.getAllWindows().map(win => { try { return win.isDestroyed() ? '' : win.getMediaSourceId(); } catch { return ''; } }),
-    gone: () => watchContinuity?.sourceGone(), // 2026-11-24 (续): 一起看 is told the chosen window or screen went (facts, not a switch)
+    gone: window => handleSourceGone({ window, continuity: watchContinuity, share: { on: screenShareOn, close: closeScreenShare } }), // 2026-11-24 (续): 一起看 is told the chosen window or screen went (facts); I-252: a window that is gone closes the screen share (off only)
     changed: view => {
       broadcast('desk:screen-source', view);
       for (const listener of [...listeners ?? []]) { try { listener(view); } catch { /* a closing window */ } }

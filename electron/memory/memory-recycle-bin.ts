@@ -2,7 +2,8 @@
 // user's own Claude deletes what a character remembers through the agent channel, nothing is deleted for good at once.
 // Each deletion becomes one entry under `<profile>/recycle-bin/<character>/`: a small `<id>.json` with names and counts
 // (what the panel and list_recycle_bin show) and `<id>.data.json` with the removed data itself. An entry can be put
-// back within the retention period (default 7 days, 1–30, `settings.json`); after that `purge()` removes it.
+// back within the retention period (default 7 days, 1–30, `settings.json`); after that `purge()` removes it. A `settings.json` that is
+// there but does not read is never taken as the default: the last value read, else 30 days (2026-11-26 sweep).
 // I-144: the bin also holds deleted characters (her card and, when ticked,
 // everything she remembered) and things deleted one at a time in their own panels (a memory note, the moving memory, a listening note).
 // Those entries are written as version 2 (an older app leaves them alone); chat and profile entries stay version 1. An entry is deleted
@@ -12,6 +13,7 @@
 import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { flushFile } from '../foundation/atomic-file';
 import type { RecycleEntryKind, RecycleSummary } from '../../shared/foundation/recycle-bin';
 
 export const RECYCLE_DIRECTORY = 'recycle-bin';
@@ -69,7 +71,7 @@ async function writeAtomic(file: string, data: string | Buffer): Promise<void> {
   await mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
   const temporary = `${file}.${process.pid}.${randomUUID().slice(0, 8)}.tmp`;
   await writeFile(temporary, data, typeof data === 'string' ? { encoding: 'utf8', mode: 0o600 } : { mode: 0o600 });
-  try { await rename(temporary, file); }
+  try { await flushFile(temporary); await rename(temporary, file); } // L-02: flushed before it replaces anything
   catch (error) { await rm(temporary, { force: true }).catch(() => {}); throw error; }
 }
 
@@ -82,6 +84,8 @@ export function retentionDays(value: unknown): number {
 export class MemoryRecycleBin {
   private readonly entries = new Map<string, EntryMeta>();
   private days = RECYCLE_DEFAULT_DAYS;
+  /** The retention was read from settings.json (or none was saved) at least once; see load(). */
+  private daysKnown = false;
   private queue: Promise<unknown> = Promise.resolve();
   private loaded = false;
   readonly directory: string;
@@ -99,10 +103,15 @@ export class MemoryRecycleBin {
   /** Reads the retention setting and every entry's small file (never the data), then removes what has expired. */
   load(): Promise<void> {
     return this.serial(async () => {
+      // 2026-11-26 sweep (docs/claude/2026-11-26-sweep-data-loss.md): no setting saved is the default; a setting that does not read now is
+      // not, so the purge below uses the last value known, else the longest any setting allows (never a shorter default that deletes for good).
       try {
         const raw = JSON.parse(await readFile(path.join(this.directory, 'settings.json'), 'utf8'));
-        this.days = retentionDays(raw?.days);
-      } catch { this.days = RECYCLE_DEFAULT_DAYS; }
+        this.days = retentionDays(raw?.days); this.daysKnown = true;
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException)?.code === 'ENOENT') { this.days = RECYCLE_DEFAULT_DAYS; this.daysKnown = true; }
+        else if (!this.daysKnown) this.days = RECYCLE_MAX_DAYS;
+      }
       this.entries.clear();
       let folders: string[] = [];
       try { folders = await readdir(this.directory); } catch { folders = []; }
@@ -255,7 +264,7 @@ export class MemoryRecycleBin {
     return this.serial(async () => {
       this.ready_();
       await writeAtomic(path.join(this.directory, 'settings.json'), JSON.stringify({ version: 1, days }));
-      this.days = days;
+      this.days = days; this.daysKnown = true;
       await this.purgeNow();
       this.notify();
       return days;

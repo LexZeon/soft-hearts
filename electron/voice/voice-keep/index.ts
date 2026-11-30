@@ -3,6 +3,7 @@
 export { voiceKeepAvailable } from './availability';
 export type { VoiceKeepChannel } from './availability';
 export { VoiceKeepHost } from './host';
+export { voiceKeepIpcHandler } from './handler';
 export type { VoiceKeepHostPorts } from './host';
 export { HER_READING, VoiceKeepRecorder } from './recorder';
 export type { KeepInfo, SentenceTee } from './recorder';

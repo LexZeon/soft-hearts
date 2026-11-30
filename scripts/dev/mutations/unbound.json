@@ -1536,7 +1536,7 @@
   "part": "unbound",
   "id": "window-her-action-reports",
   "file": "src/unbound/window-mode/window-motions.ts",
-  "find": "      void this.host.reportHerAction({ cueId: cue.id, status, missing, detail })?.catch?.(() => {});",
+  "find": "      void this.host.reportHerAction({ cueId: cue.id, status, missing, detail, ...told })?.catch?.(() => {});",
   "replace": "",
   "what": "桌宠用 Unbound 引擎时：每个\"她的动作\"都把结果（做了 / 缺部位 / 不合适 / 忙 / 失败）告诉主机，主机不用干等到超时",
   "tests": [
@@ -3070,9 +3070,9 @@
  {
   "id": "PM4-window-cancel-drops",
   "part": "unbound",
-  "file": "src/unbound/window-mode/window-stage-face.ts",
-  "find": "    if (reason === 'cancelled' || reason === 'new') this.motions.dropWaitingMouth();",
-  "replace": "",
+  "file": "src/unbound/window-mode/window-motions.ts",
+  "find": "{ this.dropWaitingMouth(); this.dropWaitingAction(); } }",
+  "replace": "{ this.dropWaitingAction(); } }",
   "what": "I-175：桌宠窗口里停止或换了新的回复时，排着等停顿的鼓腮没丢掉，之后会补演",
   "tests": [
    "tests/i175-talk-through.test.ts"
@@ -5634,6 +5634,160 @@
   ]
  },
  {
+  "id": "preview-ignores-her-action-cue",
+  "part": "unbound",
+  "file": "src/unbound/window-mode/window-motions.ts",
+  "find": "async playHostAction(value: unknown): Promise<void> { if (this.hostCues) await this.playHerAction(value); }",
+  "replace": "async playHostAction(value: unknown): Promise<void> { await this.playHerAction(value); }",
+  "what": "控制窗口的预览也去做她发起的动作指令：桌面上她正忙没做，预览里却做了（预览比了爱心，桌面上的她没有）",
+  "tests": [
+   "tests/preview-does-not-act.test.ts"
+  ]
+ },
+ {
+  "id": "preview-ignores-chat-gesture",
+  "part": "unbound",
+  "file": "src/unbound/window-mode/window-motions.ts",
+  "find": "if (view?.gesture && this.hostCues) void this.playChatGesture(",
+  "replace": "if (view?.gesture) void this.playChatGesture(",
+  "what": "控制窗口的预览也播她的聊天手势：桌面上没做的，预览里做了",
+  "tests": [
+   "tests/preview-does-not-act.test.ts"
+  ]
+ },
+ {
+  "id": "show-holds-arms-action",
+  "part": "unbound",
+  "file": "src/unbound/window-mode/window-motions.ts",
+  "find": "if (env.showing && sharesShow) return",
+  "replace": "if (env.showing) return",
+  "what": "她的动作碰上正在演的害羞：手臂的动作（比心）也被一刀切挡住，明明演出只动脸、头和上身",
+  "tests": [
+   "tests/her-action-meets-show.test.ts"
+  ]
+ },
+ {
+  "id": "show-yields-arms-action",
+  "part": "unbound",
+  "file": "src/unbound/window-mode/window-motions.ts",
+  "find": "|| (env.showing && mode !== 'arms') };",
+  "replace": "|| env.showing };",
+  "what": "手臂的动作进行时来了害羞演出，手被收掉（手和脸本来互不相干）",
+  "tests": [
+   "tests/her-action-meets-show.test.ts"
+  ]
+ },
+ {
+  "id": "wait-never-times-out",
+  "part": "unbound",
+  "file": "src/unbound/window-mode/window-her-wait.ts",
+  "find": "if (waited > held.limitMs)",
+  "replace": "if (waited > held.limitMs * 100)",
+  "what": "等演出结束的动作等不到上限：演出一直不结束就一直等，话早说完了才做",
+  "tests": [
+   "tests/her-action-meets-show.test.ts"
+  ]
+ },
+ {
+  "id": "wait-keeps-older",
+  "part": "unbound",
+  "file": "src/unbound/window-mode/window-her-wait.ts",
+  "find": "older?.giveUp('dropped', Math.max(0, now - older.since));",
+  "replace": "",
+  "what": "又来了新的动作，旧的等着的既没作废也没回答：上游干等到超时",
+  "tests": [
+   "tests/her-action-meets-show.test.ts"
+  ]
+ },
+ {
+  "id": "wait-survives-not-shown",
+  "part": "unbound",
+  "file": "src/unbound/window-mode/window-motions.ts",
+  "find": "notShown(): void {\n    this.dropWaitingAction();",
+  "replace": "notShown(): void {",
+  "what": "她不在画面里了，等着的动作没作废：回来后突然补做",
+  "tests": [
+   "tests/her-action-meets-show.test.ts"
+  ]
+ },
+ {
+  "id": "wait-survives-new-conversation",
+  "part": "unbound",
+  "file": "src/unbound/window-mode/window-motions.ts",
+  "find": "if (changed) { this.dropWaitingAction(); this.actionGeneration++;",
+  "replace": "if (changed) { this.actionGeneration++;",
+  "what": "换了角色或对话，等着的动作没作废：新对话里做了上一个对话的动作",
+  "tests": [
+   "tests/her-action-meets-show.test.ts"
+  ]
+ },
+ {
+  "id": "wait-survives-cancelled-reply",
+  "part": "unbound",
+  "file": "src/unbound/window-mode/window-motions.ts",
+  "find": "if (reason === 'cancelled' || reason === 'new') { this.dropWaitingMouth(); this.dropWaitingAction(); }",
+  "replace": "if (reason === 'cancelled' || reason === 'new') { this.dropWaitingMouth(); }",
+  "what": "用户点了停止或这条回复被取消，等着的动作没作废：停了之后她还做",
+  "tests": [
+   "tests/her-action-meets-show.test.ts"
+  ]
+ },
+ {
+  "id": "wait-ignores-sleep",
+  "part": "unbound",
+  "file": "src/unbound/window-mode/window-her-wait.ts",
+  "find": "if (!frame.shown || frame.asleep)",
+  "replace": "if (!frame.shown)",
+  "what": "她睡着了，等着的动作没作废：睡着的她醒来后补做",
+  "tests": [
+   "tests/her-action-meets-show.test.ts"
+  ]
+ },
+ {
+  "id": "wait-limit-ignores-cue-life",
+  "part": "unbound",
+  "file": "src/unbound/window-mode/window-her-wait.ts",
+  "find": "Math.min(knobMs, cue.expiresAt - now - WAIT_LOAD_MARGIN_MS)",
+  "replace": "knobMs",
+  "what": "旋钮调大后等待超过动作指令自己的寿命，上游先报\"舞台没有回应\"",
+  "tests": [
+   "tests/her-action-meets-show.test.ts"
+  ]
+ },
+ {
+  "id": "L02-5-unbound-damaged",
+  "part": "unbound",
+  "file": "electron/unbound/entry-store.ts",
+  "find": "const parsedOrNull = (text: string): unknown => { try { return JSON.parse(text); } catch { return null; } };",
+  "replace": "const parsedOrNull = (text: string): unknown => JSON.parse(text);",
+  "what": "L-02 #5：unbound-entry.json 半截时 ready 被拒绝，这次运行里进不了 Unbound",
+  "tests": [
+   "tests/l02-unbound-entry-damaged.test.ts"
+  ]
+ },
+ {
+  "part": "unbound",
+  "id": "CX661-place-wrong-type-clears",
+  "file": "electron/unbound/place-panel.ts",
+  "find": "      if (typeof on !== 'boolean') { try { return ports.places()?.look() ?? NONE; } catch { return NONE; } }\n",
+  "replace": "",
+  "what": "「设为默认位置」收到错类型的值时会去保存或清除用户设好的默认位置（T-661）",
+  "tests": [
+   "tests/cx661-default-place-type.test.ts"
+  ]
+ },
+ {
+  "part": "unbound",
+  "id": "CX661-place-handler-folds-to-clear",
+  "file": "electron/unbound/input-window.ts",
+  "find": "return this.wiring.place?.set(on) ?? null; });",
+  "replace": "return this.wiring.place?.set(on === true) ?? null; });",
+  "what": "输入框的「设为默认位置」处理器把错类型当成「清除」，抹掉用户设好的默认位置（T-661）",
+  "tests": [
+   "tests/cx661-default-place-type.test.ts"
+  ]
+ },
+ {
   "id": "checkup-save-after-load",
   "part": "unbound",
   "file": "src/unbound/window-mode/window-model.ts",
@@ -5675,6 +5829,17 @@
   "what": "控制窗口预览的引擎口子里少了读体检档案这一项（预览就读不到存好的档案和动作打分）",
   "tests": [
    "tests/unbound-window-preview.test.ts"
+  ]
+ },
+ {
+  "id": "I252-bundle-rhythm-only-not-listen",
+  "part": "unbound",
+  "file": "electron/unbound/permission-bundle.ts",
+  "find": " || facts.systemAudioRhythmOnly === true,",
+  "replace": ",",
+  "what": "全屏权限包把只听得到节奏当成一起听关着（于是反复去开）",
+  "tests": [
+   "tests/i252-bundle-rhythm-only-listen.test.ts"
   ]
  }
 ]

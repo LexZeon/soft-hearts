@@ -6,6 +6,10 @@ import { promisify } from "node:util";
 import path from "node:path";
 import os from "node:os";
 import { fileURLToPath } from "node:url";
+import { EDITION } from "../shared/foundation/edition.mjs";
+
+/** The launcher and its tests name the app from the edition file (the executable, the shortcuts). */
+const APP = EDITION.product.name;
 
 const run = promisify(execFile);
 const launcher = fileURLToPath(new URL("../scripts/start-latest.ps1", import.meta.url));
@@ -19,7 +23,7 @@ async function fixture(scenario: string) {
   const version = "a".repeat(64);
   const installed = path.join(root, "release", "development", version, "win-arm64-unpacked");
   await mkdir(path.join(installed, "resources"), { recursive: true });
-  await writeFile(path.join(installed, "soft hearts next.exe"), "fake executable: never run");
+  await writeFile(path.join(installed, `${APP}.exe`), "fake executable: never run");
   await writeFile(path.join(installed, "resources", "app.asar"), "validated fixture");
   const harness = path.join(directory, "harness.ps1");
   await writeFile(harness, "\ufeff" + String.raw`
@@ -32,12 +36,12 @@ $stableProfile = Join-Path $root 'stable profile'
 New-Item -ItemType Directory -Path $devProfile,$stableProfile -Force | Out-Null
 @{version=1;directory=$devProfile}|ConvertTo-Json|Set-Content -LiteralPath (Join-Path $root 'release\desktop-development-profile.json') -Encoding UTF8
 @{version=1;directory=$stableProfile}|ConvertTo-Json|Set-Content -LiteralPath (Join-Path $root 'release\desktop-profile.json') -Encoding UTF8
-$exe = Join-Path $root ('release\development\' + $version + '\win-arm64-unpacked\soft hearts next.exe')
+$exe = Join-Path $root ('release\development\' + $version + '\win-arm64-unpacked\' + '${APP}.exe')
 $asar = Get-Item -LiteralPath (Join-Path (Split-Path $exe) 'resources\app.asar')
 $hash = (Get-FileHash -LiteralPath $asar.FullName -Algorithm SHA256).Hash
 $sha = [Security.Cryptography.SHA256]::Create()
 try { $owner = ([BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($root.ToLowerInvariant()+[char]10+'development'+[char]10+$devProfile.ToLowerInvariant())))).Replace('-', '').Substring(0,24) } finally { $sha.Dispose() }
-@{version=1;executable=('release/development/' + $version + '/win-arm64-unpacked/soft hearts next.exe');asarSha256=$hash;buildId=('b'*64)}|ConvertTo-Json|Set-Content -LiteralPath (Join-Path $root 'release\desktop-current.json') -Encoding UTF8
+@{version=1;executable=('release/development/' + $version + '/win-arm64-unpacked/${APP}.exe');asarSha256=$hash;buildId=('b'*64)}|ConvertTo-Json|Set-Content -LiteralPath (Join-Path $root 'release\desktop-current.json') -Encoding UTF8
 $global:fakeProcesses = @()
 $global:stopped = @()
 $global:graceful = @()
@@ -151,7 +155,7 @@ Write-Output ('RESULT:' + (@{ Report=$report; Stopped=$global:stopped; Graceful=
 test('desktop launcher preserves the zone of PowerShell 7 typed manifest dates', { skip: !windows }, async () => {
   const result = await fixture(String.raw`
 $installed = $asar.LastWriteTimeUtc.AddMinutes(1)
-@{ version=1; executable=('release/development/' + $version + '/win-arm64-unpacked/soft hearts next.exe'); asarSha256=$hash; installedAt=$installed.ToString('o') } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $root 'release\desktop-current.json')
+@{ version=1; executable=('release/development/' + $version + '/win-arm64-unpacked/${APP}.exe'); asarSha256=$hash; installedAt=$installed.ToString('o') } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $root 'release\desktop-current.json')
 $global:fakeProcesses = @((Fake 101 $marker))
 function ConvertFrom-Json {
   [CmdletBinding()]param([Parameter(ValueFromPipeline=$true)][string]$InputObject)
@@ -213,7 +217,7 @@ Write-Output ('RESULT:' + (@{ Reused=$reused; Stopped=$global:stopped; Graceful=
 
 test("desktop deployment stop uses manifest time and never launches or takes unmarked/profile instances", { skip: !windows }, async () => {
   const result = await fixture(String.raw`
-@{executable=('release/development/' + $version + '/win-arm64-unpacked/soft hearts next.exe');asarSha256=$hash;installedAt=$asar.LastWriteTimeUtc.AddHours(1).ToString('o');buildId='fixture'} | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $root 'release\desktop-current.json') -Encoding UTF8
+@{executable=('release/development/' + $version + '/win-arm64-unpacked/${APP}.exe');asarSha256=$hash;installedAt=$asar.LastWriteTimeUtc.AddHours(1).ToString('o');buildId='fixture'} | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $root 'release\desktop-current.json') -Encoding UTF8
 $global:fakeProcesses = @((Fake 301 $marker), (Fake 302 ($marker + ' --type=renderer') $exe 301), (Fake 303 ('--soft-hearts-desktop=' + $owner + ' --soft-hearts-build=' + $hash + ' "--user-data-dir=' + (Join-Path $root 'other profile') + '"')), (Fake 304 ('unmarked "--user-data-dir=' + $devProfile + '"')))
 $report = & ${quote(launcher)} -WorkspaceRoot $root -CheckOnly
 & ${quote(launcher)} -WorkspaceRoot $root -StopOnly | Out-Null
@@ -330,13 +334,13 @@ $versionId='c'*64
 $versionRoot=Join-Path $root ('release\stable\'+$versionId)
 $delivery=Join-Path $versionRoot 'win-arm64-unpacked'
 New-Item -ItemType Directory -Path (Join-Path $delivery 'resources') -Force | Out-Null
-$deliveryExe=Join-Path $delivery 'soft hearts next.exe'
+$deliveryExe=Join-Path $delivery '${APP}.exe'
 $stableLauncher=Join-Path $delivery 'start-latest.ps1'
 Copy-Item -LiteralPath ${quote(launcher)} -Destination $stableLauncher
 Set-Content -LiteralPath $deliveryExe 'never executed'
 Set-Content -LiteralPath (Join-Path $delivery 'resources\app.asar') 'complete delivery fixture'
 $deliveryHash=(Get-FileHash -LiteralPath (Join-Path $delivery 'resources\app.asar') -Algorithm SHA256).Hash
-$manifest=@{version=1;executable=('release/stable/'+$versionId+'/win-arm64-unpacked/soft hearts next.exe');launcher=('release/stable/'+$versionId+'/win-arm64-unpacked/start-latest.ps1');launcherSha256=(Get-FileHash -LiteralPath $stableLauncher -Algorithm SHA256).Hash;exeSha256=(Get-FileHash -LiteralPath $deliveryExe -Algorithm SHA256).Hash;asarSha256=$deliveryHash;buildId=('b'*64);platform='win32';arch='arm64'}
+$manifest=@{version=1;executable=('release/stable/'+$versionId+'/win-arm64-unpacked/${APP}.exe');launcher=('release/stable/'+$versionId+'/win-arm64-unpacked/start-latest.ps1');launcherSha256=(Get-FileHash -LiteralPath $stableLauncher -Algorithm SHA256).Hash;exeSha256=(Get-FileHash -LiteralPath $deliveryExe -Algorithm SHA256).Hash;asarSha256=$deliveryHash;buildId=('b'*64);platform='win32';arch='arm64'}
 $manifest|ConvertTo-Json|Set-Content -LiteralPath (Join-Path $versionRoot 'stable-manifest.json') -Encoding UTF8
 '{"unrelated":true}'|Set-Content -LiteralPath (Join-Path $root 'release\desktop-delivered.json') -Encoding UTF8
 $legacy='--soft-hearts-desktop='+('1'*24)+' --soft-hearts-build='+('0'*64)+' "--user-data-dir='+$stableProfile+'"'
@@ -399,15 +403,15 @@ $versionId='c'*64
 $versionRoot=Join-Path $root ('release\stable\'+$versionId)
 $delivery=Join-Path $versionRoot 'win-arm64-unpacked'
 New-Item -ItemType Directory -Path (Join-Path $delivery 'resources') -Force | Out-Null
-$deliveryExe=Join-Path $delivery 'soft hearts next.exe'; $stableLauncher=Join-Path $delivery 'start-latest.ps1'
+$deliveryExe=Join-Path $delivery '${APP}.exe'; $stableLauncher=Join-Path $delivery 'start-latest.ps1'
 Copy-Item -LiteralPath ${quote(launcher)} -Destination $stableLauncher
 Set-Content -LiteralPath $deliveryExe 'fake executable'
 Set-Content -LiteralPath (Join-Path $delivery 'resources\app.asar') 'fixture ASAR'
-$manifest=@{version=1;executable=('release/stable/'+$versionId+'/win-arm64-unpacked/soft hearts next.exe');launcher=('release/stable/'+$versionId+'/win-arm64-unpacked/start-latest.ps1');launcherSha256=(Get-FileHash -LiteralPath $stableLauncher -Algorithm SHA256).Hash;exeSha256=(Get-FileHash -LiteralPath $deliveryExe -Algorithm SHA256).Hash;asarSha256=(Get-FileHash -LiteralPath (Join-Path $delivery 'resources\app.asar') -Algorithm SHA256).Hash;buildId=('b'*64);platform='win32';arch='arm64'}
+$manifest=@{version=1;executable=('release/stable/'+$versionId+'/win-arm64-unpacked/${APP}.exe');launcher=('release/stable/'+$versionId+'/win-arm64-unpacked/start-latest.ps1');launcherSha256=(Get-FileHash -LiteralPath $stableLauncher -Algorithm SHA256).Hash;exeSha256=(Get-FileHash -LiteralPath $deliveryExe -Algorithm SHA256).Hash;asarSha256=(Get-FileHash -LiteralPath (Join-Path $delivery 'resources\app.asar') -Algorithm SHA256).Hash;buildId=('b'*64);platform='win32';arch='arm64'}
 $manifestFile=Join-Path $versionRoot 'stable-manifest.json'
 $manifest|ConvertTo-Json|Set-Content -LiteralPath $manifestFile -Encoding UTF8
 $manifest|ConvertTo-Json|Set-Content -LiteralPath (Join-Path $root 'release\desktop-delivered.json') -Encoding UTF8
-$global:fixedName='soft hearts next - '+(-join ([char[]]@(0x7A33,0x5B9A,0x7248)))+'.lnk'
+$global:fixedName='${APP} - '+(-join ([char[]]@(0x7A33,0x5B9A,0x7248)))+'.lnk'
 $global:fixedPath=Join-Path ([Environment]::GetFolderPath('Desktop')) $global:fixedName
 $global:fakeLinkFile=Join-Path $root 'owned-synthetic-shortcut.bin'
 Set-Content -LiteralPath $global:fakeLinkFile 'old shortcut bytes'
@@ -453,7 +457,7 @@ $launcherSha=(Get-FileHash -LiteralPath $stableLauncher -Algorithm SHA256).Hash.
 Write-Output ('RESULT:' + (@{Receipt=$receipt;Failure=$failure;OutputLines=@($receiptText).Count;Links=$global:shortcutCalls;Manifest=$selectedManifest;ManifestSha=$manifestSha;Launcher=$stableLauncher;LauncherSha=$launcherSha;BytesSha=$bytesSha;Started=$global:started;Stopped=$global:stopped}|ConvertTo-Json -Depth 6 -Compress))
 `);
   assert.equal(result.Links.length, 1);
-  assert.equal(path.basename(result.Links[0].Path), 'soft hearts next - 稳定版.lnk');
+  assert.equal(path.basename(result.Links[0].Path), EDITION.product.shortcuts.stable);
   if (mode === 'tampered') { assert.equal(result.OutputLines, 0); assert.equal(result.Receipt, null); assert.match(result.Failure, /readback or source identity changed/); }
   else {
     assert.equal(result.Failure, null); assert.equal(result.OutputLines, 1);
@@ -470,11 +474,11 @@ test("latest-only shortcut refresh preserves the fixed entry and refuses a missi
   for (const exists of [true, false]) {
     const result = await fixture(String.raw`
 Set-Content -LiteralPath (Join-Path $root 'release\start-latest.ps1') 'fixture launcher'
-@{executable=('release/development/' + $version + '/win-arm64-unpacked/soft hearts next.exe')}|ConvertTo-Json|Set-Content -LiteralPath (Join-Path $root 'release\desktop-current.json')
-@{executable='release/delivered/fixture/soft hearts next.exe'}|ConvertTo-Json|Set-Content -LiteralPath (Join-Path $root 'release\desktop-delivered.json')
+@{executable=('release/development/' + $version + '/win-arm64-unpacked/${APP}.exe')}|ConvertTo-Json|Set-Content -LiteralPath (Join-Path $root 'release\desktop-current.json')
+@{executable='release/delivered/fixture/${APP}.exe'}|ConvertTo-Json|Set-Content -LiteralPath (Join-Path $root 'release\desktop-delivered.json')
 $global:fixedExists = ${exists ? '$true' : '$false'}
 $global:shortcutCalls=@()
-$fixedName = 'soft hearts next - ' + (-join ([char[]]@(0x7A33,0x5B9A,0x7248))) + '.lnk'
+$fixedName = '${APP} - ' + (-join ([char[]]@(0x7A33,0x5B9A,0x7248))) + '.lnk'
 $fixedPath = Join-Path ([Environment]::GetFolderPath('Desktop')) $fixedName
 function Test-Path {
  [CmdletBinding()]param([string]$LiteralPath,[string]$PathType)
@@ -501,7 +505,7 @@ Write-Output ('RESULT:' + (@{Links=$global:shortcutCalls;Failure=$failure;Starte
     assert.deepEqual(result.Started, []); assert.deepEqual(result.Stopped, []);
     if (exists) {
       assert.equal(result.Failure, null); assert.equal(result.Links.length, 1);
-      assert.equal(path.basename(result.Links[0].Path), 'soft hearts next - 最新开发版.lnk');
+      assert.equal(path.basename(result.Links[0].Path), EDITION.product.shortcuts.development);
       assert.match(result.Links[0].Arguments, /-ExecutionPolicy RemoteSigned -File/);
     } else {
       assert.match(result.Failure, /existing complete-delivery shortcut is missing/);
@@ -555,7 +559,7 @@ $fixture.Binding.model='合成识别模型'
 $jsonFiles=@{
   (Join-Path $root 'release\desktop-profile.json')=@{version=1;directory=$fixture.Profile};
   (Join-Path $root 'release\desktop-development-profile.json')=@{version=1;directory=$devProfile};
-  (Join-Path $root 'release\desktop-current.json')=@{version=1;executable=('release/development/'+$version+'/win-arm64-unpacked/soft hearts next.exe');asarSha256=$hash;buildId='合成构建'};
+  (Join-Path $root 'release\desktop-current.json')=@{version=1;executable=('release/development/'+$version+'/win-arm64-unpacked/${APP}.exe');asarSha256=$hash;buildId='合成构建'};
   (Join-Path $root 'release\desktop-asr.json')=$fixture.Binding;
   (Join-Path $fixture.Profile 'settings.json')=@{
     voiceInput=@{baseUrl='http://127.0.0.1:19942/v1';model='合成识别模型';language='zh';apiKey='fixture-secret'};
@@ -572,7 +576,7 @@ Write-Output ('RESULT:' + (@{Version=$PSVersionTable.PSVersion.Major;WithoutBom=
 `);
   assert.equal(result.Version, 5); assert.equal(result.WithoutBom.length, 5); assert.ok(result.WithoutBom.every(Boolean));
   assert.equal(result.Health, 0); assert.equal(result.Started.length, 1); assert.deepEqual(result.Warnings, []);
-  assert.match(result.Started[0].FilePath, /release\\development\\.*\\win-arm64-unpacked\\soft hearts next\.exe$/);
+  assert.match(result.Started[0].FilePath, new RegExp(String.raw`release\\development\\.*\\win-arm64-unpacked\\` + APP + String.raw`\.exe$`));
   assert.equal(result.Started[0].Arguments.at(-1), `"--user-data-dir=${result.Profile}"`); assert.equal(result.SameSettings, true);
 });
 
@@ -596,11 +600,11 @@ $stableVersion = 'c' * 64
 $versionRoot = Join-Path $root ('release\stable\' + $stableVersion)
 $deliveryRoot = Join-Path $versionRoot 'win-arm64-unpacked'
 New-Item -ItemType Directory -Path (Join-Path $deliveryRoot 'resources') -Force | Out-Null
-Set-Content -LiteralPath (Join-Path $deliveryRoot 'soft hearts next.exe') 'fake executable: never run'
+Set-Content -LiteralPath (Join-Path $deliveryRoot '${APP}.exe') 'fake executable: never run'
 Set-Content -LiteralPath (Join-Path $deliveryRoot 'resources\app.asar') 'fixed delivery fixture'
 $stableLauncher=Join-Path $deliveryRoot 'start-latest.ps1'
 Copy-Item -LiteralPath ${quote(launcher)} -Destination $stableLauncher
-@{version=1;executable=('release/stable/'+$stableVersion+'/win-arm64-unpacked/soft hearts next.exe');launcher=('release/stable/'+$stableVersion+'/win-arm64-unpacked/start-latest.ps1');launcherSha256=(Get-FileHash -LiteralPath $stableLauncher -Algorithm SHA256).Hash;exeSha256=(Get-FileHash -LiteralPath (Join-Path $deliveryRoot 'soft hearts next.exe') -Algorithm SHA256).Hash;asarSha256=(Get-FileHash -LiteralPath (Join-Path $deliveryRoot 'resources\app.asar') -Algorithm SHA256).Hash;buildId=('b'*64);platform='win32';arch='arm64'}|ConvertTo-Json|Set-Content -LiteralPath (Join-Path $versionRoot 'stable-manifest.json') -Encoding UTF8
+@{version=1;executable=('release/stable/'+$stableVersion+'/win-arm64-unpacked/${APP}.exe');launcher=('release/stable/'+$stableVersion+'/win-arm64-unpacked/start-latest.ps1');launcherSha256=(Get-FileHash -LiteralPath $stableLauncher -Algorithm SHA256).Hash;exeSha256=(Get-FileHash -LiteralPath (Join-Path $deliveryRoot '${APP}.exe') -Algorithm SHA256).Hash;asarSha256=(Get-FileHash -LiteralPath (Join-Path $deliveryRoot 'resources\app.asar') -Algorithm SHA256).Hash;buildId=('b'*64);platform='win32';arch='arm64'}|ConvertTo-Json|Set-Content -LiteralPath (Join-Path $versionRoot 'stable-manifest.json') -Encoding UTF8
 ` : ''}
 & ${mode === 'Delivered' ? '$stableLauncher' : quote(launcher)} -WorkspaceRoot $root -${mode} | Out-Null
 Write-Output ('RESULT:' + (@{Health=$global:asrHealthCalls;Waits=$global:asrWaits;Warnings=$global:asrWarnings;ManagerStarts=@($global:started|Where-Object{$_.FilePath -like '*powershell.exe'})}|ConvertTo-Json -Depth 6 -Compress))

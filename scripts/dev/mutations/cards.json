@@ -605,5 +605,60 @@
   "tests": [
    "tests/update-bundled-model-identity.test.ts"
   ]
+ },
+ {
+  "id": "DL3-double-click-deletes",
+  "part": "cards",
+  "file": "src/cards/CharacterPage.ts",
+  "find": "      forGood.onclick = () => { if (confirming || this.binBusy) return; this.binConfirming = entry.id; this.paintBin(); };",
+  "replace": "      forGood.onclick = () => { if (confirming) { this.binConfirming = null; void this.binAction(() => recycleApi(this.options.api)!.deleteRecycleEntryForGood(entry.id).then(view => { this.bin = view; })); return; } this.binConfirming = entry.id; this.paintBin(); };",
+  "what": "2026-11-26 sweep 3：回收站「永久删除」第二下落在同一个按钮上就删，手快的双击等于没有确认",
+  "tests": [
+   "tests/i144-recycle-ui.test.ts"
+  ]
+ },
+ {
+  "id": "DL9-cards-save-past-cap",
+  "part": "cards",
+  "file": "electron/cards/character-cards.ts",
+  "find": "    if (Buffer.byteLength(text) > this.maxBytes) throw new Error(CARDS_TOO_LARGE_MESSAGE);",
+  "replace": "    if (Buffer.byteLength(text) > Infinity) throw new Error(CARDS_TOO_LARGE_MESSAGE);",
+  "what": "2026-11-26 sweep 9：角色卡库保存不查大小，超过读的上限后下次启动全部角色卡读不出",
+  "tests": [
+   "tests/sweep-cards-size-cap.test.ts"
+  ]
+ },
+ {
+  "id": "L02-1-avatar-flush",
+  "part": "cards",
+  "file": "electron/cards/character-avatars.ts",
+  "find": "await flushFile(temporary); await rename(temporary, file);",
+  "replace": "await rename(temporary, file);",
+  "what": "L-02 #1：角色小图改名前不落盘",
+  "tests": [
+   "tests/l02-power-cut-flush.test.ts"
+  ]
+ },
+ {
+  "id": "L02-5-cards-not-default",
+  "part": "cards",
+  "file": "electron/cards/character-cards.ts",
+  "find": "      if ((error as NodeJS.ErrnoException).code !== \"ENOENT\")\n        throw new Error(\n          \"角色卡文件无法读取",
+  "replace": "      if (false)\n        throw new Error(\n          \"角色卡文件无法读取",
+  "what": "L-02 #5：读不出的 characters.json 被当成没有，默认卡写过去，用户写的人设全没了",
+  "tests": [
+   "tests/l02-characters-unreadable.test.ts"
+  ]
+ },
+ {
+  "id": "EL12-lacking-conversion-handlers-unfilled",
+  "part": "cards",
+  "file": "electron/cards/character-convert/electron-wiring.ts",
+  "find": "  registerConversionHandlers(register, refuse, refuse);\n  return null;",
+  "replace": "  void refuse;\n  return null;",
+  "what": "没有助手的版本不登记两个转换接口：窗口点「转成英文版」后永远等着",
+  "tests": [
+   "tests/edition-lacks-conversion.test.ts"
+  ]
  }
 ]

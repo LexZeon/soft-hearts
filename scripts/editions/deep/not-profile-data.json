@@ -1,0 +1,4 @@
+{
+  "scripts/editions/deep/harness": "the app's own files: the shipped chat-only patch and plugin (source folder when not packaged; resources/deepseek-harness when packaged), read only",
+  ".dsh/profiles/desktop/cordis.patch.yml": "DeepSeek Harness's own desktop profile patch: the channel only reads it to see whether the server was registered at install (D-016), never writes it"
+}

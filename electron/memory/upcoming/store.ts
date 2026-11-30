@@ -31,8 +31,10 @@ export interface UpcomingPort {
   /** The character's profile was deleted: so is her list. */
   forget(scopeId: string): Promise<void>;
   /** I-144b: a single deletion's copy, and putting it back (UpcomingStore). */
-  itemsCopy?(scopeId: string, select: { id: string } | { all: true } | { from: string }): Promise<UpcomingPart | null>;
+  itemsCopy?(scopeId: string, select: UpcomingSelect): Promise<UpcomingPart | null>;
   restoreItems?(part: UpcomingPart): Promise<number>;
+  /** Whether 「允许记录」 is on right now (changes are refused while it is not; T-615: a chat found back then comes without its plans). */
+  recording?(): boolean;
 }
 
 export interface UpcomingStoreOptions {
@@ -41,6 +43,9 @@ export interface UpcomingStoreOptions {
   /** Whether recording is on right now (the user's switch). Changes are refused while it is not. */
   recording: () => boolean;
 }
+
+/** Which plans itemsCopy copies: one (`id`), all, those from one chat record (`from`), or (L-01) those from any of several (`fromAny`: Claude deleting a character's chat memory). */
+export type UpcomingSelect = { id: string } | { all: true } | { from: string } | { fromAny: readonly string[] };
 
 /** I-144b: plans as the bin keeps them (UpcomingStore.itemsCopy): items with places, marks the deletion added and marks it took away. */
 export interface UpcomingPart { scopeId: string; items: { at: number; value: UpcomingStored['items'][number] }[]; added: string[]; removed: string[] }
@@ -90,6 +95,7 @@ export class UpcomingStore implements UpcomingPort {
     return result;
   }
 
+  recording(): boolean { return this.options.recording(); }
   async load(scopeId: string): Promise<void> {
     await this.serial(async () => {
       const state = await this.read(scopeId);
@@ -157,17 +163,18 @@ export class UpcomingStore implements UpcomingPort {
 
   /**
    * What a deletion is about to take from one list, each item with its place: one plan (`id`), every plan (`all`), or what came from one chat
-   * record (`from`, the record is being deleted); with the blocked marks the deletion adds and the ones it takes away. null when nothing.
+   * record (`from`, the record is being deleted) or from any of several (`fromAny`); with the blocked marks the deletion adds and the ones it takes away. null when nothing.
    */
-  itemsCopy(scopeId: string, select: { id: string } | { all: true } | { from: string }): Promise<UpcomingPart | null> {
+  itemsCopy(scopeId: string, select: UpcomingSelect): Promise<UpcomingPart | null> {
     return this.serial(async () => {
       if (!hex(scopeId)) return null;
       const state = this.cache.get(scopeId) ?? await this.read(scopeId);
       if (!state || this.unreadable.has(scopeId)) return null;
-      const mine = (item: UpcomingStored['items'][number]) => 'id' in select ? item.id === select.id : 'all' in select ? true : item.from === select.from;
+      const from = 'fromAny' in select ? new Set(select.fromAny) : 'from' in select ? new Set([select.from]) : null;
+      const mine = (item: UpcomingStored['items'][number]) => 'id' in select ? item.id === select.id : from ? from.has(item.from) : true;
       const items = state.items.flatMap((value, at) => mine(value) ? [{ at, value: structuredClone(value) }] : []);
       const blocked = new Set(state.blockedFrom);
-      if ('from' in select) return items.length || blocked.has(select.from) ? { scopeId, items, added: [], removed: blocked.has(select.from) ? [select.from] : [] } : null;
+      if (from) { const removed = state.blockedFrom.filter(id => from.has(id)); return items.length || removed.length ? { scopeId, items, added: [], removed } : null; }
       return items.length ? { scopeId, items, added: [...new Set(items.map(item => item.value.from))].filter(from => !blocked.has(from)), removed: [] } : null;
     });
   }

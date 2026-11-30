@@ -7,7 +7,7 @@
  */
 
 /** The link states worth a journal line (`idle` and `checking` are not results). */
-import { ASSISTANT_CLI_NAME } from '../foundation/assistant-name';
+import { SLOT_AGENTS } from '../foundation/edition.mjs';
 export const LINK_RECORD_STATES = ['linked', 'registered', 'updated', 'removed', 'missing', 'failed', 'skipped', 'stale', 'unverified'] as const;
 export type LinkRecordState = (typeof LINK_RECORD_STATES)[number];
 
@@ -62,15 +62,15 @@ export function classifyLinkFailure(message: unknown): LinkFailure {
 
 /** The journal's own plain-language line per state (no name, no path). */
 export const LINK_STATE_REASON: Readonly<Record<LinkRecordState, string>> = {
-  linked: `内部通道检查了你的 ${ASSISTANT_CLI_NAME}：已经接上`,
-  registered: `内部通道检查了你的 ${ASSISTANT_CLI_NAME}：刚登记上`,
-  updated: `内部通道检查了你的 ${ASSISTANT_CLI_NAME}：登记已改到这个版本`,
-  removed: `内部通道检查了你的 ${ASSISTANT_CLI_NAME}：登记被移除过，没有再加`,
-  missing: `内部通道检查了你的 ${ASSISTANT_CLI_NAME}：没找到它`,
-  failed: `内部通道没能接上你的 ${ASSISTANT_CLI_NAME}`,
+  linked: `内部通道检查了你的 ${SLOT_AGENTS.channel.program}：已经接上`,
+  registered: `内部通道检查了你的 ${SLOT_AGENTS.channel.program}：刚登记上`,
+  updated: `内部通道检查了你的 ${SLOT_AGENTS.channel.program}：登记已改到这个版本`,
+  removed: `内部通道检查了你的 ${SLOT_AGENTS.channel.program}：登记被移除过，没有再加`,
+  missing: `内部通道检查了你的 ${SLOT_AGENTS.channel.program}：没找到它`,
+  failed: `内部通道没能接上你的 ${SLOT_AGENTS.channel.program}`,
   skipped: '内部通道检查被跳过（测试用配置目录）',
-  stale: `内部通道检查了你的 ${ASSISTANT_CLI_NAME}：登记指向别的版本，没有改`,
-  unverified: `内部通道检查了你的 ${ASSISTANT_CLI_NAME}：读不出登记指向哪里`,
+  stale: `内部通道检查了你的 ${SLOT_AGENTS.channel.program}：登记指向别的版本，没有改`,
+  unverified: `内部通道检查了你的 ${SLOT_AGENTS.channel.program}：读不出登记指向哪里`,
 };
 /** The category's own words (the name's row count follows in the journal panel). */
 export const LINK_UNREADABLE_WORDS: Readonly<Record<LinkUnreadable, string>> = {
@@ -84,11 +84,11 @@ export const LINK_UNREADABLE_WORDS: Readonly<Record<LinkUnreadable, string>> = {
 
 /** Failure categories in the panel's wording (plain, short, never Claude Code's own text). */
 export const LINK_FAILURE_WORDS: Readonly<Record<LinkFailure, string>> = {
-  arguments: `${ASSISTANT_CLI_NAME} 不认我们给它的命令参数（多半是版本变了）`,
-  timeout: `${ASSISTANT_CLI_NAME} 没有在时限内回应`,
-  'cannot-start': `${ASSISTANT_CLI_NAME} 没能启动`,
-  permission: `没有权限运行 ${ASSISTANT_CLI_NAME} 或写它的配置`,
-  'exit-code': `${ASSISTANT_CLI_NAME} 报了错就退出了`,
+  arguments: `${SLOT_AGENTS.channel.program} 不认我们给它的命令参数（多半是版本变了）`,
+  timeout: `${SLOT_AGENTS.channel.program} 没有在时限内回应`,
+  'cannot-start': `${SLOT_AGENTS.channel.program} 没能启动`,
+  permission: `没有权限运行 ${SLOT_AGENTS.channel.program} 或写它的配置`,
+  'exit-code': `${SLOT_AGENTS.channel.program} 报了错就退出了`,
   repoint: '改登记到新版本时没做完',
   journal: '没能在配置目录里记下改动进度，所以没有改登记',
   'name-taken': '登记用的名字被别的登记占用了',
@@ -101,16 +101,16 @@ export const LINK_FAILURE_WORDS: Readonly<Record<LinkFailure, string>> = {
  */
 export function linkExplanation(state: LinkRecordState | 'idle' | 'checking', failure?: LinkFailure): string {
   switch (state) {
-    case 'idle': return `三方互通或内部通道关着，不会自动接上你的 ${ASSISTANT_CLI_NAME}。`;
-    case 'checking': return `正在检查你的 ${ASSISTANT_CLI_NAME}。`;
-    case 'skipped': return `这是测试用的配置目录，不会自动接上你的 ${ASSISTANT_CLI_NAME}。`;
-    case 'missing': return `没找到你的 ${ASSISTANT_CLI_NAME}。`;
-    case 'linked': return `已接上你的 ${ASSISTANT_CLI_NAME}。`;
-    case 'registered': return `已接上你的 ${ASSISTANT_CLI_NAME}：刚把本版本加了进去。`;
-    case 'updated': return `已接上你的 ${ASSISTANT_CLI_NAME}：登记原来指向别的版本，刚改成了这个版本。`;
-    case 'removed': return `你的 ${ASSISTANT_CLI_NAME} 里现在没有本版本的登记（以前自动接上过，可能被移除），所以没有再加。`;
-    case 'stale': return `你的 ${ASSISTANT_CLI_NAME} 里的登记指向的不是这个版本，没有改。`;
-    case 'unverified': return `你的 ${ASSISTANT_CLI_NAME} 里有登记，但没能读出它指向哪个程序。`;
-    case 'failed': return `没能自动接上你的 ${ASSISTANT_CLI_NAME}：${LINK_FAILURE_WORDS[failure ?? 'other']}。`;
+    case 'idle': return `三方互通或内部通道关着，不会自动接上你的 ${SLOT_AGENTS.channel.program}。`;
+    case 'checking': return `正在检查你的 ${SLOT_AGENTS.channel.program}。`;
+    case 'skipped': return `这是测试用的配置目录，不会自动接上你的 ${SLOT_AGENTS.channel.program}。`;
+    case 'missing': return `没找到你的 ${SLOT_AGENTS.channel.program}。`;
+    case 'linked': return `已接上你的 ${SLOT_AGENTS.channel.program}。`;
+    case 'registered': return `已接上你的 ${SLOT_AGENTS.channel.program}：刚把本版本加了进去。`;
+    case 'updated': return `已接上你的 ${SLOT_AGENTS.channel.program}：登记原来指向别的版本，刚改成了这个版本。`;
+    case 'removed': return `你的 ${SLOT_AGENTS.channel.program} 里现在没有本版本的登记（以前自动接上过，可能被移除），所以没有再加。`;
+    case 'stale': return `你的 ${SLOT_AGENTS.channel.program} 里的登记指向的不是这个版本，没有改。`;
+    case 'unverified': return `你的 ${SLOT_AGENTS.channel.program} 里有登记，但没能读出它指向哪个程序。`;
+    case 'failed': return `没能自动接上你的 ${SLOT_AGENTS.channel.program}：${LINK_FAILURE_WORDS[failure ?? 'other']}。`;
   }
 }

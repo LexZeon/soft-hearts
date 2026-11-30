@@ -287,7 +287,7 @@ test('the model check\'s haiku is a read-only chat call (no writing, no tools) a
 test('personalize authoring\'s Claude calls are chat calls that never write', async () => {
   const tasks: Record<string, unknown>[] = [];
   const env = { store: { directory: 'd', current: { provider: { kind: 'claude', model: 'm' } } }, path: { join: (...parts: string[]) => parts.join('/') },
-    app: { getPath: () => 't' }, PROFILE_FOLDER: 'p', streamClaude: async (task: Record<string, unknown>) => { tasks.push(task); } };
+    app: { getPath: () => 't' }, PROFILE_FOLDER: 'p', smallCall: async (task: Record<string, unknown>) => { tasks.push(task); } }; // I-246 step 4: was streamClaude
   const signal = new AbortController().signal;
   await option<(prompt: string, signal: AbortSignal, append: (text: string) => void) => Promise<void>>('visualAuthoring', 'streamText', env)('x', signal, () => {});
   await option<(prompt: string, image: string, signal: AbortSignal, append: (text: string) => void) => Promise<void>>('visualAuthoring', 'stream', env)('x', 'data:', signal, () => {});

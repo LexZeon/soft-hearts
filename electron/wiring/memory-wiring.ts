@@ -45,7 +45,7 @@ import type { PartIpc } from './ipc-wiring';
 import type { PartHandle } from './parts-wiring';
 import { herNote, memoryNotes, movingMemory, semantic, upcoming, userProfileManagement, userProfiles, wireMemoryProfile } from './memory-profile-wiring';
 import { registerCharacterArchive } from './character-archive-wiring';
-import { field, privacyRefusal, recycleHost, recycleSingle, recycleStores, registerPrivacyStores, wireMemoryRecycle } from './memory-recycle-wiring';
+import { field, herWritingNow, privacyRefusal, recycleHost, recycleSingle, recycleStores, registerPrivacyStores, wireMemoryRecycle } from './memory-recycle-wiring';
 
 type DiaryOptions = ConstructorParameters<typeof DiaryWriter>[0];
 type TextMemorialOptions = ConstructorParameters<typeof TextMemorialHost>[0];
@@ -254,6 +254,7 @@ export function wireMemory(given: MemoryNeeds): PartHandle<MemoryProvides> & { r
         await removed; void movingMemory?.prune(scope); // I-139 A3: the bookmark does not outlive the record it quotes
         refreshVisionContext();
         broadcast('desk:memory-changed', undefined);
+        return { herWriting: await herWritingNow(scope.characterId) }; // 2026-11-26: the page tells the user once where her look-backs and diary may still mention it
       })));
       host('getMemoryConfig', () => companion.memory.getConfig());
       host('getCurrentTextMemorialOffer', () => textMemorialHost?.getOffer() ?? {revision:0,offer:null}, false);

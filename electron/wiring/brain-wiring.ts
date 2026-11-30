@@ -28,10 +28,14 @@ import { resolveLongChatKnobs } from '../../shared/behaviors/long-chat/knobs';
 import type { MemoryScope } from '../../shared/memory';
 import { bubbleFollowMode } from '../../shared/voice'; // I-165
 import { cardLanguageOf, compileCharacterPersona, effectiveCharacterMood } from '../../shared/cards';
-import { APP_REPLY_OPENING, ChatIncidentLog, firstCharTiming, GreetingArchive, ReplyLatencyProbe, ReplyRhythmHost, SessionRestartLog, chatAvailability, chatFailureEvent, claudeStartGate,
-  createChatOutage, createTurnAwareness, i139ChatEdge, observeClaudeEnvironment, observeClaudeStreamKinds, ownerSpeechScope, registerChatAvailabilityIpc, speakOnlyEnabled, streamClaude } from '../brain';
+import { APP_REPLY_OPENING, ChatIncidentLog, firstCharTiming, GreetingArchive, greetingArchiveWanted, ReplyLatencyProbe, ReplyRhythmHost, SessionRestartLog, chatAvailability, chatFailureEvent, claudeStartGate,
+  createChatOutage, createTurnAwareness, i139ChatEdge, observeClaudeEnvironment, observeClaudeStreamKinds, ownerSpeechScope, registerChatAvailabilityIpc, speakOnlyEnabled, smallCall } from '../brain';
 import { companionHasHistory } from '../brain/claude-session';
-import { ClaudeSessionPool, poolIdentity } from '../brain/session-pool';
+import { poolIdentity } from '../brain/session-pool';
+import type { ChatEngine } from '../brain/chat-slot';
+import { observeTurnUsage, turnUsageRow } from '../brain/turn-usage';
+import { agentHistoryRow, observeAgentHistory } from '../brain/agent-history';
+import { modelSwitchRow, observeChatModelSwitch } from '../brain/model-switch';
 import { createModuleRouter } from '../brain/module-router/wiring';
 import { createPauseTalk } from '../brain/pause-talk/wiring';
 import { proactiveChatFor } from './proactive-chat-wiring';
@@ -65,6 +69,7 @@ import type { SettingsProvides } from './settings-wiring';
 import type { ActionsProvides } from './actions-wiring';
 import type { SafetyProvides } from './safety-wiring';
 import { registerChatTurn } from './brain-chat-wiring';
+import { pluggedChatEngine, pluggedChatSlot } from './chat-slot-wiring';
 import { stageLine } from './brain-stage-chat-wiring';
 import { watchChatSeen } from '../brain/chat-seen';
 import { connectUnboundCardChooser, connectUnboundReplyOwner, offerUnboundCard, onUnboundModeChanged, unboundOutsideTurnLine } from './unbound-wiring';
@@ -152,8 +157,11 @@ export let i139Chat!: ReturnType<typeof i139ChatEdge>;
 export let replyRhythm!: ReplyRhythmHost;
 /** R27 / F7 the reply's timing, numbers only (electron/brain/reply-latency.ts). */
 export let replyLatency!: ReplyLatencyProbe;
-/** Ordinary chat keeps one Claude Code process per conversation, one per character (I-186, electron/brain/session-pool/). */
-export let claudeChat!: ClaudeSessionPool;
+/**
+ * Her chat: the engine of the block on the chat socket (I-246 step 4, electron/wiring/chat-slot-wiring.ts pluggedChatEngine). On the
+ * Claude Code edition it is the session pool: one Claude Code process per conversation, one per character (I-186, electron/brain/session-pool/).
+ */
+export let claudeChat!: ChatEngine;
 /** What the internal channel's get_diagnostics reads about her chat (2026-11-26): the recent reply timings, and the model her current Claude Code process reported. */
 export const chatDiagnosticFacts = () => ({ replyLatency: () => replyLatency.recent(), chatModel: () => claudeChat.reportedModel() });
 /** When Claude cannot answer (electron/brain/chat-outage.ts). */
@@ -171,6 +179,9 @@ export let pending!: Map<string, PendingTask>;
 
 // Set by wireBrain (while electron/main.ts is evaluated, before anything below runs).
 let needs!: BrainNeeds;
+/** 2026-11-28: the companion window, for the greeting archive rule (only it archives her first greeting while it is alive). */
+let companionWindow: BrowserWindow | null = null;
+const companionWindowAlive = (): boolean => !!companionWindow && !companionWindow.isDestroyed() && !companionWindow.webContents.isCrashed();
 
 /** I-134 step 3: her own page about the user (electron/memory/her-note/), opening message only; none yet: nothing. */
 export function longChatNote(scope: MemoryScope): string | null {
@@ -284,7 +295,7 @@ export async function savedCompanionContext(): Promise<void> {
 export function attachChatWindows(pet: BrowserWindow, controls: BrowserWindow): void {
   companion.onContextChange(() => { claudeChat.close('context'); chatSettings.invalidate(); takeMeThere.invalidate(); }); // I-186: closes only what the change concerns (session-pool/pool.ts close)
   companion.memory.onTurnsRemoved(scope => claudeChat.forgetCharacter(companion.memory.characterOfScope(scope))); // I-186: a deleted chat leaves her warm process, on stage or not
-  const petForChat = pet;
+  const petForChat = companionWindow = pet; // the companion window, kept for the greeting archive rule
   watchChatSeen(petForChat, seen => claudeChat.noteVisible(seen)); // I-171: a minimize counts as seen (the 10-minute idle rule); a tray hide stays the 3-minute one
   controls.on('show', () => claudeChat.prewarm('visible'));
   onUnboundModeChanged(state => { if (state !== 'normal') claudeChat.prewarm('fullscreen'); }); // 2026-11-22: out in full-screen: a spare is ready for her first line there (spawn only)
@@ -317,7 +328,7 @@ export function wireBrain(given: BrainNeeds): PartHandle<BrainProvides> & { regi
   { const switches = promptSwitchesFromEnv(promptSwitchDefaults(installedDesktopChannel?.channel, app.isPackaged), process.env); setPromptSwitches({ ...switches, relaxed: relaxedPromptsActive(switches, SPEAK_ONLY_ON) }); } // I-112 / I-115 (shared/brain/prompt-switches.ts): the prompt changes, on in the development channel and source runs, off in stable. I-139: getPromptSwitches().relaxed is true only when speak-only is on too
   const sessionRestarts = new SessionRestartLog({ enabled: () => !!companion?.mood.isDeveloperMode(), file: () => needs.store ? path.join(needs.store.directory, 'dev', 'session-restarts.jsonl') : null }); // prewarm (docs/claude/2026-11-15-prewarm-restart.md): one line per restart, numbers only
   const openingWindow = () => longChatHistory({ knobs: LONG_CHAT, archives: [companion.memory, textInvitationMemory], scope: companion.currentScope(), labels: i139Chat.labels(), language: i139Chat.cardLanguage() });
-  claudeChat = new ClaudeSessionPool({ ...poolIdentity({ scope: owner => companion.ownerScope(owner), conversationId: owner => (owner && companion.conversationOf(owner)) || companion.conversationId, accepted: owner => ownerSpeechScope(companion, owner, needs.speechScope), // I-186: whose turn, who is on stage; I-209 step 2: the turn's own (task.session.owner)
+  claudeChat = pluggedChatEngine({ ...poolIdentity({ scope: owner => companion.ownerScope(owner), conversationId: owner => (owner && companion.conversationOf(owner)) || companion.conversationId, accepted: owner => ownerSpeechScope(companion, owner, needs.speechScope), // I-186: whose turn, who is on stage; I-209 step 2: the turn's own (task.session.owner)
     activeCharacter: () => needs.characterCards.getActive().id, providerScope: () => memoryProviderScope(needs.store.current.provider) }), provider: () => needs.store?.current.provider, chattedBefore: () => companionHasHistory(companion), onSpare: why => { needs.appJournal.record({ type: 'spare-process', characterId: needs.journalCharacterId(), why }); } /* free prewarm: one closed-words row per spare spawned */, timing: voiceCall.timing(replyLatency.claudeTiming()), availability: chatAvailability, longChat: LONG_CHAT, seenElsewhere: () => herHereNow() /* out in full-screen Unbound, or only covered (I-174: minimized): no 'hidden' close */, ...speakOnlySessionOptions(SPEAK_ONLY_ON),
     ...(LONG_CHAT.enabled ? { openingWindow, restartLog: entry => sessionRestarts.record(entry),
       // 2026-11-23 the paid prewarm step (docs/claude/2026-11-23-prewarm-paid.md): the opening as it is for the character on stage, read when a spare comes up for 'start' / 'switch'
@@ -325,11 +336,15 @@ export function wireBrain(given: BrainNeeds): PartHandle<BrainProvides> & { regi
         note: () => longChatNote(companion.currentScope()), window: openingWindow, relaxed: () => i139Chat.relaxed(), openingMemory: () => i139Chat.openingMemory(companion.currentScope()) }) } : {}),
     ...(getPromptSwitches().relaxed === true && LONG_CHAT.enabled ? { onNewProcess: () => movingMemory?.handoff.noteNewProcess(), openingMemory: () => movingMemory?.openingFor(companion.currentScope()) ?? null } : {}) }); // prewarm: her archive's window for a replacement prepared while she is idle (off: nothing) // I-098 speak-only (off: the default system prompt) // I-139 A3: handoff of her most moving thing when a new process starts; a prepared opening reads the store as it is then (only where the new chat is on: typed chat reads it only then)
   claudeStartGate.observe(event => needs.appJournal.record({ type: 'claude-gate', characterId: needs.journalCharacterId(), event })); // I-202: one closed-word row per lost login
+  observeTurnUsage(report => needs.appJournal.record(turnUsageRow(report, needs.journalCharacterId()))); // I-246 step 4: every turn's usage, numbers only (not known: no numbers)
+  observeAgentHistory(report => needs.appJournal.record(agentHistoryRow(report, needs.journalCharacterId()))); // I-246 11-28: her chat may be left in the user's agent's history (closed words)
+  observeChatModelSwitch(report => needs.appJournal.record(modelSwitchRow(report, needs.journalCharacterId()))); // I-246 third batch: an edition's block changed her chat model by itself (never on the Claude edition)
   observeClaudeStreamKinds(kind => needs.appJournal.record({ type: 'claude-stream-kind', characterId: needs.journalCharacterId(), ...kind })); // 2026-11-25: an unknown stream kind, names only
   observeClaudeEnvironment(names => needs.appJournal.record({ type: 'claude-env-dropped', characterId: needs.journalCharacterId(), names })); // 2026-11-25: started from a Claude Code session, its endpoint/credential names left out (once per run, never a value)
   // When Claude cannot answer (electron/brain/chat-outage.ts): her own words, the control window's status, and its fixed repair buttons.
   chatOutage = createChatOutage({ directory: () => needs.store.directory, provider: () => needs.store.current.provider, persona: () => compileCharacterPersona(needs.characterCards.getActive()),
-    chatBusy: () => [...pending.values()].some(task => task.kind === 'chat'), publish: view => broadcast('desk:chat-availability', view), openExternal: target => shell.openExternal(target), run: streamClaude });
+    chatBusy: () => [...pending.values()].some(task => task.kind === 'chat'), publish: view => broadcast('desk:chat-availability', view), openExternal: target => shell.openExternal(target), run: smallCall,
+    help: pluggedChatSlot().help }); // I-246 step 2: the help pages of the block on the chat socket (chat-slot-wiring.ts)
   // I-023 haiku 调度台 (electron/brain/module-router/): each user message is also read by haiku, in parallel with Opus (never before her first
   // character); modules act on its verdict after her reply. Only the message itself goes to haiku; the panel keeps names and times only.
   moduleRouter = createModuleRouter({ available: () => chatAvailability.isAvailable(), developerMode: () => !!companion?.mood.isDeveloperMode(),
@@ -388,7 +403,7 @@ export function wireBrain(given: BrainNeeds): PartHandle<BrainProvides> & { regi
       }, false);
       registerChatAvailabilityIpc(host, chatOutage.host); // four fixed operations, no arguments (electron/brain/chat-availability-host.ts)
       const { speechScope } = needs; // made before the ready chain registers and never replaced
-      const greetingArchive = new GreetingArchive({ enabled: LONG_CHAT.enabled, memory: () => companion?.memory ?? null, scope: () => companion.currentScope(), greeting: () => needs.characterCards.getActive().greeting ?? '', identity: speechScope, id: () => 'greeting-' + randomUUID(), journal: (characterId, why) => needs.appJournal.record({ type: 'character', characterId, event: why === 'first' ? 'greeting-first' : 'greeting-new-chat' }) }); scopedHost('rememberGreeting', () => greetingArchive.remember(), false); // I-134 step 1: her greeting, once shown, joins her archive (the text is the card's own; off: nothing)
+      const greetingArchive = new GreetingArchive({ enabled: LONG_CHAT.enabled, memory: () => companion?.memory ?? null, scope: () => companion.currentScope(), greeting: () => needs.characterCards.getActive().greeting ?? '', identity: speechScope, id: () => 'greeting-' + randomUUID(), journal: (characterId, why) => needs.appJournal.record({ type: 'character', characterId, event: why === 'first' ? 'greeting-first' : 'greeting-new-chat' }) }); scopedHost('rememberGreeting', (_sender, mode) => greetingArchiveWanted(mode, companionWindowAlive()) ? greetingArchive.remember() : false, false); // I-134 step 1: her greeting, once shown, joins her archive (the text is the card's own; off: nothing)
       host("listModels", () => [...CLAUDE_MODEL_ALIASES]); // Claude-only: Claude Code's own aliases.
       registerChatTurn(ipc, needs); // the chat turn and its cancel (electron/wiring/brain-chat-wiring.ts)
     },

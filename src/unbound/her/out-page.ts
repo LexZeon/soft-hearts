@@ -247,7 +247,7 @@ export class HerOut {
   closeHooks(): { mouth(): { mayStart: boolean; speaking: boolean }; armsFree(): boolean; armsCan(): boolean } {
     return { mouth: () => this.closeMouth(), armsFree: () => this.armsFree(), armsCan: () => this.armsCan() };
   }
-  dropWaitingMouth(): void { this.motions.motions.dropWaitingMouth(); }
+  dropWaitingMouth(): void { this.motions.motions.speechBeatsReleased('cancelled'); } // her speech was cancelled, errored or a new reply began: waiting mouth shapes and (2026-11-26) an action waiting for a show go
   /** The owners' wrapper (out-face.ts wrap). */
   wrap(inner: IdleBody): IdleBody { return this.face.wrap(inner); }
   frame(delta: number, inner: IdleBody, env: HerOutEnv): HerFaceOut {

@@ -19,6 +19,8 @@ registerUiMessages({ 'zh-CN': {}, en: {
   '已录好（{0} 句，{1} 秒）。': 'Recorded ({0} sentences, {1} seconds).',
   '这句太短或太吵，没算进去，再说一句吧。': 'That one was too short or too noisy and did not count. Say another one.',
   '这句没能算出来，再说一句吧。': 'That one could not be used. Say another one.',
+  '已经录过你的声音，但这台电脑的系统加密现在打不开它：先不用，它还在，不会被覆盖；加密恢复后重新打开就能用。': 'Your voice was recorded before, but this computer\'s secure storage cannot open it right now: it is not used, but it is kept and never written over; once secure storage works again, reopen and it is used.',
+  '开关没能存下来（读不出原来的声纹文件，所以没有动它）。': 'The switch could not be saved (the voiceprint file could not be read, so it was left as it was).',
   '录好了。': 'Done.', '这台电脑没有可用的加密存储，所以不录（不会明文保存）。': 'This computer has no secure storage available, so nothing is recorded (it is never saved in the clear).',
   '已删除你的声纹，开关已关。': 'Your voiceprint was deleted and the switch is off.', '下载没完成，要重试吗？': 'The download did not finish. Try again?',
   '下载的文件没通过校验，已丢弃。要重试吗？': 'A downloaded file failed verification and was discarded. Try again?', '已删除声纹模型。': 'The voiceprint model was deleted.',
@@ -36,6 +38,7 @@ const NOTICE: Record<Exclude<VoiceprintNotice, ''>, string> = {
   failed: '声纹没能正常运行，先停了。关掉再打开开关可以重试。', enrolled: '录好了。', 'no-encryption': '这台电脑没有可用的加密存储，所以不录（不会明文保存）。',
   deleted: '已删除你的声纹，开关已关。', 'needs-runtime': '要先装好本机语音识别（或姿势识别），它的运行库会被复用；这里不会另外下载。',
   'enrol-skipped': '这句太短或太吵，没算进去，再说一句吧。', 'enrol-failed': '这句没能算出来，再说一句吧。',
+  'save-failed': '开关没能存下来（读不出原来的声纹文件，所以没有动它）。',
 };
 
 export function voiceprintExplainText(view: Pick<VoiceprintView, 'downloadBytes'>): string {
@@ -50,6 +53,7 @@ export function voiceprintStatusText(view: VoiceprintView): string {
   if (view.phase === 'needs-runtime') return uiText(NOTICE['needs-runtime']);
   if (view.phase === 'not-installed') return '';
   if (view.enrolling) return uiTemplate`正在录：已经 ${view.enrolling.clips}/${view.enrolling.needClips} 句、${view.enrolling.seconds}/${view.enrolling.needSeconds} 秒。按住 T 接着说。`;
+  if (!view.enrolled && view.locked) return uiText('已经录过你的声音，但这台电脑的系统加密现在打不开它：先不用，它还在，不会被覆盖；加密恢复后重新打开就能用。');
   if (!view.enrolled) return uiText('还没录你的声音。打开语音输入，点「录我的声音」，然后按住 T 说几句话（每句两三秒以上，平常的音量）。');
   return [uiTemplate`已录好（${view.enrolled.clips} 句，${view.enrolled.seconds} 秒）。`, view.lastCheck ? uiText(voiceCheckLine(view.lastCheck)) : ''].filter(Boolean).join(' ');
 }

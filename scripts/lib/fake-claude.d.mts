@@ -3,6 +3,7 @@ export declare const FAKE_CLAUDE_MARKER: string;
 export declare const FAKE_CLAUDE_REPLY: readonly string[];
 export declare const FAKE_CLAUDE_PEER_SETTINGS: string;
 export declare const FAKE_CLAUDE_HOLD: string;
+export declare const FAKE_CLAUDE_SCENE: string;
 export declare const FOLLOW_UP_MARKER: string;
 export declare const FOLLOW_UP_HEADERS_I139: readonly string[];
 export declare const FOLLOW_UP_MARKERS: readonly string[];

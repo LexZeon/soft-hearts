@@ -5,6 +5,7 @@
 // One row per new kind per process (the caller's `seen` set: one per one-shot call, one per long-lived process), and at most
 // RUN_CAP rows per kind in one app run, so a kind every call carries cannot fill the journal.
 import { streamKindName } from '../../shared/brain/stream-kind';
+import { noteRateLimitEvent } from './subscription-window';
 
 /** What the reader handles, plus kinds Claude Code sends in every stream that carry no text for her bubble. */
 const KNOWN_KINDS: ReadonlySet<string> = new Set([
@@ -42,6 +43,7 @@ export function resetClaudeStreamKindCounts(): void { runCounts.clear(); }
 
 /** Reports `event`'s kind once per `seen` set when it is unknown. Never throws, never affects the stream. */
 export function noteStreamKind(seen: Set<string>, event: unknown): void {
+  noteRateLimitEvent(event); // I-247 step 2: the subscription's seven-day share and reset (two numbers only), for her own time
   const kind = unknownStreamKind(event);
   if (!kind) return;
   const key = streamKindKey(kind);

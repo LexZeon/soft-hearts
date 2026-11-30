@@ -13,7 +13,7 @@ import {
 import type { AgentUndoView } from '../../../shared/safety/agent-channel';
 import { AgentChannelServer, type AgentServerLimits } from './transport';
 import { argsObject, noArgs, oneOf } from './validate';
-import { ASSISTANT_NAME, ASSISTANT_CLI_NAME } from '../../../shared/foundation/assistant-name';
+import { SLOT_AGENTS } from '../../../shared/foundation/edition.mjs';
 
 /** How long a Claude action can still be undone from the panel or with undo_last_action. */
 export const AGENT_UNDO_TTL_MS = 30 * 60_000;
@@ -316,9 +316,9 @@ export class AgentChannelHost {
         name: 'set_interconnect', title: title('set_interconnect'), tier: 'reversible',
         validate: raw => oneOf(argsObject(raw, ['state']).state, ['on', 'off'] as const, 'state '),
         tierFor: (state: 'on' | 'off') => state === 'on' ? 'confirm' : 'reversible',
-        confirmation: () => ({ title: `${ASSISTANT_NAME} 请求打开“三方互通”`,
-          detail: `打开后，你对自己的 ${ASSISTANT_NAME} 说的普通事会直接做，不再在这里弹窗确认；每次都会显示“由 ${ASSISTANT_NAME} 操作”，能撤回的可以撤回。\n`
-            + `隐私、花钱（包括用你的 ${ASSISTANT_NAME} 用量）、删除、载入或读取文件这几类敏感操作例外：即使带着你的原话，也照样在这里弹窗，由你点。\n`
+        confirmation: () => ({ title: `${SLOT_AGENTS.channel.name} 请求打开“三方互通”`,
+          detail: `打开后，你对自己的 ${SLOT_AGENTS.channel.name} 说的普通事会直接做，不再在这里弹窗确认；每次都会显示“由 ${SLOT_AGENTS.channel.name} 操作”，能撤回的可以撤回。\n`
+            + `隐私、花钱（包括用你的 ${SLOT_AGENTS.channel.name} 用量）、删除、载入或读取文件这几类敏感操作例外：即使带着你的原话，也照样在这里弹窗，由你点。\n`
             + '密钥、运行命令、任意读写文件始终不开放。' }),
         noticeDetail: (state: 'on' | 'off') => state === 'on' ? '打开' : '关掉（内部通道随之关闭）',
         run: (state: 'on' | 'off') => {
@@ -356,7 +356,7 @@ export class AgentChannelHost {
     if (this.linkStarted && delay !== 0) return;
     this.linkStarted = true;
     if (this.linkTimer) clearTimeout(this.linkTimer);
-    this.link = { state: 'checking', name: this.link.name, message: `正在检查你的 ${ASSISTANT_CLI_NAME}…` };
+    this.link = { state: 'checking', name: this.link.name, message: `正在检查你的 ${SLOT_AGENTS.channel.program}…` };
     this.linkTimer = setTimeout(() => { this.linkTimer = null; void this.runLink(false); }, delay);
     this.linkTimer.unref?.();
   }
@@ -364,7 +364,7 @@ export class AgentChannelHost {
   private async runLink(force: boolean): Promise<void> {
     const linker = this.options.linkClaudeCode;
     if (!linker || this.disposed || !this.interconnected) return;
-    this.link = { ...this.link, state: 'checking', message: `正在检查你的 ${ASSISTANT_CLI_NAME}…` };
+    this.link = { ...this.link, state: 'checking', message: `正在检查你的 ${SLOT_AGENTS.channel.program}…` };
     this.publish();
     try {
       const state = this.interconnect.current;
@@ -375,7 +375,7 @@ export class AgentChannelHost {
       if (link.state === 'registered' || link.state === 'updated') await this.interconnect.noteAutoRegistered(link.name);
       this.link = link;
     } catch (error) {
-      this.link = { state: 'failed', name: this.link.name, message: `没能自动接上你的 ${ASSISTANT_CLI_NAME}（${error instanceof Error ? error.message.slice(0, 120) : '未知错误'}）。可以复制下面的命令自己运行一次。` };
+      this.link = { state: 'failed', name: this.link.name, message: `没能自动接上你的 ${SLOT_AGENTS.channel.program}（${error instanceof Error ? error.message.slice(0, 120) : '未知错误'}）。可以复制下面的命令自己运行一次。` };
     }
     this.noteLinkCheck(force);
     this.publish();

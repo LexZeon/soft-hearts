@@ -14,7 +14,8 @@ export interface MemoryDesktopAPI {
   /** C2/C3: her current conversation for the chat window (either window; read from the existing chat memory). */
   getRecentChat(): Promise<RecentChat>;
   editMemory(id: string, edit: MemoryEdit): Promise<void>;
-  deleteMemory(id: string): Promise<void>;
+  /** `herWriting` (2026-11-26): she has a look-back, a diary day or a note of this character that may still mention the deleted chat; the page tells the user once. */
+  deleteMemory(id: string): Promise<{ herWriting?: boolean } | void>;
   /** I-021 (control window): one memory's note, read only, and deleting just the note (the memory stays). */
   readMemoryNote(id: string): Promise<import('../memory').MemoryNoteState>;
   deleteMemoryNote(id: string): Promise<import('../memory').MemoryNoteState>;
@@ -66,7 +67,7 @@ export interface MemoryDesktopAPI {
    * names, kinds, counts and times only, never contents. 「永久删除」 is here and nowhere else (never over the agent channel).
    */
   getRecycleBin(): Promise<import('../memory').RecycleBinView>;
-  restoreRecycleEntry(id: string): Promise<{ view: import('../memory').RecycleBinView; failed: boolean; replaced: boolean }>;
+  restoreRecycleEntry(id: string): Promise<{ view: import('../memory').RecycleBinView; failed: boolean; replaced: boolean; /** The data map's names of what did not come back (Chinese; the window words them in its language). */ failedNames?: string[]; /** What the restore has to tell besides done (RecycleRestoreSaid). */ said?: string[] }>;
   deleteRecycleEntryForGood(id: string): Promise<import('../memory').RecycleBinView>;
   setRecycleBinDays(days: number): Promise<import('../memory').RecycleBinView>;
   onRecycleBin(callback: (view: import('../memory').RecycleBinView) => void): () => void;

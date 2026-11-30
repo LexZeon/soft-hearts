@@ -5,7 +5,7 @@
  * (shared/unbound/showcase.ts). Nothing private goes into the prompt: a neutral character, a sampled mood, a stock situation.
  */
 import os from 'node:os';
-import { streamClaude, type ClaudeUsage } from '../../brain';
+import { smallCall, type ClaudeUsage } from '../../brain';
 import { SHOWCASE_SYSTEM_PROMPT, parseShowcaseSegment, showcasePrompt, type ShowcasePromptInput, type ShowcaseSegment } from '../../../shared/unbound/showcase';
 
 /** Sonnet: quick enough to answer while her opening plays, good enough to compose. Low effort: no long thinking before the JSON. */
@@ -18,7 +18,7 @@ export async function composeSegment(input: ShowcasePromptInput, signal: AbortSi
   const prompt = showcasePrompt(input), started = Date.now();
   let text = '';
   try {
-    const usage = await streamClaude({ kind: 'chat', model: SHOWCASE_MODEL, workingDirectory: os.tmpdir(), writable: false, prompt, systemPrompt: SHOWCASE_SYSTEM_PROMPT, effort: 'low' },
+    const usage = await smallCall({ kind: 'chat', model: SHOWCASE_MODEL, workingDirectory: os.tmpdir(), writable: false, prompt, systemPrompt: SHOWCASE_SYSTEM_PROMPT, effort: 'low' },
       signal, (type, value) => { if (type === 'delta' && text.length < 60_000) text += value; }, undefined, [], SHOWCASE_LIMITS);
     return { prompt, text, ms: Date.now() - started, usage, segment: parseShowcaseSegment(text, input.window), error: null };
   } catch (error) {

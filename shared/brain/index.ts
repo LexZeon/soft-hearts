@@ -60,6 +60,7 @@ export type { ReplyRhythmPacing, ReplyRhythmView, RhythmMood, RhythmTendency, Us
 // 体验记录 (the experience journal): this part's entry types, their closed words, builder, reason and panel line (shared/memory/journal.ts joins the slices).
 export { BRAIN_JOURNAL_TYPES, CLAUDE_GATE_EVENTS, FIRST_CHAR_REUSES, GESTURE_ANSWERS, SPARE_WHYS, brainJournalReason, buildBrainJournalEntry, describeBrainJournalEntry } from './journal-entries';
 export type { BrainJournalInput, FirstCharReuse, GestureAnswer, SpareWhy } from './journal-entries';
+export { GESTURE_BUSY_WHYS, GESTURE_BUSY_WHY_WORDS, GESTURE_HOW_WORDS, gestureBusyWhyOf, type GestureBusyWhy, type GestureHow } from './gesture-busy';
 // 边说边演 (docs/claude/2026-11-20-speech-beats-2-4.md): the vocabulary, the stream filter and the timing, for the stage, Unbound and the voice host.
 export { CLOSE_BEAT_LIGHTER, SPEECH_BEAT_MEANINGS, SPEECH_BEAT_SHOWCASE, SpeechBeatFilter, isCloseBeatWord, isFrameBeatWord, isGoBeatWord, isSpeechBeatHow, isSpeechBeatWord } from '../behaviors/speech-beats/choose';
 export { SpeechBeatSchedule } from '../behaviors/speech-beats/schedule';

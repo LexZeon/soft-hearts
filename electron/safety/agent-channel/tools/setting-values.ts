@@ -15,7 +15,7 @@ import type { PoseSensingView } from '../../../../shared/senses';
 import { ASR_ARCHIVES, SENSEVOICE_REPO } from '../../../foundation/asr-manifest';
 import { validFishMonthlyCap } from '../../../../shared/voice';
 import type { AgentAppBridge, HostSettingFacts } from './app-bridge';
-import { ASSISTANT_NAME, ASSISTANT_CLI_NAME } from '../../../../shared/foundation/assistant-name';
+import { SLOT_AGENTS } from '../../../../shared/foundation/edition.mjs';
 import { CHAT_MODEL_FOLLOW_CLAUDE_CODE, chatModelChoice } from '../../../../shared/brain';
 
 /** Which reading voice is chosen; anything unknown is the free system voice. */
@@ -81,24 +81,24 @@ export function settingDetail(id: AgentSettingId, value: AgentSettingValue, extr
   if (id === 'pose_sensing' && value === 'installed') return poseDownloadText(extras?.host?.pose);
   if (id === 'pose_sensing' && value === 'not-installed')
     return componentValue(extras?.host?.pose) === 'downloading' ? '取消正在进行的下载。' : '删除已下载的姿态感知组件（之后要用得重新下载），不动任何记录。';
-  if (id === 'proactive_vision' && value === true) return `屏幕共享开着时，她会看画面主动找话题；画面会交给你的 ${ASSISTANT_NAME}（占用量）。随时可以关。`;
-  if (id === 'feed_recognition' && value === true) return `喂食时，图会缩小后交给你的 ${ASSISTANT_NAME} 认一下（占用量），她会说出是什么。随时可以关。`;
+  if (id === 'proactive_vision' && value === true) return `屏幕共享开着时，她会看画面主动找话题；画面会交给你的 ${SLOT_AGENTS.channel.name}（占用量）。随时可以关。`;
+  if (id === 'feed_recognition' && value === true) return `喂食时，图会缩小后交给你的 ${SLOT_AGENTS.channel.name} 认一下（占用量），她会说出是什么。随时可以关。`;
   if (id === 'pause_talk' && value === true)
-    return `她每条回复都会多问一次你 ${ASSISTANT_NAME} 里的 haiku（占用量，普通的一天 30～80 次）：按她的性格和此刻的心情，定说到哪停一下、要不要停下来等你接话。第一个字照样马上出来。随时可以关。`;
+    return `她每条回复都会多问一次你 ${SLOT_AGENTS.channel.name} 里的 haiku（占用量，普通的一天 30～80 次）：按她的性格和此刻的心情，定说到哪停一下、要不要停下来等你接话。第一个字照样马上出来。随时可以关。`;
   if (id === 'user_activity' && value === true)
     return '打开后，应用会每秒读一次“距你上次动键盘鼠标过了多少秒”，再加上有没有锁屏、电脑有没有睡眠、她的窗口有没有拿到焦点，据此知道你是不是在专心做事，好让她安静下来做自己的事。不知道你按了什么键、在哪个窗口、鼠标去了哪里；不存任何记录。随时可以关。';
   if (id === 'new_reactions' && value === true)
-    return `你每发一句话，你 ${ASSISTANT_NAME} 里的 haiku 会和她的回答同时看一眼（第一个字不等它），替她从反应清单里挑 0～2 个反应，并给这句话的心情变化（占用量：每句最多一次，每天最多 800 次）。开着时心情调整员不再重复看消息。随时可以关。`;
+    return `你每发一句话，你 ${SLOT_AGENTS.channel.name} 里的 haiku 会和她的回答同时看一眼（第一个字不等它），替她从反应清单里挑 0～2 个反应，并给这句话的心情变化（占用量：每句最多一次，每天最多 800 次）。开着时心情调整员不再重复看消息。随时可以关。`;
   if (id === 'mood_judge' && value === true)
-    return `她身上发生的事照常马上起作用；过一两分钟，你 ${ASSISTANT_NAME} 里的 haiku 会按她的性格和此刻的心情再微调一下心情数（占用量，普通的一天约 80 次，每天最多 200 次）。不发图片和听到的原文。随时可以关。`;
+    return `她身上发生的事照常马上起作用；过一两分钟，你 ${SLOT_AGENTS.channel.name} 里的 haiku 会按她的性格和此刻的心情再微调一下心情数（占用量，普通的一天约 80 次，每天最多 200 次）。不发图片和听到的原文。随时可以关。`;
   if (id === 'self_look' && value === true)
-    return `摄像头的「发图片」开着时，她想看你时会自己看一眼，你们聊天时她手里没有新鲜的那句话也会在后台看一眼：每看一次是一次你 ${ASSISTANT_NAME} 里的 haiku（占用量，不限次数，最多大约每分钟一次），画面不保存，看到的那句话只在内存里留 10 分钟。不会替你打开摄像头；你说“别看”她自己会听，真不想让她看就关「发图片」。随时可以关。`;
+    return `摄像头的「发图片」开着时，她想看你时会自己看一眼，你们聊天时她手里没有新鲜的那句话也会在后台看一眼：每看一次是一次你 ${SLOT_AGENTS.channel.name} 里的 haiku（占用量，不限次数，最多大约每分钟一次），画面不保存，看到的那句话只在内存里留 10 分钟。不会替你打开摄像头；你说“别看”她自己会听，真不想让她看就关「发图片」。随时可以关。`;
   // I-222: '' is Opus; another chat model keeps her memory and the chat page.
-  if (id === 'chat_model') return (value === '' ? `用 Opus（默认）：回答最细，也最占你的 ${ASSISTANT_NAME} 用量。` : value === 'haiku' ? '换成 Haiku：最快、最省用量。'
-    : value === CHAT_MODEL_FOLLOW_CLAUDE_CODE ? `跟随你 ${ASSISTANT_CLI_NAME} 自己的默认模型（用不了 Opus 的账号选这个）。` : `换成 ${value === 'sonnet' ? 'Sonnet' : String(value)}。`) + '她的记忆和聊天页不变，说完这句后下一句起用新模型。';
+  if (id === 'chat_model') return (value === '' ? `用 Opus（默认）：回答最细，也最占你的 ${SLOT_AGENTS.channel.name} 用量。` : value === 'haiku' ? '换成 Haiku：最快、最省用量。'
+    : value === CHAT_MODEL_FOLLOW_CLAUDE_CODE ? `跟随你 ${SLOT_AGENTS.channel.program} 自己的默认模型（用不了 Opus 的账号选这个）。` : `换成 ${value === 'sonnet' ? 'Sonnet' : String(value)}。`) + '她的记忆和聊天页不变，说完这句后下一句起用新模型。';
   if (id === 'voice_provider' && value === 'bailian') return '把新角色的默认声音换成百炼：新建的角色（和还没有自己声音的角色）会用它，每读一句都用你的百炼账号付费；已有的角色用自己的声音，不变。';
   if (id === 'voice_provider' && value === 'fish')
-    return `把新角色的默认声音换成 Drama 3：新建的角色（和还没有自己声音的角色）会用它，每读一句都用你的 Fish Audio 账号按字节付费（11 月 30 日前每百万字节约 10 美元，之后约 50 美元）。默认不设每月上限，花多少由你 Fish Audio 账号里预充的余额决定；你可以在控制窗口给它设一个上限（也可以让你的 ${ASSISTANT_NAME} 设，同样要你同意），到了就自动换回系统声音。`;
+    return `把新角色的默认声音换成 Drama 3：新建的角色（和还没有自己声音的角色）会用它，每读一句都用你的 Fish Audio 账号按字节付费（11 月 30 日前每百万字节约 10 美元，之后约 50 美元）。默认不设每月上限，花多少由你 Fish Audio 账号里预充的余额决定；你可以在控制窗口给它设一个上限（也可以让你的 ${SLOT_AGENTS.channel.name} 设，同样要你同意），到了就自动换回系统声音。`;
   return undefined;
 }
 
@@ -126,6 +126,7 @@ export function settingValue(id: AgentSettingId, settings: AppSettings, cards?: 
     case 'new_reactions': return extras?.host?.reactions ?? null;
     case 'user_activity': return extras?.host?.userActivity ?? null;
     case 'unbound_default_place': return extras?.host?.unboundDefaultPlace ?? null;
+    case 'her_own_time_quota': return extras?.host?.ownTimeQuota ?? null;
     case 'pose_sensing': return componentValue(extras?.host?.pose);
     case 'physics_hair': return extras?.host?.physics ? extras.host.physics.hair.enabled : null;
     case 'physics_chest': return extras?.host?.physics ? extras.host.physics.chest.enabled : null;

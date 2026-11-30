@@ -16,6 +16,7 @@ import { ambientAudioController } from './voice-chat-wiring';
 import { hostVisible, sendChat, stopChat } from './chat-wiring';
 import { explainRuntimeReply, screenSharingOptions, toggleRuntime, toggleWatchTogether } from './senses-wiring';
 import { userProfilePanel } from './memory-wiring';
+import { mountWindowControls, windowUiNow } from './window-controls-wiring'; // I-259
 export let petFramingController: PetFramingController | null = null;
 export let petUI: PetUI | null = null;
 export let petPointer: ReturnType<typeof installPetPointerPassthrough> | null = null; // click-through: her and her controls stay clickable
@@ -23,7 +24,7 @@ export let petPointer: ReturnType<typeof installPetPointerPassthrough> | null = 
 export function mountPetWindow(): void {
     document.documentElement.classList.add("pet-root");
     document.body.classList.add("pet-mode");
-    renderPet(app);
+    renderPet(app, windowUiNow()); // I-259: the development switches of interface B (all off: the window as it was)
     petUI = new PetUI({
       edit: enabled => requestCameraEdit(stage, () => cameraEditing, enabled, message => notify(message, true)),
       toggleAlwaysOnTop: () => void requestAlwaysOnTop(!settings.pet.alwaysOnTop),
@@ -39,6 +40,7 @@ export function mountPetWindow(): void {
       },
       send: () => void sendChat(), stop: () => void stopChat(), error: message => notify(message, true),
     });
+    mountWindowControls(petUI); // I-259 // no-pet-ok: the existing variable name
 }
 /** I-017 / I-016: her music state and the listen kind, reported from the companion window only. */
 export function startHerStateReports(): void {

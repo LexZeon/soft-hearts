@@ -12,6 +12,7 @@ import { ENGLISH_MEMORY_NOTES_UI_COPY } from './ui-copy.memory-notes.en';
 import { ENGLISH_MEMORY_SEMANTIC_UI_COPY } from './ui-copy.memory-semantic.en'; // I-111
 import { ENGLISH_TAKE_ME_THERE_UI_COPY } from './ui-copy.take-me-there.en';
 import { ENGLISH_HER_FOLDER_UI_COPY } from './ui-copy.her-folder.en'; // I-050
+import { ENGLISH_OWN_TIME_UI_COPY } from './ui-copy.own-time.en'; // I-247 step 2
 import { ENGLISH_MOVING_MEMORY_UI_COPY } from './ui-copy.moving-memory.en'; // I-139 A3
 import { ENGLISH_ASSISTANT_UI_COPY } from './ui-copy.assistant.en'; // I-071 v2 Claude 助手
 import { ENGLISH_UNBOUND_UI_COPY } from './ui-copy.unbound.en'; // Unbound v1 step 1
@@ -39,6 +40,7 @@ export const ENGLISH_UI_COPY: Readonly<Record<string, string>> = {
   ...ENGLISH_UNBOUND_UI_COPY,
   ...ENGLISH_TAKE_ME_THERE_UI_COPY,
   ...ENGLISH_HER_FOLDER_UI_COPY,
+  ...ENGLISH_OWN_TIME_UI_COPY,
   ...ENGLISH_MOVING_MEMORY_UI_COPY,
   ...ENGLISH_MEMORY_NOTES_UI_COPY,
   ...ENGLISH_MEMORY_SEMANTIC_UI_COPY,

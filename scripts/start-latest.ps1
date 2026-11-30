@@ -17,7 +17,7 @@ function Full-Path([string]$Value) { return [IO.Path]::GetFullPath((Resolve-Path
 function Same-Path([string]$Left, [string]$Right) { return [string]::Equals($Left, $Right, [StringComparison]::OrdinalIgnoreCase) }
 function Read-Property($Value, [string]$Name) { if ($Value -and $Value.PSObject.Properties[$Name]) { return $Value.$Name }; return $null }
 function Is-AppPath([string]$Value) {
-    return $Value -and $Value.StartsWith($script:releasePrefix, [StringComparison]::OrdinalIgnoreCase) -and [IO.Path]::GetFileName($Value) -eq 'soft hearts next.exe'
+    return $Value -and $Value.StartsWith($script:releasePrefix, [StringComparison]::OrdinalIgnoreCase) -and [IO.Path]::GetFileName($Value) -eq 'soft hearts deep.exe'
 }
 function Profile-Argument([string]$CommandLine) {
     if (-not $CommandLine) { return [pscustomobject]@{ Present=$false; Valid=$true; Value='' } }
@@ -67,7 +67,7 @@ function Request-Exit($Original) {
         if (-not $remaining -or $remaining.CreationDate -ne $Original.CreationDate) { return }
         Start-Sleep -Milliseconds 100
     } while ([DateTime]::UtcNow -lt $deadline)
-    throw 'The previous app did not exit gracefully. Quit soft hearts next from its tray menu, then retry. No main process was force-stopped.'
+    throw 'The previous app did not exit gracefully. Quit soft hearts deep from its tray menu, then retry. No main process was force-stopped.'
 }
 function Stop-Matching($Original) {
     $current = Get-CimInstance Win32_Process -Filter "ProcessId = $($Original.ProcessId)" -ErrorAction SilentlyContinue
@@ -158,7 +158,7 @@ function Restore-BoundAsr {
         }
         if (-not (Test-BoundAsrReady $endpoint $service)) { throw 'ASR manager did not become ready.' }
     } catch {
-        Write-Warning 'soft hearts next: the bound local speech service could not be checked or restored. Text chat is still available; ask Codex to verify the local voice setup.'
+        Write-Warning 'soft hearts deep: the bound local speech service could not be checked or restored. Text chat is still available; ask Codex to verify the local voice setup.'
     }
 }
 
@@ -187,7 +187,7 @@ try {
     }
     if ($Channel -eq 'development') {
         $stableProfileFile = Join-Path $releasePrefix 'desktop-profile.json'
-        $stableProfile = [IO.Path]::GetFullPath((Join-Path ([Environment]::GetFolderPath('ApplicationData')) 'soft-hearts-claude')).TrimEnd('\')
+        $stableProfile = [IO.Path]::GetFullPath((Join-Path ([Environment]::GetFolderPath('ApplicationData')) 'soft-hearts-deep')).TrimEnd('\')
         if (Test-Path -LiteralPath $stableProfileFile -PathType Leaf) {
             if ((Get-Item -LiteralPath $stableProfileFile).Length -gt 16384) { throw 'The stable profile reference is too large.' }
             $stableReference = Get-Content -LiteralPath $stableProfileFile -Raw -Encoding UTF8 | ConvertFrom-Json
@@ -231,13 +231,13 @@ try {
         }
         if (-not ($relative -is [string]) -or [IO.Path]::IsPathRooted($relative)) { throw 'The installed executable must be relative to this source folder.' }
         $executable = Full-Path (Join-Path $projectRoot $relative)
-        if (-not (Is-AppPath $executable)) { throw 'The installed executable must be soft hearts next.exe inside this project release folder.' }
-        if ($Channel -eq 'development' -and $relative.Replace('\', '/') -notmatch '^release/development/[a-fA-F0-9]{64}/win-(x64|arm64)-unpacked/soft hearts next\.exe$') {
+        if (-not (Is-AppPath $executable)) { throw 'The installed executable must be soft hearts deep.exe inside this project release folder.' }
+        if ($Channel -eq 'development' -and $relative.Replace('\', '/') -notmatch '^release/development/[a-fA-F0-9]{64}/win-(x64|arm64)-unpacked/soft hearts deep\.exe$') {
             throw 'The development executable must belong to an isolated development version.'
         }
         if ($Channel -eq 'stable') {
             $stableRelative = $relative.Replace('\', '/')
-            if ($stableRelative -notmatch '^release/stable/[a-fA-F0-9]{64}/win-(x64|arm64)-unpacked/soft hearts next\.exe$') { throw 'The stable executable must belong to an immutable stable version.' }
+            if ($stableRelative -notmatch '^release/stable/[a-fA-F0-9]{64}/win-(x64|arm64)-unpacked/soft hearts deep\.exe$') { throw 'The stable executable must belong to an immutable stable version.' }
             $stableLauncher = Read-Property $manifest 'launcher'
             $launcherHash = Read-Property $manifest 'launcherSha256'
             $exeHash = Read-Property $manifest 'exeSha256'
@@ -249,7 +249,7 @@ try {
                 -not ($exeHash -is [string]) -or $exeHash -notmatch '^[a-fA-F0-9]{64}$' -or
                 -not ($stableBuildId -is [string]) -or $stableBuildId -notmatch '^[a-fA-F0-9]{64}$' -or
                 $platform -ne 'win32' -or $arch -notin @('x64', 'arm64') -or
-                $stableRelative -notmatch ('/win-' + $arch + '-unpacked/soft hearts next\.exe$')) { throw 'The stable delivery identity is invalid.' }
+                $stableRelative -notmatch ('/win-' + $arch + '-unpacked/soft hearts deep\.exe$')) { throw 'The stable delivery identity is invalid.' }
             $pinnedLauncher = Full-Path (Join-Path $projectRoot $stableLauncher)
             if (-not (Same-Path (Split-Path -Parent $pinnedLauncher) (Split-Path -Parent $executable)) -or
                 -not (Same-Path $pinnedLauncher (Full-Path $PSCommandPath)) -or
@@ -276,7 +276,7 @@ try {
     # stableBuildId records source provenance separately; the version directory
     # is a composite identity and is never used as the process build marker.
     $runningBuildId = $buildHash
-    $processes = @(Get-CimInstance Win32_Process -Filter "Name = 'soft hearts next.exe'")
+    $processes = @(Get-CimInstance Win32_Process -Filter "Name = 'soft hearts deep.exe'")
     $owned = @($processes | Where-Object { Is-OwnedMain $_ })
     $stale = @($owned | Where-Object {
         -not (Same-Path $_.ExecutablePath $executable) -or ($runningBuildId -and $_.CommandLine -notmatch ('(?:^|\s)--soft-hearts-build=' + $runningBuildId + '(?=\s|$)')) -or
@@ -302,7 +302,7 @@ try {
         # Electron's existing main receives second-instance and shows controls.
         # This normal sender may exit immediately; it is not a replacement main.
         Start-Scoped $executable @("--soft-hearts-desktop=$ownerId", "--soft-hearts-build=$runningBuildId") | Out-Null
-        Write-Output "Requested current soft hearts next controls (PID $($owned[0].ProcessId))."
+        Write-Output "Requested current soft hearts deep controls (PID $($owned[0].ProcessId))."
         return
     }
     foreach ($main in $owned) {
@@ -315,11 +315,11 @@ try {
     if ($StopOnly) { Write-Output "Stopped only this desktop launcher's owned app processes."; return }
     $started = Start-Scoped $executable @("--soft-hearts-desktop=$ownerId", "--soft-hearts-build=$runningBuildId")
     Start-Sleep -Milliseconds 900
-    if ($started.HasExited) { throw 'The app did not stay open. Quit any older soft hearts next instance started outside this shortcut, then try again.' }
-    Write-Output "Started validated soft hearts next (PID $($started.Id))."
+    if ($started.HasExited) { throw 'The app did not stay open. Quit any older soft hearts deep instance started outside this shortcut, then try again.' }
+    Write-Output "Started validated soft hearts deep (PID $($started.Id))."
 } catch {
-    $message = "soft hearts next: $($_.Exception.Message)"
+    $message = "soft hearts deep: $($_.Exception.Message)"
     [Console]::Error.WriteLine($message)
-    if (-not $CheckOnly) { try { (New-Object -ComObject WScript.Shell).Popup($message, 15, 'soft hearts next', 16) | Out-Null } catch {} }
+    if (-not $CheckOnly) { try { (New-Object -ComObject WScript.Shell).Popup($message, 15, 'soft hearts deep', 16) | Out-Null } catch {} }
     exit 1
 }

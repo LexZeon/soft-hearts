@@ -29,7 +29,7 @@ import { MediaRuntime, type MediaOwner } from '../senses/media-runtime';
 import { WatchTogether, watchHearingOf } from '../senses/watch-notes/wiring';
 import { noteWatchOffCause, offCauseOfIntent, onWatchUserOff } from '../senses/watch-off-notice';
 import { WatchContinuity, type WatchFactsOutcome } from '../senses/watch-continuity';
-import { streamClaude } from '../brain';
+import { smallCall } from '../brain';
 import { quickLineWithClaude } from '../initiative';
 import { AudioReadingArchive, AudioReadingHostBroker, characterSpeechPersona, SpeakingOwners, type AudioReadingPublicationTicket } from '../voice';
 import { composeSpeechConfig } from '../mood';
@@ -276,7 +276,7 @@ export function wireListen(needs: SensesNeeds) {
         const settings = structuredClone(store.current); settings.persona = prompt;
         let text = '';
         const push = (value: string) => { text += value; if (text.length > 4000) throw new Error('系统音频评论过长。'); };
-        if (settings.provider.kind === 'claude') await streamClaude({ kind: 'chat', model: settings.provider.model,
+        if (settings.provider.kind === 'claude') await smallCall({ kind: 'chat', model: settings.provider.model,
           workingDirectory: path.join(store.directory, 'chat'), writable: false,
           prompt, imageDataUrls: [], imageTemporaryRoot: path.join(app.getPath('temp'), PROFILE_FOLDER, 'chat'), ...ambientCallSystem(),
         }, signal, (type, value) => { if (type === 'delta') push(value); });

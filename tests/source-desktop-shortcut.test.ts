@@ -5,11 +5,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { inflateSync } from 'node:zlib';
+import { ICO_SIZES } from '../scripts/make-app-icon.mjs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CODEX_EDITION, SOURCE_SHORTCUT_NAME, windowsName } from '../scripts/lib/app-identity.mjs';
+import { skipUnlessClaudeEdition } from './helpers/edition-skips';
 
 const root = fileURLToPath(new URL('..', import.meta.url)).replace(/[\\/]+$/, '');
 const script = path.join(root, 'scripts', 'desktop-shortcut.ps1');
@@ -38,7 +39,7 @@ function withDesktop(body: (folder: string) => void) {
   try { body(folder); } finally { rmSync(outer, { recursive: true, force: true }); }
 }
 
-test('the script spells the same name as the identity module, and never a Codex shortcut name', () => {
+test('the script spells the same name as the identity module, and never a Codex shortcut name', { skip: skipUnlessClaudeEdition() }, () => {
   const text = readFileSync(script, 'latin1');
   assert.ok(text.includes(`[string]$Name = '${SOURCE_SHORTCUT_NAME}'`));
   assert.ok(!CODEX_EDITION.shortcutNames.map(windowsName).includes(windowsName(SOURCE_SHORTCUT_NAME)));
@@ -47,7 +48,9 @@ test('the script spells the same name as the identity module, and never a Codex 
 
 const ICON = path.join(root, 'assets', 'icons', 'soft-hearts.ico');
 
-test('the placeholder icon is a real .ico with 16, 32, 48 and 256 px images, opaque black, and the script regenerates the same bytes', async () => {
+// The shortcut's icon is the app icon (I-253; it replaced the black placeholder on 2026-11-27). tests/app-icon.test.ts checks
+// its pixels against the drawing; here only that it is a real .ico of PNG entries with the sizes the icon script writes.
+test('the shortcut icon is the app icon: a real .ico of RGBA PNG entries at the sizes scripts/make-app-icon.mjs writes', () => {
   const bytes = readFileSync(ICON);
   assert.equal(bytes.readUInt16LE(0), 0); assert.equal(bytes.readUInt16LE(2), 1);
   const count = bytes.readUInt16LE(4);
@@ -60,19 +63,10 @@ test('the placeholder icon is a real .ico with 16, 32, 48 and 256 px images, opa
     assert.equal(image.readUInt32BE(16), size);
     assert.equal(image[25], 6, 'RGBA');
   }
-  assert.deepEqual(sizes, [16, 32, 48, 256]);
-  const { placeholderIco, blackPng } = await import('../scripts/make-placeholder-icon.mjs');
-  assert.deepEqual(bytes, placeholderIco());
-  const raw = inflateSync(Buffer.concat(pngIdat(blackPng(16))));
-  for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) assert.deepEqual([...raw.subarray(y * 65 + 1 + x * 4, y * 65 + 5 + x * 4)], [0, 0, 0, 255]);
+  assert.deepEqual(sizes, [...ICO_SIZES]);
 });
-function pngIdat(png: Buffer): Buffer[] {
-  const out: Buffer[] = [];
-  for (let at = 8; at < png.length;) { const length = png.readUInt32BE(at); if (png.subarray(at + 4, at + 8).toString('ascii') === 'IDAT') out.push(png.subarray(at + 8, at + 8 + length)); at += 12 + length; }
-  return out;
-}
 
-test('Create makes the shortcut in the given folder with the launcher as target and the project folder as working directory', { skip }, () => {
+test('Create makes the shortcut in the given folder with the launcher as target and the project folder as working directory', { skip: skip || skipUnlessClaudeEdition() }, () => {
   withDesktop(folder => {
     const result = create(folder);
     assert.equal(result.status, 0, result.stdout + result.stderr);
@@ -86,7 +80,7 @@ test('Create makes the shortcut in the given folder with the launcher as target 
   });
 });
 
-test('Create again from another folder repoints its own shortcut (an update keeps it working)', { skip }, () => {
+test('Create again from another folder repoints its own shortcut (an update keeps it working)', { skip: skip || skipUnlessClaudeEdition() }, () => {
   withDesktop(folder => {
     assert.equal(create(folder).status, 0);
     const other = path.join(path.dirname(folder), 'new folder');
@@ -100,7 +94,7 @@ test('Create again from another folder repoints its own shortcut (an update keep
   });
 });
 
-test('a different shortcut of the same name is not overwritten: exit 2, bytes unchanged; -Force replaces it', { skip }, () => {
+test('a different shortcut of the same name is not overwritten: exit 2, bytes unchanged; -Force replaces it', { skip: skip || skipUnlessClaudeEdition() }, () => {
   withDesktop(folder => {
     const file = path.join(folder, SOURCE_SHORTCUT_NAME);
     // Make a foreign shortcut (no marker) through the same COM object.
@@ -132,7 +126,7 @@ test('Remove deletes its own shortcut and only that file', { skip }, () => {
   });
 });
 
-test('setup.ps1 -DesktopShortcut and -RemoveDesktopShortcut call the script, alone and without installing anything', { skip }, () => {
+test('setup.ps1 -DesktopShortcut and -RemoveDesktopShortcut call the script, alone and without installing anything', { skip: skip || skipUnlessClaudeEdition() }, () => {
   withDesktop(folder => {
     const made = run(setup, ['-DesktopShortcut', '-DesktopFolder', folder]);
     assert.equal(made.status, 0, made.stdout + made.stderr);

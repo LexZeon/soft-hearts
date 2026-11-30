@@ -7,11 +7,11 @@ import originalFs from 'original-fs';
 import { resolveInstalledDesktopChannel } from './desktop-channel';
 import { installOwnDesktopShortcut } from './desktop-shortcut';
 import { QUIT_SWITCH, quitTargetProfile, runQuitProcess } from './graceful-quit';
-import { PRODUCT_NAME } from '../scripts/lib/app-identity.mjs';
+import { PRODUCT_NAME, STABLE_PROFILE_FOLDER } from '../scripts/lib/app-identity.mjs';
 
 const reason = (error: unknown) => (error instanceof Error ? error.message : 'unknown error').slice(0, 500);
 const installedChannel = () => resolveInstalledDesktopChannel({ executable: process.execPath, packaged: app.isPackaged,
-  platform: process.platform, defaultProfile: path.join(app.getPath('appData'), 'soft-hearts-claude'), // keep in sync with PROFILE_FOLDER in ./profile
+  platform: process.platform, defaultProfile: path.join(app.getPath('appData'), STABLE_PROFILE_FOLDER), // = PROFILE_FOLDER in ./profile (the edition file)
   requestedChannel: app.commandLine.getSwitchValue('soft-hearts-channel'),
   explicitProfile: app.commandLine.getSwitchValue('user-data-dir'),
   buildMarker: app.commandLine.getSwitchValue('soft-hearts-build'), ownerMarker: app.commandLine.getSwitchValue('soft-hearts-desktop'),
@@ -26,7 +26,7 @@ if (app.commandLine.hasSwitch(QUIT_SWITCH)) {
     requestLock: request => app.requestSingleInstanceLock(request),
     releaseLock: () => app.releaseSingleInstanceLock(),
   });
-  if (result.reason) console.error('soft hearts next could not ask the running app to quit: ' + result.reason.slice(0, 500));
+  if (result.reason) console.error(PRODUCT_NAME + ' could not ask the running app to quit: ' + result.reason.slice(0, 500));
   app.exit(result.exitCode);
 } else if (!app.commandLine.hasSwitch('soft-hearts-install-desktop-entry')) {
   // The reason goes to stderr (local only): a bare "could not start" left Codex's T-212 round 3 with nothing to go on.

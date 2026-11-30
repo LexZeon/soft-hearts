@@ -196,7 +196,7 @@ test('the host call: control window only, only the one request shape, the reader
 
 test('nothing but the archive and its page reaches the archive: no prompt, brain, voice or mood file mentions it', () => {
   const root = path.resolve(import.meta.dirname, '..');
-  const allowed = new Set(['electron/memory/archive/reader.ts', 'electron/memory/archive/search.ts', 'electron/memory/archive/readers.ts', 'electron/memory/index.ts', 'electron/wiring/character-archive-wiring.ts',
+  const allowed = new Set(['electron/memory/archive/reader.ts', 'electron/memory/archive/search.ts', 'electron/memory/archive/readers.ts', 'electron/memory/residue-hint.ts' /* 2026-11-26: reads the same profile files to see whether she wrote anything; shows nothing of them */, 'electron/memory/index.ts', 'electron/wiring/character-archive-wiring.ts',
     'electron/wiring/memory-wiring.ts', 'electron/wiring/ipc-shells-wiring.ts', 'electron/safety/preload.ts', 'shared/memory/archive.ts', 'shared/memory/index.ts', 'shared/memory/desktop-api.ts',
     'src/cards/CharacterArchive.ts', 'src/cards/CharacterPage.ts', 'src/memory/UserProfilePanel.ts', 'electron/cards/character-convert/snapshot.ts', 'shared/cards/card-milestone.ts', 'src/memory/CardMilestoneSection.ts']);
   const found: string[] = [];

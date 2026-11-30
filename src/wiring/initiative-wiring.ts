@@ -2,7 +2,7 @@
 // Moved out of src/main.ts as it was (overhaul step 5: docs/claude/2026-11-16-src-main-split.md); src/main.ts calls the steps in order.
 // Nothing here runs on import (tests/renderer-golden.test.mjs).
 import { uiText } from '../foundation/ui-language';
-import { HerFolderNotes } from '../initiative'; // I-050 她的文件夹
+import { HerFolderNotes, HerOwnFolderCards } from '../initiative'; // I-050 她的文件夹; I-247 her own folder's card
 import { ChatSettingCards } from '../brain';
 import { TakeMeThereOffers, takeMeThereLeaf, takeMeThereFocusElement, flashTarget } from '../initiative';
 import { ProactiveAgentOffer } from '../initiative';
@@ -43,7 +43,10 @@ export function wireReplyExtras(): void {
   // I-050 her folder: a small note under her reply (what she put there) with a button that only shows the folder.
   const herFolderNotes = new HerFolderNotes({ open: request => window.desktop.openHerFolderFromNote(request), error: message => notify(message, true),
     container: () => isPet ? document.querySelector<HTMLElement>('.pet-chat') : $('messages'), prepend: isPet });
-  window.desktop.onHerFolderNote(view => herFolderNotes.present(view));
+  // I-247: her card when she asked for a folder of her own (the same channel; each reader ignores the other's kind). A tap sends an id and a closed answer.
+  const herOwnFolderCards = new HerOwnFolderCards({ answer: request => window.desktop.openHerFolderFromNote(request), error: message => notify(message, true),
+    container: () => isPet ? document.querySelector<HTMLElement>('.pet-chat') : $('messages'), prepend: isPet });
+  window.desktop.onHerFolderNote(view => { herFolderNotes.present(view); herOwnFolderCards.present(view); });
   if (!isPet) window.desktop.onControlNavigate(request => {
     const leaf = takeMeThereLeaf(request?.destination);
     if (!leaf) return;

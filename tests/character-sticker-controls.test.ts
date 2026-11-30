@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { CharacterStickerControls } from '../src/cards/CharacterStickerControls';
 import type { CharacterStickerPorts, CharacterStickerView } from '../shared/cards/character-sticker';
 import type { EmojiId } from '../shared/stage/single-emoji';
+import { SLOT_AGENTS } from '../shared/foundation/edition.mjs';
 
 class Element {
   children: Element[] = []; parent: Element | null = null;
@@ -80,7 +81,7 @@ function fixture(overrides: Partial<CharacterStickerPorts> = {}) {
 test('unconnected controls can prepare an exact local reference but never create a generate button or upload', async () => {
   const f = fixture({ async get() { return state('idle', false); }, async prepare() { return reference('local-reference', false); } });
   try {
-    await flush(); assert.match(get(f.root, 'connection').textContent, /当前未连接.*Claude/);
+    await flush(); assert.match(get(f.root, 'connection').textContent, new RegExp(`当前未连接.*${SLOT_AGENTS.chat.name}`));
     assert.equal(find(f.root, 'generate'), undefined); assert.deepEqual(f.generations, []);
     click(f.root, 'prepare'); await flush();
     assert.equal(get(f.root, 'reference-image').src, PNG);

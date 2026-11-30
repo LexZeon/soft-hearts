@@ -23,6 +23,9 @@ import { AssistantService } from '../electron/safety/assistant/service';
 import { AssistantStore } from '../electron/safety/assistant/store';
 import { readAssistantCredentials, validTools } from '../scripts/soft-hearts-assistant-mcp.mjs';
 
+import { EDITION } from '../shared/foundation/edition.mjs';
+/** I-246 step 4: the product's names come from the edition file (scripts/dev/edition-literals.mjs). */
+const PRODUCT = EDITION.product;
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SHIM = path.join(root, 'scripts', 'soft-hearts-assistant-mcp.mjs');
 const DOUBLE = path.join(root, 'tests', 'fixtures', 'assistant-claude-double.mjs');
@@ -311,13 +314,15 @@ test('choices: the assistant offers buttons; a click is the user’s next messag
 
 test('停止 mid-call: a change that has not committed is abandoned, an open popup closes, nothing runs afterwards', async t => {
   const h = await harness(t);
-  h.scenario = { steps: [{ call: { tool: 'play_her_action', args: { action: 400 } } }, { call: { tool: 'set_read_aloud', args: { state: 'off' } } }, { text: '完成' }] };
+  // 2026-11-27: failed once in a loaded full run (passes alone). The slow action is 1.5 s (was 0.4 s) and the start is waited for up to
+  // 10 s (was 2 s), so a slow machine can neither miss the start nor see the commit before 停止; the wait after is past the 1.5 s.
+  h.scenario = { steps: [{ call: { tool: 'play_her_action', args: { action: 1_500 } } }, { call: { tool: 'set_read_aloud', args: { state: 'off' } } }, { text: '完成' }] };
   await h.service.send('做个动作');
-  for (let i = 0; i < 200 && !h.log.includes('slow-start'); i++) await sleep(10);
+  for (let i = 0; i < 1_000 && !h.log.includes('slow-start'); i++) await sleep(10);
   assert.deepEqual(h.log, ['slow-start']);
   h.service.cancel();
   await h.service.idle();
-  await sleep(500);
+  await sleep(1_600);
   assert.deepEqual(h.log, ['slow-start'], 'not committed, and the next call never ran');
   const message = (await h.service.view()).messages.at(-1)!;
   assert.equal(message.status, 'stopped');
@@ -383,9 +388,9 @@ test('only the user’s lines are labelled as the user; tool results and earlier
 // ---------------------------------------------------------------- the shim
 
 test('assistant shim: only this turn’s pipe and a 64-hex token; malformed tool lists are dropped', () => {
-  const pipe = '\\\\.\\pipe\\soft-hearts-next-assistant-' + 'a'.repeat(24);
+  const pipe = `\\\\.\\pipe\\${PRODUCT.channelServers.stable}-assistant-` + 'a'.repeat(24);
   assert.deepEqual(readAssistantCredentials({ SOFT_HEARTS_ASSISTANT_ENDPOINT: pipe, SOFT_HEARTS_ASSISTANT_TOKEN: 'b'.repeat(64) }, 'win32'), { endpoint: pipe, token: 'b'.repeat(64) });
-  assert.equal(readAssistantCredentials({ SOFT_HEARTS_ASSISTANT_ENDPOINT: '\\\\.\\pipe\\soft-hearts-next-x', SOFT_HEARTS_ASSISTANT_TOKEN: 'b'.repeat(64) }, 'win32'), null);
+  assert.equal(readAssistantCredentials({ SOFT_HEARTS_ASSISTANT_ENDPOINT: `\\\\.\\pipe\\${PRODUCT.channelServers.stable}-x`, SOFT_HEARTS_ASSISTANT_TOKEN: 'b'.repeat(64) }, 'win32'), null);
   assert.equal(readAssistantCredentials({ SOFT_HEARTS_ASSISTANT_ENDPOINT: pipe, SOFT_HEARTS_ASSISTANT_TOKEN: 'short' }, 'win32'), null);
   assert.equal(readAssistantCredentials({}, 'win32'), null);
   assert.deepEqual(validTools([{ name: 'ok_tool', description: 'd', inputSchema: { type: 'object' } }, { name: 'Bad Name', description: 'd', inputSchema: { type: 'object' } }, null]).map(tool => tool.name), ['ok_tool']);

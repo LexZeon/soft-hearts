@@ -1,0 +1,51 @@
+{
+ "note": "I-246 step 4: what an edition branch may change outside the shared code without counting against it (scripts/dev/edition-thin.mjs). Patterns are repository paths; '*' is one path part, '**' any number, '{edition}' the edition's id, '{agent}' each agent id of its edition file. A changed file outside these is a shared file the edition changed: the count may only go down (baseline per edition id; the Claude edition is the shared code itself and always reports 0). Raising a baseline is deliberate: --repin <id> --reason \"why\" (since the fifth shared batch an edition's baseline lives in its own folder, scripts/editions/<id>/edition-thin-baseline.json, so repinning changes no shared file; an entry below for another edition is read only when that file is missing). What the number means (I-246 shared pieces, item 11, gem's gap 4): every edition must change its edition file and the copies of its names that cannot read it, the tests that pin this edition's identity, and the mutation lists of its own blocks; those are allowed below and never counted. What still counts is a shared file the edition had to change in some other way: a missing seam of the shared code (or a shared test still written for the Claude edition only), each one a job for main. The identity copies are kept honest by node scripts/lib/edition-copies.mjs (run in tests/edition-file.test.ts), so an edition that changes more than its names in those files is caught there, not here.",
+ "allowed": [
+  "shared/foundation/edition.json",
+  "electron/brain/chat-slot/{agent}/**",
+  "electron/brain/small-call/{agent}.ts",
+  "electron/brain/edition-blocks.ts",
+  "electron/foundation/data-map-rows-edition.ts",
+  "electron/safety/agent-channel/clients/edition-clients.ts",
+  "electron/safety/agent-channel/clients/{agent}.ts",
+  "scripts/editions/{edition}/**",
+  "tests/{edition}-*",
+  "tests/helpers/{edition}-*",
+  "tests/fixtures/{edition}-*",
+  "tests/fixtures/edition-words-golden.json",
+  "tests/fixtures/app-tools-golden.json",
+  "tests/fixtures/journal-behaviour.json",
+  "scripts/dev/claude-names-allowlist.json",
+  "scripts/dev/test-parts.json",
+  "package.json",
+  "start-soft-hearts.cmd",
+  "promote-to-stable.cmd",
+  "scripts/setup.ps1",
+  "scripts/desktop-shortcut.ps1",
+  "scripts/desktop-shortcut-offer.ps1",
+  "scripts/start-latest.ps1",
+  "scripts/refresh-desktop-shortcuts.ps1",
+  "scripts/lib/edition-copy-lines.json",
+  "shared/safety/agent-channel-catalog.json",
+  "tests/edition-identity.test.ts",
+  "tests/app-identity.test.ts",
+  "tests/profile.test.ts",
+  "tests/desktop-profiles.test.mjs",
+  "tests/desktop-channels.test.mjs",
+  "tests/source-profile.test.mjs",
+  "scripts/dev/mutations/*.json",
+  "docs/**",
+  "handbook/**",
+  "README.md",
+  "README.*.md",
+  "START-HERE.md",
+  "CHANGELOG.md",
+  "ACKNOWLEDGEMENTS.md"
+ ],
+ "baseline": {
+  "claude": {
+   "count": 0,
+   "reason": "the Claude edition is the shared code (main)"
+  }
+ }
+}

@@ -1,0 +1,4 @@
+{
+ "count": 3,
+ "reason": "tests/readme-homepage.test.mjs: its paired README headings name Claude Code; deep's README heading says DeepSeek Harness, so the pair accepts both. Main should make the pair edition-aware, then this goes back to 0. Plus electron/brain/agent-key/service.ts and tests/agent-key.test.ts: the SOFT_HEARTS_<AGENT>_API_KEY change ported from main 767aafefb (2026-11-29), byte for byte main's; they drop out at the next sync with main."
+}

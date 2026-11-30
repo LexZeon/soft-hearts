@@ -111,7 +111,7 @@ export class HerActionHost {
     const outcome = readHerActionOutcome(value);
     const entry = outcome ? this.pending.get(outcome.cueId) : undefined;
     if (!outcome || !entry) return false;
-    entry.settle({ status: outcome.status, missing: outcome.missing, detail: outcome.detail });
+    entry.settle({ status: outcome.status, missing: outcome.missing, detail: outcome.detail, ...(outcome.how ? { how: outcome.how } : {}), ...(outcome.waitedMs !== undefined ? { waitedMs: outcome.waitedMs } : {}) });
     return true;
   }
 

@@ -1,9 +1,17 @@
 import { ASSISTANT_CLI_NAME } from '../foundation/assistant-name';
+import { SLOT_AGENTS } from '../foundation/edition.mjs';
 
 // Which model names may reach `claude --model`. Profiles inherited from the Codex edition or the
 // OpenAI-compatible/Ollama era can still carry names such as gpt-5, o4-mini or qwen3:8b, which
 // Claude Code rejects. Anything that is not a Claude model becomes "" here; what "" then means is the
 // caller's: the R20 task model follows Claude Code's default, her chat model is Opus (chatModelArgument).
+//
+// I-246 step 3: the model NAMES come from the chat slot's agent in the edition file (agents.<id>.models: the chat model when
+// nothing was chosen, its label, the other choices). On this edition they are opus / Opus / sonnet, haiku, as before. What a
+// name means to the program (the alias rule below, the refusal sentence) stays here: it is Claude Code's.
+const chatModels = SLOT_AGENTS.chat.models;
+/** Every model name the chat slot's agent offers (lower case). */
+const offeredModels = new Set([chatModels.chat, ...Object.keys(chatModels.choices)].map(name => name.toLowerCase()));
 
 /** Claude Code's own aliases (`claude --help`, 2.1.316), optionally with the 1M-context suffix. */
 const claudeModelAlias = /^(?:default|fable|opus|sonnet|haiku|opusplan)(?:\[1m\])?$/i;
@@ -11,7 +19,7 @@ const claudeModelAlias = /^(?:default|fable|opus|sonnet|haiku|opusplan)(?:\[1m\]
 export function claudeModelOrDefault(value: string): string {
   const model = value.trim();
   if (!model || /[\s\u0000-\u001f\u007f]/u.test(model)) return '';
-  return claudeModelAlias.test(model) || /claude/i.test(model) || /^arn:aws[a-z-]*:bedrock:/i.test(model) ? model : '';
+  return claudeModelAlias.test(model) || /claude/i.test(model) || /^arn:aws[a-z-]*:bedrock:/i.test(model) || offeredModels.has(model.toLowerCase()) ? model : '';
 }
 
 /**
@@ -23,8 +31,8 @@ export function claudeModelOrDefault(value: string): string {
  * so an older build that reads it follows Claude Code's default as well.
  */
 export const CHAT_MODEL_FOLLOW_CLAUDE_CODE = 'follow-default';
-/** The model an empty chat model means: Claude Code's alias for its current Opus. */
-export const IMPLIED_CHAT_MODEL = 'opus';
+/** The model an empty chat model means: Claude Code's alias for its current Opus (the edition file's agents.<id>.models.chat). */
+export const IMPLIED_CHAT_MODEL: string = chatModels.chat;
 
 /**
  * The value of `--model` for a chat-kind Claude Code process ('' = no --model, Claude Code's default). The one place the chat
@@ -49,11 +57,25 @@ export function impliesChatModel(saved: string): boolean {
  */
 export const CHAT_MODEL_FALLBACK_NOTICE = `你的账号现在用不了 Opus，聊天模型已经换成「跟随 ${ASSISTANT_CLI_NAME} 的默认」：她用你的 ${ASSISTANT_CLI_NAME} 自己选的模型，照常陪你聊。想换回来，在设置的「聊天模型」里选。`;
 
+/**
+ * I-246 (an edition's block that moves her chat to another model by itself when the account cannot use the one it runs: open's Codex
+ * block, electron/brain/chat-slot/codex/models.ts): said once in the chat page when it moved, naming the model it moved to (its label
+ * in the edition file). Fixed lines, one per model of the chat slot's table, so the windows can show them (src/brain/chat-status-notice.ts).
+ */
+export function chatModelSwitchNotice(label: string): string {
+  return CHAT_MODEL_SWITCH_TEMPLATE.replace('{0}', () => label);
+}
+/** The switch line with the model's label as {0} (I-246 fifth batch: the windows translate it with the label filled in). */
+export const CHAT_MODEL_SWITCH_TEMPLATE = '聊天模型自动换成了「{0}」（你的账号能用的模型或用量有变化）。想固定一个，在设置的「聊天模型」里选。';
+/** The labels a switch line may name: every model of the chat slot's table (the edition file's labels). */
+export const CHAT_MODEL_SWITCH_LABELS: readonly string[] = Object.freeze([chatModels.chatLabel, ...Object.values(chatModels.choices)]);
+/** Every model switch line this edition can say. */
+export const CHAT_MODEL_SWITCH_NOTICES: readonly string[] = Object.freeze(CHAT_MODEL_SWITCH_LABELS.map(chatModelSwitchNotice));
+
 /** The choices the settings page and the internal channel offer (I-222), in this order; the label is Chinese (uiText translates). */
 export const CHAT_MODEL_CHOICES: readonly { value: string; label: string }[] = Object.freeze([
-  { value: '', label: 'Opus（默认）' },
-  { value: 'sonnet', label: 'Sonnet' },
-  { value: 'haiku', label: 'Haiku' },
+  { value: '', label: `${chatModels.chatLabel}（默认）` },
+  ...Object.entries(chatModels.choices).map(([value, label]) => ({ value, label })),
   { value: CHAT_MODEL_FOLLOW_CLAUDE_CODE, label: `跟随 ${ASSISTANT_CLI_NAME} 的默认` },
 ]);
 
@@ -73,7 +95,7 @@ export function chatModelChoice(saved: string): string {
 export function chatModelLabel(saved: string): string {
   const choice = chatModelChoice(saved);
   if (choice === CHAT_MODEL_FOLLOW_CLAUDE_CODE) return `${ASSISTANT_CLI_NAME} 的默认`;
-  if (!choice) return 'Opus';
+  if (!choice) return chatModels.chatLabel;
   return CHAT_MODEL_CHOICES.find(item => item.value === choice)?.label ?? choice;
 }
 

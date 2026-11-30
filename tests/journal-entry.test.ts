@@ -140,6 +140,12 @@ const SAMPLES: JournalInput[] = [
   { type: 'reading-segments', characterId: 'gene', reply: 3, segments: [{ synthMs: 420, silenceMs: null, provider: 'fish', outcome: 'ended' }, { synthMs: 9400, silenceMs: 8100, provider: 'fish', outcome: 'ended' }] },
   { type: 'setting-deferred', characterId: 'gene', what: 'connection', during: 'replying' },
   { type: 'stream-gaps', characterId: 'gene', chunks: 85, rawGapMs: 24100, rawGapAt: 812, rawPending: 'open-tag', shownGapMs: 24120, shownGapAt: 790 },
+  // I-246 step 4 (electron/brain/turn-usage.ts): one turn's usage, numbers only.
+  { type: 'turn-usage', characterId: 'gene', call: 'chat', known: true, inputTokens: 6, outputTokens: 120, cacheWriteTokens: 0, cacheReadTokens: 18400, costUsd: 0.0123 },
+  // I-246 11-28 (tests/gem-agy-history.test.ts): her chat may be left in the user's own agent's history, closed words only.
+  { type: 'agent-history', characterId: 'gene', agent: 'antigravity', outcome: 'left' },
+  // I-246 third batch (electron/brain/model-switch.ts): an edition's block changed her chat model by itself.
+  { type: 'chat-model-switched', characterId: 'gene', agent: 'codex', from: 'gpt-6-astra', to: 'gpt-6.1-sol', why: 'quota' },
   // I-179 (tests/i179-mood-journal.test.ts): her whole mood every few minutes.
   { type: 'mood-snapshot', characterId: 'gene', when: 'tick', values: { D: 50, O: 52, E: 51, N: 40, C: 12 }, label: 'calm', B: 3, M: 0, A: 0.3, F: 0.2, phase: 'awake', activity: 'daydream' },
 ];

@@ -1,0 +1,65 @@
+# soft hearts deep: the chat-only overlay for the app's own DeepSeek Harness process (`dsh --profile acp --patch chat-only.yml`).
+# Shipped with the app (resources/deepseek-harness), copied next to the plugin into the app's own folder and passed with --patch at
+# every start. It never changes Harness's own profiles (~/.dsh/profiles is never written by the app). Why each line:
+# docs/claude/2026-11-28-i246-deep-edition.md. The environment values are set by the app (electron/brain/chat-slot/deepseek-harness).
+
+# Her persona comes from the app (the plugin's per-session section shadows this; SH_FRAME is the fallback that points at the message).
+# No Harness identity, no runtime context about the machine.
+- id: system-prompt
+  config:
+    includeHarnessIdentity: false
+    includeRuntimeContext: false
+    personaPrefix: !!js process.env.SH_FRAME ?? ''
+# No telemetry.
+- id: session-telemetry-otel
+  config:
+    mode: DISABLED
+# No session log sent along: by default Harness attaches a copy of the session's log to its requests to DeepSeek (measured 2026-11-28,
+# `dsh_session_log`); her conversation already goes in the prompt once. Turned off with its own switch (its schema: `enabled`).
+- id: session-log-deepseek
+  config:
+    enabled: false
+# Every tool off: files, shell, jobs, skills, sub-agents, workflows, todo, goals, the web, MCP resources, plan mode.
+- { id: tool-plugin-manager, disabled: true }
+- { id: tool-working-directory, disabled: true }
+- { id: tool-bash, disabled: true }
+- { id: tool-pwsh, disabled: true }
+- { id: tool-jobs, disabled: true }
+- { id: tool-fs, disabled: true }
+- { id: tool-fs-search, disabled: true }
+- { id: tool-skill, disabled: true }
+- { id: skill, disabled: true }
+- { id: skill-filesystem, disabled: true }
+- { id: tool-agent-team, disabled: true }
+- { id: tool-subagent-control, disabled: true }
+- { id: tool-subagent, disabled: true }
+- { id: tool-subagent-fork, disabled: true }
+- { id: tool-workflow, disabled: true }
+- { id: tool-todo, disabled: true }
+- { id: tool-goal, disabled: true }
+- { id: tool-web, disabled: true }
+- { id: web-search-deepseek, disabled: true }
+- { id: mcp-resources, disabled: true }
+- { id: plan-mode, disabled: true }
+# Never read AGENTS.md or other instructions from a folder.
+- { id: agent-instructions, disabled: true }
+# No extra model call to title a session.
+- { id: session-title-llm, disabled: true }
+# Her sessions, their caches and any picture stay in the app's own folder, never in the user's Harness history (~/.dsh/sessions).
+- id: session-persistence-jsonl
+  config:
+    root: !!js process.env.SH_SESSIONS
+- id: storage-json
+  config:
+    root: !!js process.env.SH_STORAGES
+- id: attachment-local
+  config:
+    dshHome: !!js process.env.SH_ATTACHMENTS
+# The user's own DeepSeek account sign-in (Harness reads its own stored login; the app never does).
+- { id: credentials, disabled: false }
+- { id: authorization, disabled: false }
+- { id: deepseek-account, disabled: false }
+# Persona per session, no working directory, live text.
+- insert:
+    - id: soft-hearts-chat
+      name: ./soft-hearts-chat.mjs

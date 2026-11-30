@@ -30,6 +30,10 @@ import { MemoryStore } from '../electron/memory/memory';
 import { UserProfileStore } from '../electron/memory/user-profile';
 import { localDateKey } from '../electron/memory/diary/diary-dates';
 
+import { EDITION, SLOT_AGENTS } from '../shared/foundation/edition.mjs';
+const AGENT = SLOT_AGENTS.channel.name;
+/** I-246 step 4: the product's names come from the edition file (scripts/dev/edition-literals.mjs). */
+const PRODUCT = EDITION.product;
 const CARD_A = '0f8fad5b-d9cb-469f-a165-70867728950e', CARD_B = '7c9e6679-7425-40de-944b-e07fc1f90ae7';
 const DAY = 86_400_000;
 
@@ -55,12 +59,12 @@ test('三方互通: on for a profile that never chose (old or new), an explicit 
   const dir = await directory(t);
   const fresh = new InterconnectStore(dir);
   assert.deepEqual(await fresh.load(), { enabled: true, explicit: false, autoRegistered: [] }, 'old profiles upgrade to the new default');
-  await fresh.noteAutoRegistered('soft-hearts-next');
+  await fresh.noteAutoRegistered(`${PRODUCT.channelServers.stable}`);
   const noted = await new InterconnectStore(dir).load();
-  assert.deepEqual(noted, { enabled: true, explicit: false, autoRegistered: ['soft-hearts-next'] }, 'remembering a registration does not count as a choice');
+  assert.deepEqual(noted, { enabled: true, explicit: false, autoRegistered: [`${PRODUCT.channelServers.stable}`] }, 'remembering a registration does not count as a choice');
   await fresh.setEnabled(false);
   const reopened = new InterconnectStore(dir);
-  assert.deepEqual(await reopened.load(), { enabled: false, explicit: true, autoRegistered: ['soft-hearts-next'] }, 'the user turned it off: it stays off');
+  assert.deepEqual(await reopened.load(), { enabled: false, explicit: true, autoRegistered: [`${PRODUCT.channelServers.stable}`] }, 'the user turned it off: it stays off');
   await reopened.setEnabled(true);
   assert.equal((await new InterconnectStore(dir).load()).enabled, true);
   await assert.rejects(reopened.setEnabled('yes'));
@@ -235,9 +239,9 @@ test('app tools with 三方互通 on: realer emotions runs without a dialog, imp
   assert.equal((await r.reg.call('import_character_card', { path: 'C:\\cards\\aoi.json', userWords: '导入 aoi' })).ok, true);
   assert.equal((await r.reg.call('load_model', { path: 'C:\\m\\aoi.pmx', userWords: '换成 aoi 的模型' })).ok, true);
   // 敏感操作弹窗: loading files asks in the dialog even with the words, and shows them.
-  assert.deepEqual((r.asked as AgentConfirmRequest[]).map(request => request.title), ['Claude 请求导入一张角色卡', 'Claude 请求载入一个模型（MMD 或 VRM）']);
-  assert.ok((r.asked as AgentConfirmRequest[])[0].detail.includes('你在 Claude 里说：「导入 aoi」'));
-  assert.ok((r.asked as AgentConfirmRequest[])[1].detail.includes('你在 Claude 里说：「换成 aoi 的模型」'));
+  assert.deepEqual((r.asked as AgentConfirmRequest[]).map(request => request.title), [`${AGENT} 请求导入一张角色卡`, `${AGENT} 请求载入一个模型（MMD 或 VRM）`]);
+  assert.ok((r.asked as AgentConfirmRequest[])[0].detail.includes(`你在 ${AGENT} 里说：「导入 aoi」`));
+  assert.ok((r.asked as AgentConfirmRequest[])[1].detail.includes(`你在 ${AGENT} 里说：「换成 aoi 的模型」`));
   const realer = await r.reg.call('set_setting', { id: 'realer_emotions', value: true, userWords: '让她情绪更真实一点' });
   assert.equal(realer.ok, true);
   assert.equal(r.asked.length, 2, 'realer emotions (behavior only): no confirmation dialog while 三方互通 is on');
@@ -540,7 +544,7 @@ test('delete_memories through the channel: interconnect-only, a known card, a no
 // ---------------------------------------------------------------- the user's own Claude Code
 
 const fakeClaude = fileURLToPath(new URL('./fixtures/fake-claude-mcp.mjs', import.meta.url));
-const launch = { command: 'C:\\Apps\\soft hearts next\\soft hearts next.exe', args: ['C:\\Apps\\soft hearts next\\resources\\agent-channel\\soft-hearts-mcp.mjs', '--profile', 'C:\\Users\\me\\AppData\\Roaming\\soft-hearts-claude'], env: { ELECTRON_RUN_AS_NODE: '1' } };
+const launch = { command: `C:\\Apps\\${PRODUCT.name}\\${PRODUCT.name}.exe`, args: [`C:\\Apps\\${PRODUCT.name}\\resources\\agent-channel\\soft-hearts-mcp.mjs`, '--profile', `C:\\Users\\me\\AppData\\Roaming\\${PRODUCT.profileFolders.stable}`], env: { ELECTRON_RUN_AS_NODE: '1' } };
 
 async function fakeClaudeState(t: test.TestContext, state: { servers: string[]; failAdd?: boolean; failList?: boolean }) {
   const dir = await directory(t);
@@ -552,69 +556,69 @@ async function fakeClaudeState(t: test.TestContext, state: { servers: string[]; 
 }
 
 test('Claude Code: already registered is left alone; missing is registered once with the panel\'s own command line', async t => {
-  const there = await fakeClaudeState(t, { servers: ['github', 'soft-hearts-next'] });
-  const linked = await linkClaudeCode({ name: 'soft-hearts-next', launch, runner: there.runner, allowed: true, registeredBefore: false });
-  assert.equal(linked.state, 'linked'); assert.match(linked.message, /已接上你的 Claude Code/);
+  const there = await fakeClaudeState(t, { servers: ['github', `${PRODUCT.channelServers.stable}`] });
+  const linked = await linkClaudeCode({ name: `${PRODUCT.channelServers.stable}`, launch, runner: there.runner, allowed: true, registeredBefore: false });
+  assert.equal(linked.state, 'linked'); assert.match(linked.message, new RegExp(`已接上你的 ${SLOT_AGENTS.channel.program}`));
   assert.deepEqual((await there.read()).calls, [['mcp', 'list']], 'not registered twice');
-  const missing = await fakeClaudeState(t, { servers: ['soft-hearts-next-dev'] });
-  const registered = await linkClaudeCode({ name: 'soft-hearts-next', launch, runner: missing.runner, allowed: true, registeredBefore: false });
+  const missing = await fakeClaudeState(t, { servers: [`${PRODUCT.channelServers.development}`] });
+  const registered = await linkClaudeCode({ name: `${PRODUCT.channelServers.stable}`, launch, runner: missing.runner, allowed: true, registeredBefore: false });
   assert.equal(registered.state, 'registered');
   const state = await missing.read();
-  assert.deepEqual(state.calls[1], registrationArguments(launch, 'soft-hearts-next'));
+  assert.deepEqual(state.calls[1], registrationArguments(launch, `${PRODUCT.channelServers.stable}`));
   assert.deepEqual(state.calls[1].slice(0, 6), ['mcp', 'add', '--transport', 'stdio', '--scope', 'user']);
-  assert.ok(state.servers.includes('soft-hearts-next') && state.servers.includes('soft-hearts-next-dev'), 'the dev name is a different server');
+  assert.ok(state.servers.includes(`${PRODUCT.channelServers.stable}`) && state.servers.includes(`${PRODUCT.channelServers.development}`), 'the dev name is a different server');
   // The copyable text and the automatic registration are the same command line.
-  const text = setupSnippets(launch, 'soft-hearts-next').claudeCode;
-  for (const arg of registrationArguments(launch, 'soft-hearts-next')) assert.ok(text.includes(arg.includes(' ') ? `"${arg}"` : arg), arg);
+  const text = setupSnippets(launch, `${PRODUCT.channelServers.stable}`).claudeCode;
+  for (const arg of registrationArguments(launch, `${PRODUCT.channelServers.stable}`)) assert.ok(text.includes(arg.includes(' ') ? `"${arg}"` : arg), arg);
 });
 
 test('Claude Code: a name the user removed is not added back; failures are only reported; test profiles never run claude', async t => {
   const removed = await fakeClaudeState(t, { servers: [] });
-  const kept = await linkClaudeCode({ name: 'soft-hearts-next', launch, runner: removed.runner, allowed: true, registeredBefore: true });
+  const kept = await linkClaudeCode({ name: `${PRODUCT.channelServers.stable}`, launch, runner: removed.runner, allowed: true, registeredBefore: true });
   assert.equal(kept.state, 'removed'); assert.match(kept.message, /重新接上/);
   assert.equal((await removed.read()).calls.length, 1);
-  const forced = await linkClaudeCode({ name: 'soft-hearts-next', launch, runner: removed.runner, allowed: true, registeredBefore: true, force: true });
+  const forced = await linkClaudeCode({ name: `${PRODUCT.channelServers.stable}`, launch, runner: removed.runner, allowed: true, registeredBefore: true, force: true });
   assert.equal(forced.state, 'registered', '「重新接上」 adds it again');
   const failing = await fakeClaudeState(t, { servers: [], failAdd: true });
-  const failed = await linkClaudeCode({ name: 'soft-hearts-next', launch, runner: failing.runner, allowed: true, registeredBefore: false });
+  const failed = await linkClaudeCode({ name: `${PRODUCT.channelServers.stable}`, launch, runner: failing.runner, allowed: true, registeredBefore: false });
   assert.equal(failed.state, 'failed'); assert.match(failed.message, /复制下面的命令/);
   const broken = await fakeClaudeState(t, { servers: [], failList: true });
-  assert.equal((await linkClaudeCode({ name: 'soft-hearts-next', launch, runner: broken.runner, allowed: true, registeredBefore: false })).state, 'failed');
+  assert.equal((await linkClaudeCode({ name: `${PRODUCT.channelServers.stable}`, launch, runner: broken.runner, allowed: true, registeredBefore: false })).state, 'failed');
   assert.deepEqual((await broken.read()).calls, [['mcp', 'list']], 'a failed list never leads to an add');
-  assert.equal((await linkClaudeCode({ name: 'soft-hearts-next', launch, runner: null, allowed: true, registeredBefore: false })).state, 'missing');
+  assert.equal((await linkClaudeCode({ name: `${PRODUCT.channelServers.stable}`, launch, runner: null, allowed: true, registeredBefore: false })).state, 'missing');
   let ran = 0;
-  const skipped = await linkClaudeCode({ name: 'soft-hearts-next', launch, runner: async () => { ran++; return { code: 0, stdout: '', stderr: '' }; }, allowed: false, registeredBefore: false });
+  const skipped = await linkClaudeCode({ name: `${PRODUCT.channelServers.stable}`, launch, runner: async () => { ran++; return { code: 0, stdout: '', stderr: '' }; }, allowed: false, registeredBefore: false });
   assert.equal(skipped.state, 'skipped'); assert.equal(ran, 0);
   const appData = 'C:\\Users\\me\\AppData\\Roaming';
-  assert.equal(autoLinkAllowed(`${appData}\\soft-hearts-claude`, appData, {}, 'win32'), true);
-  assert.equal(autoLinkAllowed(`${appData}\\SOFT-HEARTS-CLAUDE-DEV\\`, appData, {}, 'win32'), true);
-  assert.equal(autoLinkAllowed(`${appData}\\soft-hearts-claude`, appData, { SOFT_HEARTS_CLAUDE_CODE_LINK: 'off' }, 'win32'), false);
-  for (const profile of ['C:\\Temp\\soft-hearts-pretrial-1a2b', `${appData}\\soft-hearts`, `${appData}\\soft-hearts-claude\\nested`, 'C:\\Temp\\sh-agent-x'])
+  assert.equal(autoLinkAllowed(`${appData}\\${PRODUCT.profileFolders.stable}`, appData, {}, 'win32'), true);
+  assert.equal(autoLinkAllowed(`${appData}\\${PRODUCT.profileFolders.development.toUpperCase()}\\`, appData, {}, 'win32'), true);
+  assert.equal(autoLinkAllowed(`${appData}\\${PRODUCT.profileFolders.stable}`, appData, { SOFT_HEARTS_CLAUDE_CODE_LINK: 'off' }, 'win32'), false);
+  for (const profile of ['C:\\Temp\\soft-hearts-pretrial-1a2b', `${appData}\\soft-hearts`, `${appData}\\${PRODUCT.profileFolders.stable}\\nested`, 'C:\\Temp\\sh-agent-x'])
     assert.equal(autoLinkAllowed(profile, appData, {}, 'win32'), false, profile);
 });
 
 test('the list parser knows our line from a look-alike name and from output that is not a list', () => {
-  const list = 'Checking MCP server health...\n\nsoft-hearts-next-dev: "C:\\a.exe" "b" - ✓ Connected\ngithub: npx -y gh - ✗ Failed to connect\n';
-  assert.equal(listedInClaudeCode(list, 'soft-hearts-next'), false);
-  assert.equal(listedInClaudeCode(list, 'soft-hearts-next-dev'), true);
-  assert.equal(listedInClaudeCode('\u001b[32msoft-hearts-next\u001b[0m: "x" - ✓ Connected', 'soft-hearts-next'), true);
-  assert.equal(listedInClaudeCode('No MCP servers configured. Use `claude mcp add` to add a server.', 'soft-hearts-next'), false);
-  assert.equal(listedInClaudeCode('error: unknown command', 'soft-hearts-next'), null);
+  const list = `Checking MCP server health...\n\n${PRODUCT.channelServers.development}: "C:\\a.exe" "b" - ✓ Connected\ngithub: npx -y gh - ✗ Failed to connect\n`;
+  assert.equal(listedInClaudeCode(list, `${PRODUCT.channelServers.stable}`), false);
+  assert.equal(listedInClaudeCode(list, `${PRODUCT.channelServers.development}`), true);
+  assert.equal(listedInClaudeCode(`\u001b[32m${PRODUCT.channelServers.stable}\u001b[0m: "x" - ✓ Connected`, `${PRODUCT.channelServers.stable}`), true);
+  assert.equal(listedInClaudeCode('No MCP servers configured. Use `claude mcp add` to add a server.', `${PRODUCT.channelServers.stable}`), false);
+  assert.equal(listedInClaudeCode('error: unknown command', `${PRODUCT.channelServers.stable}`), null);
 });
 
 test('the host links once, a little after startup, only with 三方互通 on, and remembers what it registered', async t => {
   const dir = await directory(t);
   const calls: Array<[boolean, readonly string[]]> = [];
-  const f = hostFixture(dir, async (force, autoRegistered) => { calls.push([force, [...autoRegistered]]); return { state: 'registered', name: 'soft-hearts-next', message: '已接上' }; });
+  const f = hostFixture(dir, async (force, autoRegistered) => { calls.push([force, [...autoRegistered]]); return { state: 'registered', name: `${PRODUCT.channelServers.stable}`, message: '已接上' }; });
   own(t, f.host);
   await f.host.init();
   const until = async (check: () => boolean) => { for (let i = 0; i < 200 && !check(); i++) await new Promise(resolve => setTimeout(resolve, 5)); };
   await until(() => f.host.view().interconnect?.claudeCode.state === 'registered');
   assert.equal(f.host.view().interconnect?.claudeCode.message, '已接上');
   assert.deepEqual(calls, [[false, []]]);
-  assert.deepEqual((await new InterconnectStore(dir).load()).autoRegistered, ['soft-hearts-next']);
+  assert.deepEqual((await new InterconnectStore(dir).load()).autoRegistered, [`${PRODUCT.channelServers.stable}`]);
   await f.host.relinkClaudeCode();
-  assert.deepEqual(calls[1], [true, ['soft-hearts-next']]);
+  assert.deepEqual(calls[1], [true, [`${PRODUCT.channelServers.stable}`]]);
   await f.host.setInterconnect(false);
   assert.equal(f.host.view().interconnect?.claudeCode.state, 'idle');
   await assert.rejects(f.host.relinkClaudeCode());

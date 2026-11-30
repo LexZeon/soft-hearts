@@ -157,7 +157,7 @@ export class MemoryNotesCore implements MemoryRecallHints {
     for (const id of [...this.deleted]) if (!ids.has(id)) { this.deleted.delete(id); changed = true; }
     for (const id of [...this.failed.keys()]) if (!ids.has(id)) { this.failed.delete(id); changed = true; }
     this.safe(() => this.deps.survivors?.(ids), undefined);
-    if (changed) this.persist();
+    if (changed) this.persist().catch(() => { /* Kept in memory; saved with the next change. */ });
     return changed;
   }
 
@@ -189,7 +189,7 @@ export class MemoryNotesCore implements MemoryRecallHints {
     this.lastCallAt = now;
     this.calls = { day, count: (this.calls.day === day ? this.calls.count : 0) + 1 };
     this.counts.started++;
-    this.persist();
+    this.persist().catch(() => { /* Kept in memory; saved with the next change. */ });
     let pending: Promise<string>;
     try { pending = this.deps.write(memoryNotePrompt(run.messages, this.knobs), withUpcomingQuestion(MEMORY_NOTE_SYSTEM_PROMPT, run.marked), run.controller.signal); }
     catch (error) { pending = Promise.reject(error); }
@@ -214,7 +214,7 @@ export class MemoryNotesCore implements MemoryRecallHints {
     if (!parsed) {
       const previous = this.failed.get(run.recordId);
       this.failed.set(run.recordId, { source: run.source, attempts: (previous?.source === run.source ? previous.attempts : 0) + 1 });
-      this.persist();
+      this.persist().catch(() => { /* Kept in memory; saved with the next change. */ });
       this.event('invalid', ms);
       return;
     }
@@ -229,7 +229,7 @@ export class MemoryNotesCore implements MemoryRecallHints {
     }
     if (run.marked && this.isMarked(run.recordId))
       this.safe(() => this.deps.upcomingNoted?.({ recordId: run.recordId, scope: current.info.scope, at: run.segmentAt, raw: raw as string, messages: run.messages }), undefined);
-    this.persist();
+    this.persist().catch(() => { /* Kept in memory; saved with the next change. */ });
     this.event('written', ms);
     this.changed();
   }

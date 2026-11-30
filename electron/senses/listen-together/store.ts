@@ -56,10 +56,13 @@ export function validateListenFile(value: unknown): ListenFile | null {
 export class ListenStore {
   readonly file: string;
   private readonly write: AtomicFileWriter;
-  constructor(directory: string, options: { writeFile?: AtomicFileWriter; now?: () => number } = {}) {
+  /** The largest file load() reads and save() writes (one rule for both: a save that succeeded never turns into a file that does not read). */
+  readonly maxBytes: number;
+  constructor(directory: string, options: { writeFile?: AtomicFileWriter; now?: () => number; maxBytes?: number } = {}) {
     this.file = path.join(directory, LISTEN_FILE);
     this.write = options.writeFile ?? createAtomicFileWriter();
     this.now = options.now ?? Date.now;
+    this.maxBytes = options.maxBytes ?? MAX_BYTES;
   }
   private readonly now: () => number;
   /** True when an unreadable file could not be set aside: nothing is written over it. */
@@ -68,7 +71,7 @@ export class ListenStore {
   async load(): Promise<ListenFile> {
     let text: string;
     try {
-      if ((await stat(this.file)).size > MAX_BYTES) throw Object.assign(new Error('too large'), { code: 'EBIG' });
+      if ((await stat(this.file)).size > this.maxBytes) throw Object.assign(new Error('too large'), { code: 'EBIG' });
       text = await readFile(this.file, 'utf8');
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') return emptyListenFile();
@@ -82,7 +85,10 @@ export class ListenStore {
 
   save(file: ListenFile): Promise<void> {
     if (this.readOnly) return Promise.resolve();
-    return this.write(this.file, JSON.stringify(file));
+    // 2026-11-26 sweep: a file load() would set aside as too large is never written; the last one that fits stays (the error says why).
+    const text = JSON.stringify(file);
+    if (Buffer.byteLength(text) > this.maxBytes) return Promise.reject(new Error('listen-together too large to save; the last saved file is kept'));
+    return this.write(this.file, text);
   }
 
   /** Keep the unreadable file for the user (renamed beside it), so the next save cannot overwrite it. */

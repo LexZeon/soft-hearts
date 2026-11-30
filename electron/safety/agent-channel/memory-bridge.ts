@@ -5,6 +5,7 @@
 import type { AgentRecyclePart, AgentRecycleSummary } from '../../../shared/safety/agent-channel';
 import type { MemoryRecycleBin } from '../../memory';
 import { forgetRecoverably, restoreRecoverably, type RecoverableForgetPorts } from '../../memory/recoverable-forget'; // direct: through ../../memory (the index) this would close an import cycle (docs/claude/2026-11-16-overhaul-parts-2.md)
+import { DATA_MAP } from '../../foundation/data-map';
 import type { AgentMemoryBridge } from './app-tools';
 import { AgentToolError, type AgentCommitGuard } from './registry';
 
@@ -18,14 +19,24 @@ export interface RecoverableMemoryWiring {
   beats?(): RecoverableForgetPorts['beats'];
   /** I-144: her plans, look-backs, her note and the moving memory ride in the profile entry (electron/memory/recycle-wiring.ts). */
   profileExtras?(): RecoverableForgetPorts['profileExtras'];
+  /** L-01: the chats' notes, keywords, plans, marks, moving memory and merged names ride in the chat entry (electron/memory/recycle/chat-part-wiring.ts). */
+  chatExtras?(): RecoverableForgetPorts['chatExtras'];
   /** I-144: an entry of another kind (a deleted character, one note) is found back through the recycle host (electron/memory/recycle-wiring.ts). */
-  restoreOther?(entryId: string): Promise<{ restored: AgentRecycleSummary; failed: readonly string[]; replaced: AgentRecycleSummary | null }>;
+  restoreOther?(entryId: string): Promise<{ restored: AgentRecycleSummary; failed: readonly string[]; replaced: AgentRecycleSummary | null; said?: readonly string[] }>;
+  /** 2026-11-26: whether she has a look-back, a diary day or a note of this character (told once after chat memory was deleted). */
+  herWriting?(characterId: string): Promise<boolean>;
   /** Runs `run` on the host's mutation queue (re-checking `guard` when its turn comes). */
   change<T>(characterId: string, parts: readonly AgentRecyclePart[], mode: 'forget' | 'restore', guard: AgentCommitGuard, run: () => Promise<T>): Promise<T>;
 }
 
+/** T-307: what did not come back, by the data map's names (the entry stays in the bin), so the user's Claude can say which part. */
+export function missingMessage(failed: readonly string[]): string {
+  const names = [...new Set(failed.map(id => DATA_MAP.find(row => row.id === id)?.label ?? '').filter(Boolean))];
+  return `有一部分没能找回${names.length ? `（${names.join('、')}）` : ''}；回收站里还留着这一项，可以再试一次。`;
+}
+
 export function createMemoryBridge(bin: MemoryRecycleBin, wiring: RecoverableMemoryWiring): AgentMemoryBridge {
-  const ports = (): RecoverableForgetPorts => ({ providerScopes: () => wiring.providerScopes(), chat: wiring.chat(), profiles: wiring.profiles(), bin, watch: wiring.watch?.(), beats: wiring.beats?.(), profileExtras: wiring.profileExtras?.() });
+  const ports = (): RecoverableForgetPorts => ({ providerScopes: () => wiring.providerScopes(), chat: wiring.chat(), profiles: wiring.profiles(), bin, watch: wiring.watch?.(), beats: wiring.beats?.(), profileExtras: wiring.profileExtras?.(), chatExtras: wiring.chatExtras?.(), herWriting: wiring.herWriting });
   return {
     forget: (characterId, characterName, parts, guard) =>
       wiring.change(characterId, parts, 'forget', guard, () => { guard(); return forgetRecoverably(characterId, characterName, parts, ports()); }),
@@ -36,8 +47,8 @@ export function createMemoryBridge(bin: MemoryRecycleBin, wiring: RecoverableMem
         if (!wiring.restoreOther) return Promise.reject(new AgentToolError('unavailable', '这个版本还不能找回这一种。'));
         try { guard(); } catch (error) { return Promise.reject(error); }
         return wiring.restoreOther(entry.id).then(outcome => {
-          if (outcome.failed.length) throw new AgentToolError('unavailable', '有一部分没能找回；回收站里还留着这一项，可以再试一次。');
-          return { restored: outcome.restored, count: outcome.restored.count, replaced: outcome.replaced };
+          if (outcome.failed.length) throw new AgentToolError('unavailable', missingMessage(outcome.failed));
+          return { restored: outcome.restored, count: outcome.restored.count, replaced: outcome.replaced, ...(outcome.said?.length ? { said: outcome.said } : {}) };
         });
       }
       const part = entry.part;

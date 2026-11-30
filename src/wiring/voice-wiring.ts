@@ -48,13 +48,13 @@ export let replyThinking: ReplyThinkingPresenter;
 export let replySpeechQueue: CompletedReplySpeechQueue;
 export const speech = {
   voices: () => speechOutput.voices(),
-  speak: (...args: Parameters<VoiceOutput['speak']>) => { awayReadPause?.cancel(); replySpeechQueue.cancel(); return speechOutput.speak(...args); },
-  preview: (...args: Parameters<VoiceOutput['preview']>) => { awayReadPause?.cancel(); replySpeechQueue.cancel(); return speechOutput.preview(...args); },
-  previewCharacter: (...args: Parameters<VoiceOutput['previewCharacter']>) => { awayReadPause?.cancel(); replySpeechQueue.cancel(); return speechOutput.previewCharacter(...args); },
-  stop: (why?: ReadingCancelBy) => { speechOutput.noteStop(why ?? null); try { awayReadPause?.cancel(); replySpeechQueue.cancel(); speechOutput.stop(); feedPause.cancelCues(); } finally { speechOutput.noteStop(null); } }, // 2026-11-24: why it stopped rides on the cancelled record // I-189: a stop ends a pause for you too
+  speak: (...args: Parameters<VoiceOutput['speak']>) => { awayReadPause?.cancel(); replySpeechQueue.cancel('superseded'); return speechOutput.speak(...args); },
+  preview: (...args: Parameters<VoiceOutput['preview']>) => { awayReadPause?.cancel(); replySpeechQueue.cancel('superseded'); return speechOutput.preview(...args); },
+  previewCharacter: (...args: Parameters<VoiceOutput['previewCharacter']>) => { awayReadPause?.cancel(); replySpeechQueue.cancel('superseded'); return speechOutput.previewCharacter(...args); },
+  stop: (why?: ReadingCancelBy) => { speechOutput.noteStop(why ?? null); try { awayReadPause?.cancel(); replySpeechQueue.cancel(why ?? null); speechOutput.stop(); feedPause.cancelCues(); } finally { speechOutput.noteStop(null); } }, // L-03: the same reason goes to the host (null = none: the record carries its own) // 2026-11-24: why it stopped rides on the cancelled record // I-189: a stop ends a pause for you too
   prewarm: () => { if (settings.voice.enabled) speechOutput.prewarm(); }, // also wakes the output before she speaks (I-150)
   wake: () => { if (settings.voice.enabled) speechOutput.wakeForReply(); }, // I-150: a reply started (typed or in a call)
-  dispose: () => { replySpeechQueue.cancel(); speechOutput.dispose(); windowAudio.dispose(); },
+  dispose: () => { replySpeechQueue.cancel('window'); speechOutput.dispose(); windowAudio.dispose(); },
 };
 export let heldLines: HeldLines;
 /** This window's voice output, the feeding and thinking cues and the reply-speech queue, made in this order (both windows). */

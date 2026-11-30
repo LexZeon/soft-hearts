@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { flushFile } from '../foundation/atomic-file';
 import {
   applyMoodEvent, applyMoodLift, advanceMood, raiseBlushCue, createMoodState, DEFAULT_MOOD_PARAMETERS,
   cancelMoodExpressions, getMoodSnapshot, restoreMoodState, serializeMoodState, validateMoodParameters, MOOD_CHANNELS,
@@ -1352,6 +1353,7 @@ export class MoodHost {
     const operation = async () => {
       const temp = this.file + '.tmp';
       await writeFile(temp, data, { encoding: 'utf8', mode: 0o600 });
+      await flushFile(temp); // L-02: at most once a second (scheduleSave), off the main thread
       await rename(temp, this.file);
     };
     this.queue = this.queue.then(operation, operation);

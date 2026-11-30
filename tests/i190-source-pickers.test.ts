@@ -141,11 +141,49 @@ test('the host\'s screen choice: listed ids only, never our own windows, never a
   const picked = await choice.source('11', { width: 320, height: 200 });
   assert.equal(picked?.id, 'window:42:0', 'reads use the chosen window');
   capturer.sources.splice(3, 1); // the window closed
-  const fallback = await choice.source('11', { width: 320, height: 200 });
-  assert.equal(fallback?.id, 'screen:1:0', 'back to the screen she is on');
-  assert.equal(choice.current, null);
-  assert.match(String((told.at(-1) as { note?: string }).note), /不在了/);
+  // 2026-11-26 sweep (lead #33): never the whole screen instead; reads stop until the user picks again, and the menus say so.
+  assert.equal(await choice.source('11', { width: 320, height: 200 }), null, 'a closed window: no picture, not the screen she is on');
+  assert.equal(await choice.source('11', { width: 320, height: 200 }), null, 'and not on the next read either');
+  assert.match(String((told.at(-1) as { note?: string }).note), /找不到了.*先不看屏幕/u);
   choice.choose(null);
+  assert.equal((await choice.source('11', { width: 320, height: 200 }))?.id, 'screen:1:0', 'the user chose 跟着系统默认 again: the screen she is on');
+});
+
+// 2026-11-26 sweep (a whole-repository review by another model family, leads #32, #33, #30; docs/claude/2026-11-26-sweep-safety-privacy.md).
+test('sweep: a chosen window is never widened to the whole screen (menu past 40 entries, window not listed, choice changed mid-read)', async () => {
+  const many = Array.from({ length: 45 }, (_, i) => ({ id: `window:${100 + i}:0`, name: `窗口 ${i}` }));
+  const capturer = fakeCapturer([{ id: 'screen:1:0', name: 'Screen 1', display_id: '11' }, { id: 'window:42:0', name: '记事本' }]);
+  const told: Array<{ choice: string | null; note?: string }> = [];
+  let gone = 0;
+  const choice = new ScreenSourceChoice({ capturer, ownWindows: () => [], changed: view => told.push(view), gone: () => { gone++; } });
+  await choice.menu(); choice.choose('window:42:0');
+  // #32: more windows open, ours now ranks past the menu's 40 entries; just reopening the menu must not drop the choice.
+  capturer.sources.splice(1, 0, ...many);
+  const menu = await choice.menu();
+  assert.equal(choice.current, 'window:42:0', 'still the window the user chose');
+  assert.ok(menu.entries.length <= 40 && menu.entries.some(entry => entry.id === 'window:42:0'), 'the menu still shows (and checks) the chosen window');
+  assert.equal(screenMenu(menu).items.find(item => item.checked)?.id, 'window:42:0');
+  assert.equal((await choice.source('11', { width: 320, height: 200 }))?.id, 'window:42:0');
+  // #33: the window is not enumerated (closed, or minimized on a system that hides those): nothing, and the menu says the truth.
+  capturer.sources.splice(capturer.sources.findIndex(s => s.id === 'window:42:0'), 1);
+  assert.equal(await choice.source('11', { width: 320, height: 200 }), null);
+  const after = await choice.menu();
+  assert.equal(screenMenu(after).items.find(item => item.checked), undefined, '跟着系统默认 is not shown as in use: nothing is read');
+  assert.equal(await choice.source('11', { width: 320, height: 200 }), null);
+  assert.equal(gone, 1, '一起看 is told once');
+  // The window coming back does not resume by itself (a window id can be reused by another program): the user picks again.
+  capturer.sources.splice(1, 0, { id: 'window:42:0', name: '记事本' });
+  assert.equal(await choice.source('11', { width: 320, height: 200 }), null);
+  await choice.menu(); choice.choose('window:42:0');
+  assert.equal((await choice.source('11', { width: 320, height: 200 }))?.id, 'window:42:0');
+  // #30: the choice changes while a read is in flight: that read gives nothing (never the whole screen).
+  let duringRead: (() => void) | null = null;
+  const hooked = { getSources: async (options: { types: string[] }) => { const list = await capturer.getSources(options); const hook = duringRead; duringRead = null; hook?.(); return list; } };
+  const racing = new ScreenSourceChoice({ capturer: hooked as never, ownWindows: () => [], changed() {} });
+  await racing.menu(); racing.choose('window:101:0');
+  duringRead = () => racing.choose('window:100:0');
+  assert.equal(await racing.source('11', { width: 320, height: 200 }), null, 'switched mid-read: nothing this time');
+  assert.equal((await racing.source('11', { width: 320, height: 200 }))?.id, 'window:100:0');
 });
 
 test('every read of the shared screen goes through the choice; a chosen window that gives no picture gives nothing, never the whole screen', async () => {

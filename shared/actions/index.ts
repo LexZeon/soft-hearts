@@ -7,6 +7,8 @@
 export { CORE_BONES, FINGER_JOINTS, FINGER_SLOTS, FINGER_WORDS, fingerPartOfName, FINGERS, fingerSlotSide, inHeads, isNamedFaceShape, MORPH_ALIASES, MORPH_SLOTS, NAMED_FACE_SHAPE_IDS, NAMED_FACE_SHAPES, normalizeProfileName, REFERENCE_AMPLITUDE, STANDARD_BONE_ALIASES, STANDARD_BONES, STANDARD_PARENTS, STANDARD_PART_WORDS, standardBoneOfName, standardParents, standardPartOfTrack, STRUCTURE_BONES, structureDifferences } from '../foundation/universal-skeleton';
 export type { Finger, FingerPart, FingerSlot, MorphSlot, NamedFaceShape, SlotPolicy, StandardBone, StructureDifference, Vec3 } from '../foundation/universal-skeleton';
 // Her actions (the named actions she can play, what each needs from a model).
+export { HER_ACTION_KNOBS, type HerActionKnobs } from './knobs';
+export { HER_ACTION_HOWS, HER_ACTION_WAITED_MS_MAX, readHerActionHow, type HerActionHow } from '../foundation/her-action-how';
 export { fingerSide, HER_ACTION_DETAILS, HER_ACTION_PART_NAMES, HER_ACTION_SPECS, HER_ACTIONS, herActionMissing, herActionSupport, isHerActionCue } from './her-actions';
 export type { HerActionCue, HerActionId, HerActionMode, HerActionOutcome, HerActionPlayResult, HerActionResource, HerActionSpec, HerActionStatus, HerActionSupport, HerBodyMode, HerFaceMorph, HerFaceScope } from './her-actions';
 // Behaviour motion (faces and their bindings), recipes, body motion, idle motion.

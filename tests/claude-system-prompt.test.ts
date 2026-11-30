@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { CLAUDE_SYSTEM_PROMPT, ClaudeStreamReader, claudeArguments, claudeUsage, streamClaude } from '../electron/brain/claude';
 import { INNER_LOOP_SYSTEM_PROMPT } from '../shared/initiative/inner-loop';
+import { SLOT_AGENTS } from '../shared/foundation/edition.mjs';
 
 // The exact arguments before the optional system prompt existed (ef71489). Any drift is a behavior change.
 const PINNED = (systemPrompt: string, model?: string) => [
@@ -19,7 +20,7 @@ const PINNED = (systemPrompt: string, model?: string) => [
 test('without a custom system prompt the Claude Code arguments are byte-for-byte unchanged', () => {
   assert.deepEqual(claudeArguments({ model: 'haiku' }), PINNED(CLAUDE_SYSTEM_PROMPT, 'haiku'));
   // I-222: an empty chat model is Opus; the follow choice is the only one without --model.
-  assert.deepEqual(claudeArguments({ model: '' }), PINNED(CLAUDE_SYSTEM_PROMPT, 'opus'));
+  assert.deepEqual(claudeArguments({ model: '' }), PINNED(CLAUDE_SYSTEM_PROMPT, SLOT_AGENTS.chat.models.chat));
   assert.deepEqual(claudeArguments({ model: 'follow-default' }), PINNED(CLAUDE_SYSTEM_PROMPT));
   assert.deepEqual(claudeArguments({ model: 'sonnet' }, 'persistent prompt'), PINNED('persistent prompt', 'sonnet'));
   assert.deepEqual(claudeArguments({ model: 'haiku', systemPrompt: undefined }), PINNED(CLAUDE_SYSTEM_PROMPT, 'haiku'));

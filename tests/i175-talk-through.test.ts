@@ -210,7 +210,9 @@ test('the companion window: stop and a new reply say cancelled / new, the end of
   assert.deepEqual(reasons, ['new', 'cancelled', 'new', 'ended']);
   // The window stage: cancelled / new drop the waiting mouth shapes; ended does not (a puff waiting for the end of the reading still plays).
   const dropped: string[] = [], released: string[] = [];
-  const fake = { motions: { dropWaitingMouth: () => dropped.push('drop') }, face: { speechBeatsRelease: () => released.push('release') }, mouthLog: { release() {} } };
+  const realMotions = new WindowMotions({} as never, () => ({}) as never); // 2026-11-26: the real release rule (mouth shapes and a waiting action), the mouth's drop watched
+  realMotions.dropWaitingMouth = () => { dropped.push('drop'); };
+  const fake = { motions: realMotions, face: { speechBeatsRelease: () => released.push('release') }, mouthLog: { release() {} } };
   for (const reason of ['ended', 'cancelled', 'new'] as const) (WindowStageFace.prototype.speechBeatsRelease as (this: unknown, r: string) => void).call(fake, reason);
   assert.deepEqual(dropped, ['drop', 'drop'], 'only a cancelled or a new reply drops them');
   assert.deepEqual(released, ['release', 'release', 'release']);

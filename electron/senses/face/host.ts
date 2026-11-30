@@ -101,6 +101,7 @@ export class FaceCheckHost {
   private on = false;
   private faces: EnrolledFace[] = [];
   private notice: FaceCheckNotice = '';
+  private locked = false;
   private job: { stage: 'downloading' | 'installing'; progress: number | null; controller: AbortController | null } | null = null;
   private enrolling: { progress: number; controller: AbortController } | null = null;
   private running: Running | null = null;
@@ -142,8 +143,8 @@ export class FaceCheckHost {
 
   /** Startup: the saved switch and faces, the quick installed check. Never downloads, never opens a camera. */
   async init(): Promise<void> {
-    const data = await this.deps.data.load().catch(() => ({ enabled: false, faces: [] as EnrolledFace[] }));
-    this.on = data.enabled; this.faces = data.faces;
+    const data = await this.deps.data.load().catch((): FaceData => ({ enabled: false, faces: [] }));
+    this.on = data.enabled; this.faces = data.faces; this.locked = !data.faces.length && data.locked === true;
     await this.deps.store?.refresh().catch(() => false);
     this.sync();
   }
@@ -420,7 +421,7 @@ export class FaceCheckHost {
     const camera = this.cameraOn();
     return {
       enabled: this.on, phase, downloadBytes: shared ? FACE_MODEL_DOWNLOAD_BYTES : store?.downloadBytes ?? 0, installedBytes: store?.installedBytes ?? 0,
-      progress: this.job?.progress ?? null, enrolled: Math.min(64, this.faces.length),
+      progress: this.job?.progress ?? null, enrolled: Math.min(64, this.faces.length), ...(this.locked && !this.faces.length ? { locked: true } : {}),
       enrolling: this.enrolling ? Math.round(this.enrolling.progress * 100) / 100 : null,
       camera, active: camera && (this.scheduler.isActive || !!this.enrolling), notice: this.notice,
     };
@@ -514,7 +515,7 @@ export class FaceCheckHost {
         const at = this.now();
         const faces = samples.map(vector => ({ vector, source: 'enrol' as const, at }));
         await this.deps.data.save({ enabled: this.on, faces });
-        this.faces = faces;
+        this.faces = faces; this.locked = false;
         this.decision.reset();
         this.notice = 'enrolled';
       } else if (!controller.signal.aborted) this.notice = this.cameraOn() ? 'enrol-failed' : 'enrol-needs-camera';
@@ -535,7 +536,7 @@ export class FaceCheckHost {
   /** 「删除我的脸部数据」: every stored embedding and the saved switch go; the switch is off. The models stay (removeComponent). */
   async deleteData(): Promise<FaceCheckView> {
     this.enrolling?.controller.abort();
-    this.on = false; this.faces = [];
+    this.on = false; this.faces = []; this.locked = false;
     try { await this.deps.data.deleteAll(); this.notice = 'deleted'; } catch { this.notice = 'failed'; }
     this.sync();
     return this.view();

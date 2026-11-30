@@ -18,6 +18,9 @@ import { ipcGuardSource } from './helpers/wiring-source';
 import { wiringSource } from './helpers/wiring-source';
 import { SpeechBeatTurn } from '../electron/brain/speech-beats/turn';
 
+import { EDITION } from '../shared/foundation/edition.mjs';
+/** I-246 step 4: the product's names come from the edition file (scripts/dev/edition-literals.mjs). */
+const PRODUCT = EDITION.product;
 const source=wiringSource() /* wiring rewrite step 4: electron/main.ts and electron/wiring/*.ts (the card handlers are in cards-wiring.ts) */,tree=ts.createSourceFile('main.ts',source,ts.ScriptTarget.Latest,true,ts.ScriptKind.TS);
 function find<T extends ts.Node>(predicate:(n:ts.Node)=>n is T,root:ts.Node=tree):T[]{const rows:T[]=[];function visit(n:ts.Node){if(predicate(n))rows.push(n);ts.forEachChild(n,visit);}visit(root);return rows;}
 function variable(name:string,root:ts.Node=tree):string{const rows=find((n):n is ts.VariableStatement=>ts.isVariableStatement(n)&&n.declarationList.declarations.some(d=>d.name.getText(tree)===name),root);assert.equal(rows.length,1,name);return rows[0].getText(tree);}
@@ -72,7 +75,7 @@ test('actual ordinary Claude branch freezes only confirmed selected-card rules w
  const settings={persona:'原persona和原协议',provider:{kind:'claude',model:'synthetic'}},request={messages:[{role:'user' as const,content:'保留原问题，不执行任何任务。'}],attachments:[]};
  const streamClaude=async(task:{readonly prompt:string;writable:boolean})=>{codexCalls++;assert.equal(task.writable,false);prompts.push(task.prompt);if(codexCalls===1){await f.store.save(f.a,profile('保存后的下一轮规则'),1);prompts.push(task.prompt);}};
  const run=evaluate<()=>Promise<void>>(`return async function actual(){${candidates[0].getText(tree)}};`,{
-  settings,request,store:{directory:f.directory},path,app:{getPath:()=>f.directory},PROFILE_FOLDER:'soft-hearts-claude',signal:new AbortController().signal,
+  settings,request,store:{directory:f.directory},path,app:{getPath:()=>f.directory},PROFILE_FOLDER:`${PRODUCT.profileFolders.stable}`,signal:new AbortController().signal,
   // withCurrentRecall: the late recall check (Codex T-222 E04, tests/recall-late-window.test.ts); nothing was recalled here.
   // I-209 step 2: the rules are the turn's own character's (here the one the run is for).
   turn:{scope:{get characterId(){return active;}},push:()=>{},withCurrentRecall:(persona:string)=>persona},profileContextLease:null,visualSelfLease:null,
@@ -116,8 +119,8 @@ test('actual voice and proactive Claude text branches consume confirmed rules wi
  const deadline=Date.now()+3000;while(!events.some(event=>event.type==='terminal')&&Date.now()<deadline)await new Promise(resolve=>setTimeout(resolve,5));
  voice.dispose();await voice.drain();await companion.flush();
  assert.equal(prompts.length,1);assert.deepEqual(voiceChunks,['合成正文']);assert.deepEqual(languages,[f.store.effectiveProfile(f.a)]);
- const common={settings,request,personalizeLanguage:f.store,characterCards:{getActive:()=>({id:f.a})},buildCodexChatPrompt,personalizeLanguageContext,withSpeechLanguage,cardLanguageOf,store:{directory:f.directory},path,app:{getPath:()=>f.directory},PROFILE_FOLDER:'soft-hearts-claude',signal:new AbortController().signal,
-  streamClaude:async(task:{readonly prompt:string;writable:boolean},_signal:AbortSignal,emit:(type:string,text:string)=>void)=>{assert.equal(task.writable,false);prompts.push(task.prompt);emit('delta','合成正文');}};
+ const common={settings,request,personalizeLanguage:f.store,characterCards:{getActive:()=>({id:f.a})},buildCodexChatPrompt,personalizeLanguageContext,withSpeechLanguage,cardLanguageOf,store:{directory:f.directory},path,app:{getPath:()=>f.directory},PROFILE_FOLDER:`${PRODUCT.profileFolders.stable}`,signal:new AbortController().signal,
+  smallCall:async(task:{readonly prompt:string;writable:boolean},_signal:AbortSignal,emit:(type:string,text:string)=>void)=>{assert.equal(task.writable,false);prompts.push(task.prompt);emit('delta','合成正文');}}; // I-246 step 4: the wiring's one-off call is smallCall (was streamClaude)
  const vision=find((n):n is ts.IfStatement=>ts.isIfStatement(n)&&n.thenStatement.getText(tree).includes('personalizeLanguageContext(languageProfile)'));
  assert.equal(vision.length,1);const vars=find((n):n is ts.VariableStatement=>ts.isVariableStatement(n)&&n.declarationList.declarations.some(d=>d.name.getText(tree)==='languageProfile'&&d.initializer?.getText(tree).startsWith("settings.provider.kind === 'claude'")));assert.equal(vars.length,1);
  await evaluate<()=>Promise<void>>(`return async function actual(){${vars[0].getText(tree)}\n${vision[0].getText(tree)}};`,{...common,visualSelfData:()=>undefined,visualLease:null,attachments:[],append:(value:string)=>visionChunks.push(value)})();

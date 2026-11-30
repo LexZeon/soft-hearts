@@ -5,6 +5,9 @@ import {SingleEmojiCues} from '../electron/stage/single-emoji-cues';import {DEFA
 import {claimedView} from '../electron/initiative/inner-loop/claim';import {OpeningHost} from '../electron/brain/opening-host';
 // Reads as text (test-affected selects this test when they change): 'electron/main.ts' (wiring rewrite step 4c: with electron/wiring/*.ts).
 import { WIRING_PRELUDE, cueChainSource, moodPublishSource, wiringFunction, wiringSource } from './helpers/wiring-source';
+import { EDITION } from '../shared/foundation/edition.mjs';
+/** I-246 step 4: the product's names come from the edition file (scripts/dev/edition-literals.mjs). */
+const PRODUCT = EDITION.product;
 const raw=wiringSource(),ast=ts.createSourceFile('main.ts',raw,ts.ScriptTarget.Latest,true);
 function declaration(name:string){return wiringFunction(name);} // wiring rewrite step 4c: exactly one, at any depth of the wiring
 const js=(source:string)=>ts.transpileModule(source,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.None}}).outputText;
@@ -15,7 +18,7 @@ test('actual host initializer and actual mood caller use the existing text-only 
  // lifetime, but fail closed if unavailable presentation ever reaches show.
  const emojiWindow={shown:0,hidden:0};
  // R20 round 1 keeps Claude-generated proactive offers off (PROACTIVE_TASK_OFFERS=false); exercise the offer logic as it runs once enabled.
- const env={PROACTIVE_TASK_OFFERS:true,PROFILE_FOLDER:'soft-hearts-claude',R20ProactiveOffers,buildR20OfferPrompt,proactiveSpeechGate:gate,exiting:false,SingleEmojiCues,
+ const env={PROACTIVE_TASK_OFFERS:true,PROFILE_FOLDER:`${PRODUCT.profileFolders.stable}`,R20ProactiveOffers,buildR20OfferPrompt,proactiveSpeechGate:gate,exiting:false,SingleEmojiCues,
  emojiSettings:readEmojiSettings({...DEFAULT_EMOJI_SETTINGS,enabled:true,selected:['smile']}),
  emojiWindowPorts:{available:()=>false,show:()=>{emojiWindow.shown++;throw Error('No native emoji surface in this fixture');},hide:()=>{emojiWindow.hidden++;}},
  store:{current:{provider:{kind:'claude',model:'existing-model'},persona:'当前角色'},directory:'owned-synthetic-directory'},
@@ -24,7 +27,7 @@ test('actual host initializer and actual mood caller use the existing text-only 
  replySpeechBusy:()=>false,ambientSpeakingOwners:new Set(),ambientAudio:null,readingActive:()=>false,pending:new Map(),userInputUntil:0,
  characterCards:{getActive:()=>({id:'card'})},memoryProviderScope:()=> 'provider',speechScope:()=> 'identity',windows:()=>[],Date,
  path:{join:(...xs:string[])=>xs.join('/')},app:{getPath:()=> 'synthetic-temp'},
- streamClaude:async(task:unknown,_signal:AbortSignal,emit:(type:string,text:string)=>void)=>{modelTasks.push(task);emit('delta',JSON.stringify({question:'需要先看看计划吗？',goal:'整理项目',plan:'列出步骤。',scopeHint:'请填写范围'}));},
+ smallCall:async(task:unknown,_signal:AbortSignal,emit:(type:string,text:string)=>void)=>{ /* I-246 step 4: was streamClaude */modelTasks.push(task);emit('delta',JSON.stringify({question:'需要先看看计划吗？',goal:'整理项目',plan:'列出步骤。',scopeHint:'请填写范围'}));},
  broadcast:(channel:string,value:unknown)=>{if(channel==='desk:r20-proactive-offer')events.push(value);if(channel==='desk:mood')moodViews.push(value);},openCodexTaskConfirmation:()=>{throw Error('Not an execution/confirmation case');},
  textMemorialHost:{sync(){},offerOpportunity:()=>memorialClaims},noteVisionUserActivity:()=>{},ambientComments:null,
  // I-020 #10: the real opening choice; a cue taken by the memorial or R20 is never weighed and never reaches the inner loop

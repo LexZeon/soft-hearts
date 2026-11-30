@@ -11,6 +11,9 @@ import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 import { chromium, type Browser } from 'playwright';
 import { CAPABILITIES, capabilityPatterns } from '../shared/settings/capabilities';
+import { CAPABILITY_NEEDS } from '../shared/settings/capability-parts';
+import { editionHas } from '../shared/foundation/edition.mjs';
+import { skipUnlessClaudeCode } from './helpers/edition-skips';
 import {
   describeControl, parseControlPattern, unregisteredControls, unusedPatterns, type ControlDescriptor,
 } from '../shared/settings/capability-controls';
@@ -78,25 +81,28 @@ test('the harness mounts every panel of the settings window without errors, so t
   assert.ok(result.controls.length > 400, `only ${result.controls.length} controls: a panel did not render`);
 });
 
-test('every control of the settings window is in the capability list or marked 不开放 there', { skip }, async () => {
+test('every control of the settings window is in the capability list or marked 不开放 there', { skip: skip || skipUnlessClaudeCode('chat') }, async () => {
   const missing = unregisteredControls((await scan()).controls, patterns());
   assert.deepEqual(missing.map(describeControl), [],
     '这些控件既不在 shared/settings/capabilities.ts 的清单里，也没写明不开放及原因。新功能要登记：能三方改的写清怎么改；不能的写明原因。');
 });
 
-test('every control pattern in the list still finds its control (renamed or removed controls show up here)', { skip }, async () => {
+test('every control pattern in the list still finds its control (renamed or removed controls show up here)', { skip: skip || skipUnlessClaudeCode('chat') }, async () => {
   const { controls } = await scan();
-  assert.deepEqual(unusedPatterns(controls, patterns()).map(pattern => pattern.source), []);
+  // An entry whose feature this edition lacks keeps its patterns (listed as 不开放), but its controls are not in the window.
+  const lackedPatterns = capabilityPatterns(CAPABILITIES.filter(entry => CAPABILITY_NEEDS[entry.id] && !editionHas(CAPABILITY_NEEDS[entry.id]!)))
+    .map(({ pattern }) => parseControlPattern(pattern).source);
+  assert.deepEqual(unusedPatterns(controls, patterns()).map(pattern => pattern.source).filter(source => !lackedPatterns.includes(source)), []);
 });
 
-test('a switch nobody registered makes the check fail (the deliberate omission)', { skip }, async () => {
+test('a switch nobody registered makes the check fail (the deliberate omission)', { skip: skip || skipUnlessClaudeCode('chat') }, async () => {
   const { planted } = await scan();
   const missing = unregisteredControls(planted, patterns());
   assert.deepEqual(missing.map(control => control.id), ['planted-unregistered-switch']);
   assert.match(describeControl(missing[0]), /@privacy-window input:checkbox #planted-unregistered-switch —「一个没登记的新开关」/u);
 });
 
-test('taking one entry out of the list reports exactly its controls', { skip }, async () => {
+test('taking one entry out of the list reports exactly its controls', { skip: skip || skipUnlessClaudeCode('chat') }, async () => {
   const { controls } = await scan();
   const without = CAPABILITIES.filter(entry => entry.id !== 'click_through');
   const missing = unregisteredControls(controls, capabilityPatterns(without).map(({ pattern }) => parseControlPattern(pattern)));

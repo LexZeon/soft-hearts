@@ -38,7 +38,7 @@ export interface ChatStarted { id: string; messages: ChatMessage[]; owner: 'cont
 
 export interface BrainDesktopAPI {
   /** I-134 new chat: her greeting was just shown in a chat window. No text is sent; the host archives the card's own greeting (new chat on only). */
-  rememberGreeting(): Promise<boolean>;
+  rememberGreeting(mode?: 'only-if-no-companion'): Promise<boolean>; // the chat page asks with the mode: it archives only when the companion window is not there (greeting-presenter.ts greetingArchiveMode)
   newConversation(): Promise<void>;
   onChatReset(callback: () => void): () => void;
   /** #5: a 'complete' update answers with that reply's lifetime, decided by the host (shared/behaviors/reply-linger/). */

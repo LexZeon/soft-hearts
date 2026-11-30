@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { setUiLanguage } from '../shared/foundation/ui-language';
 import type { ChatAvailabilityView } from '../shared/brain/chat-availability';
 import { ChatAvailabilityNotice, RECOVERED_NOTICE_MS, type ChatAvailabilityPorts } from '../src/brain/ChatAvailabilityNotice';
+import { SLOT_AGENTS } from '../shared/foundation/edition.mjs';
 
 class Element {
   children: Element[] = []; className = ''; textContent: string | null = ''; type = '';
@@ -60,7 +61,7 @@ test('quota: the reason, the expected time and a single retry button', async () 
   assert.equal(root.hidden, false);
   const shown = text(root);
   assert.match(shown, /需要处理/);
-  assert.match(shown, /Claude 的使用额度暂时用完了/);
+  assert.match(shown, new RegExp(`${SLOT_AGENTS.chat.name} 的使用额度暂时用完了`));
   assert.match(shown, /预计 \d\d:\d\d 恢复/);
   assert.deepEqual(buttons(root).map(b => b.dataset.chatAvailability), ['retry']);
   assert.equal(buttons(root)[0].textContent, '重试');
@@ -79,7 +80,7 @@ test('each kind offers only its own fixed buttons', async () => {
   push({ state: 'unavailable', kind: 'certificate', since: NOW, checking: false });
   assert.equal(buttons(root)[1].textContent, '查看公司代理和证书的说明');
   push({ state: 'unavailable', kind: 'login-expired', since: NOW, checking: false });
-  assert.equal(buttons(root)[1].textContent, '查看 Claude Code 安装与登录说明');
+  assert.equal(buttons(root)[1].textContent, `查看 ${SLOT_AGENTS.chat.program} 安装与登录说明`);
 });
 
 test('the buttons call only their own fixed operation, with no argument', async () => {
@@ -135,7 +136,7 @@ test('recovery without a cached line shows only the plain message; a new outage 
   push({ state: 'unavailable', kind: 'network', since: NOW, checking: false });
   assert.equal(timers.at(-1)!.live, false);
   assert.ok(!root.classList.contains('recovered'));
-  assert.match(text(root), /连不上 Claude/);
+  assert.match(text(root), new RegExp(`连不上 ${SLOT_AGENTS.chat.name}`));
 });
 
 test('a retry that works clears the panel straight away; errors from a button are reported, not thrown', async () => {

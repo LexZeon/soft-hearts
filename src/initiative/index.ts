@@ -23,6 +23,8 @@ export type { PerformerArmAim, PerformerHandShape } from './arm-aim';
 export { HerActionPlayer } from './her-action';
 // Her folder panel and notes; the inner loop section of the mood panel.
 export { HerFolderNotes, HerFolderPanel } from './HerFolderPanel';
+export { OwnTimePanel } from './OwnTimePanel'; // I-247 step 2
+export { HerOwnFolderCards } from './her-own-folder-card'; // I-247
 export { defaultInnerLoopSource, InnerLoopSection } from './inner-loop-panel';
 export type { InnerLoopPanelSource } from './inner-loop-panel';
 // R20 task offers she makes.

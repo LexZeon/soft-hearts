@@ -2787,8 +2787,8 @@
   "id": "I168-continue-retire",
   "part": "brain",
   "file": "electron/brain/claude-session.ts",
-  "find": "if ((images.length && !kept) || glancesMustGo(session.glances, this.held, this.call)) this.retire(session, 'image', session.process.model);\n      return { superseded, output };",
-  "replace": "if (glancesMustGo(session.glances, this.held, this.call)) this.retire(session, 'image', session.process.model);\n      return { superseded, output };",
+  "find": "if ((images.length && !kept) || glancesMustGo(session.glances, this.held, this.call)) this.retire(session, 'image', session.process.model);\n      tellUsage(this.options, outcome);",
+  "replace": "if (glancesMustGo(session.glances, this.held, this.call)) this.retire(session, 'image', session.process.model);\n      tellUsage(this.options, outcome);",
   "what": "I-168 隐私：接话的清楚画面没被留下（没有检查）时也不换进程",
   "tests": [
    "tests/i168-she-decides-to-look.test.ts",
@@ -4299,8 +4299,8 @@
   "id": "ENV-4-chat-spawn-bypasses-helper",
   "part": "brain",
   "file": "electron/brain/claude-process.ts",
-  "find": "stdio: ['pipe', 'pipe', 'pipe'], env: claudeEnvironment(),",
-  "replace": "stdio: ['pipe', 'pipe', 'pipe'], env: process.env,",
+  "find": "stdio: ['pipe', 'pipe', 'pipe'], env: withLaunchEnvironment(claudeEnvironment(), options.launchEnv),",
+  "replace": "stdio: ['pipe', 'pipe', 'pipe'], env: withLaunchEnvironment(process.env, options.launchEnv),",
   "what": "常驻聊天进程不经共用环境函数，直接继承软件的全部环境（含父会话的代理和令牌）",
   "tests": [
    "tests/claude-env-from-session.test.ts"
@@ -4309,12 +4309,211 @@
  {
   "id": "ENV-5-mcp-runner-bypasses-helper",
   "part": "brain",
-  "file": "electron/safety/agent-channel/electron-wiring.ts",
-  "find": "spawnClaudeRunner(found.path, claudeEnvironment(),",
-  "replace": "spawnClaudeRunner(found.path, process.env,",
+  "file": "electron/brain/agent-program/index.ts",
+  "find": "  environment: source => claudeEnvironment(source),",
+  "replace": "  environment: source => source,",
   "what": "claude mcp add/list 和 claude --version 不经共用环境函数",
   "tests": [
-   "tests/claude-env-from-session.test.ts"
+   "tests/claude-env-from-session.test.ts",
+   "tests/agent-program.test.ts"
+  ]
+ },
+ {
+  "id": "AK1-page-gets-the-key-back",
+  "part": "brain",
+  "file": "electron/brain/agent-key/service.ts",
+  "find": "    return { stored: this.options.wanted && !!(await this.stored()), wanted: this.options.wanted };",
+  "replace": "    return { stored: this.options.wanted && !!(await this.stored()), wanted: this.options.wanted, key: await this.stored() } as AgentKeyStatus;",
+  "what": "设置页问“填了没有”时把 API Key 本身也回给了页面：密钥离开了主进程",
+  "tests": [
+   "tests/agent-key.test.ts"
+  ]
+ },
+ {
+  "id": "AK2-packaged-reads-the-environment",
+  "part": "brain",
+  "file": "electron/brain/agent-key/service.ts",
+  "find": "  if (packaged) return null;\n  return usableAgentKey(environment[agentKeyVariable(agent)]);",
+  "replace": "  return usableAgentKey(environment[agentKeyVariable(agent)]);",
+  "what": "打包后的程序也认环境变量里的 API Key：别的程序设的变量能替用户换掉密钥",
+  "tests": [
+   "tests/agent-key.test.ts"
+  ]
+ },
+ {
+  "id": "AK2b-source-run-reads-the-general-variable",
+  "part": "brain",
+  "file": "electron/brain/agent-key/service.ts",
+  "find": "  return `SOFT_HEARTS_${agent.replace(/-/g, '_').toUpperCase()}_API_KEY`;",
+  "replace": "  return `${agent.replace(/-/g, '_').toUpperCase()}_API_KEY`;",
+  "what": "源码运行读通用的 GEMINI_API_KEY / DEEPSEEK_API_KEY：用户为别的工具设的密钥会不打招呼地拿来聊天、花他的钱",
+  "tests": [
+   "tests/agent-key.test.ts"
+  ]
+ },
+ {
+  "id": "AK3-key-saved-in-plaintext",
+  "part": "brain",
+  "file": "electron/brain/agent-key/service.ts",
+  "find": "keyEncrypted: this.options.secret.encryptString(key).toString('base64'), updatedAt",
+  "replace": "keyEncrypted: key, updatedAt",
+  "what": "API Key 明文写进了配置文件夹",
+  "tests": [
+   "tests/agent-key.test.ts"
+  ]
+ },
+ {
+  "id": "AK4-channel-reaches-the-key",
+  "part": "brain",
+  "file": "electron/safety/agent-channel/app-tools.ts",
+  "find": "import type { AgentToolDefinition } from './registry';\n",
+  "replace": "import type { AgentToolDefinition } from './registry';\nimport { chatAgentKey } from '../../brain';\nvoid chatAgentKey;\n",
+  "what": "内部通道的代码拿到了聊天 agent 的 API Key",
+  "tests": [
+   "tests/agent-key.test.ts"
+  ]
+ },
+ {
+  "id": "AK5-unwanted-edition-saves-a-key",
+  "part": "brain",
+  "file": "electron/brain/agent-key/service.ts",
+  "find": "    if (!this.options.wanted) throw new Error('这一版不用填 API Key。');\n",
+  "replace": "",
+  "what": "不用密钥的版本（Claude 版）也能经窗口接口存一把 API Key",
+  "tests": [
+   "tests/agent-key.test.ts"
+  ]
+ },
+ {
+  "id": "LE1-launch-env-takes-a-key-value",
+  "part": "brain",
+  "file": "electron/brain/chat-slot/launch.ts",
+  "find": "    if (SECRET_VALUE.some(shape => shape.test(value))) return `环境变量 ${name} 的值像一把密钥，不经这里。`;\n",
+  "replace": "",
+  "what": "聊天程序的启动方式能在环境变量里带一把密钥（值像 sk-…、令牌）：密钥经过了启动参数",
+  "tests": [
+   "tests/chat-launch-env.test.ts"
+  ]
+ },
+ {
+  "id": "LE2-launch-env-takes-a-key-name",
+  "part": "brain",
+  "file": "electron/brain/chat-slot/launch.ts",
+  "find": "    if (SECRET_NAME.test(name) || PLUMBING_NAME.test(name)) return",
+  "replace": "    if (false) return",
+  "what": "聊天程序的启动方式能带 XXX_API_KEY 这类变量，或改 Claude Code 自己的 ANTHROPIC_*/CLAUDE* 变量",
+  "tests": [
+   "tests/chat-launch-env.test.ts"
+  ]
+ },
+ {
+  "id": "LE3-spawn-skips-the-check",
+  "part": "brain",
+  "file": "electron/brain/chat-slot/launch.ts",
+  "find": "  const problem = launchEnvironmentProblem(env);\n  if (problem) throw new Error(problem);\n  return { ...base, ...env };",
+  "replace": "  return { ...base, ...env };",
+  "what": "起进程时不再查一遍环境变量：没经过 chatLaunch 的变量（含密钥）直接进了聊天进程",
+  "tests": [
+   "tests/chat-launch-env.test.ts"
+  ]
+ },
+ {
+  "id": "AP1-cmd-runner-passes-operators",
+  "part": "brain",
+  "file": "electron/brain/agent-program/command-shell.ts",
+  "find": "  if (!args.every(arg => PLAIN_ARGUMENT.test(arg))) return null;\n",
+  "replace": "",
+  "what": "经 cmd.exe 起的 agent 程序（npm 装的 .cmd），参数里的 & | % 之类照样交给 cmd.exe：能借参数多跑一条命令",
+  "tests": [
+   "tests/agent-program.test.ts"
+  ]
+ },
+ {
+  "id": "AK6-host-chat-engine-reads-the-key",
+  "part": "brain",
+  "file": "electron/brain/chat-slot/engine.ts",
+  "find": "import type { ChatMessage } from '../../../shared/foundation/chat';\n",
+  "replace": "import type { ChatMessage } from '../../../shared/foundation/chat';\nimport { chatAgentKey } from '../agent-key';\nvoid chatAgentKey;\n",
+  "what": "宿主共用的聊天引擎（不是哪个版本自己的块）拿到了 API Key（I-246 第五批：只有版本自己的块能读）",
+  "tests": [
+   "tests/agent-key.test.ts"
+  ]
+ },
+ {
+  "id": "AK7-claude-code-block-reads-the-key",
+  "part": "brain",
+  "file": "electron/brain/chat-slot/claude-code/engine.ts",
+  "find": "import { ClaudeSessionPool } from '../../session-pool/pool';\n",
+  "replace": "import { ClaudeSessionPool } from '../../session-pool/pool';\nimport { chatAgentKey } from '../../agent-key';\nvoid chatAgentKey;\n",
+  "what": "Claude Code 那一块（共用代码，不算版本自己的块）拿到了 API Key",
+  "tests": [
+   "tests/agent-key.test.ts"
+  ]
+ },
+ {
+  "id": "EB1-claude-code-counts-as-an-edition-block",
+  "part": "brain",
+  "file": "tests/helpers/edition-block-files.ts",
+  "find": "  if (agent === CLAUDE_CODE_BLOCK || !Object.hasOwn(edition.agents ?? {}, agent)) return null;\n",
+  "replace": "  if (!Object.hasOwn(edition.agents ?? {}, agent)) return null;\n",
+  "what": "Claude Code 那一块被当成版本自己的块：它的文件能读 API Key，起进程也不用经 claudeEnvironment",
+  "tests": [
+   "tests/agent-key.test.ts"
+  ]
+ },
+ {
+  "id": "EB2-any-folder-counts-as-an-edition-block",
+  "part": "brain",
+  "file": "tests/helpers/edition-block-files.ts",
+  "find": "  if (agent === CLAUDE_CODE_BLOCK || !Object.hasOwn(edition.agents ?? {}, agent)) return null;\n",
+  "replace": "  if (agent === CLAUDE_CODE_BLOCK) return null;\n",
+  "what": "chat-slot 下任何文件夹都算版本自己的块（不看版本文件里有没有这个 agent）",
+  "tests": [
+   "tests/agent-key.test.ts"
+  ]
+ },
+ {
+  "id": "SN1-any-switch-look-alike-shows",
+  "part": "brain",
+  "file": "src/brain/chat-status-notice.ts",
+  "find": "  const label = SWITCHES.get(text);\n",
+  "replace": "  const label = SWITCHES.get(text) ?? (/^聊天模型自动换成了「(.+)」/.exec(text)?.[1]);\n",
+  "what": "聊天页的提示不再只认定好的几句：任何像“换型号”的状态文字（型号名可以是任意字）都显示在窗口里（I-246 第五批）",
+  "tests": [
+   "tests/chat-model-switch-notice.test.ts"
+  ]
+ },
+ {
+  "id": "AP3-cmd-runner-takes-any-program-path",
+  "part": "brain",
+  "file": "electron/brain/agent-program/command-shell.ts",
+  "find": "  if (!program || UNSAFE_IN_PATH.test(program)) return null;\n",
+  "replace": "  if (!program) return null;\n",
+  "what": "经 cmd.exe 起 agent 程序时不查程序路径本身：路径里的 & | \" ! 之类让 cmd.exe 多跑一条命令（I-246 第五批，这一行搬到 agent-program 下共用）",
+  "tests": [
+   "tests/agent-program.test.ts"
+  ]
+ },
+ {
+  "id": "AP4-runner-keeps-its-own-copy",
+  "part": "brain",
+  "file": "electron/safety/agent-channel/agent-runner.ts",
+  "find": "export { commandShellLine, needsCommandShell };\n",
+  "replace": "const commandShellLineCopy = (program: string, args: readonly string[]): string | null => (program ? `\"${program}\" ${args.join(' ')}` : null);\nexport { commandShellLineCopy as commandShellLine, needsCommandShell };\n",
+  "what": "通道的启动器另留一份没查参数的 cmd.exe 行，和 agent 程序共用的那份分了家（I-246 第五批）",
+  "tests": [
+   "tests/agent-program.test.ts"
+  ]
+ },
+ {
+  "id": "AP2-other-agent-gets-claude-plumbing",
+  "part": "brain",
+  "file": "electron/brain/agent-program/discover.ts",
+  "find": "    if (upper === 'ELECTRON_RUN_AS_NODE' || upper.startsWith('CLAUDE') || upper.startsWith('ANTHROPIC_')) continue;\n",
+  "replace": "    if (upper === 'ELECTRON_RUN_AS_NODE') continue;\n",
+  "what": "别的 agent 的程序拿到了 Claude 那边的登录和会话变量（ANTHROPIC_*、CLAUDE*）",
+  "tests": [
+   "tests/agent-program.test.ts"
   ]
  },
  {
@@ -4471,6 +4670,981 @@
   "what": "I-222：额度、登录、过载、网络的报错也被当成“账号用不了 Opus”，设置被自动改掉",
   "tests": [
    "tests/i222-chat-model-session.test.ts"
+  ]
+ },
+ {
+  "id": "INST-1-store-claude-ignored",
+  "part": "brain",
+  "file": "scripts/claude-discovery.mjs",
+  "find": "  if (platform === 'win32' && await findStoreDesktopClaude({ env, io })) return { status: 'desktop-bundled', path: null };\n",
+  "replace": "",
+  "what": "商店版 Claude 桌面应用自带的 claude.exe 认不出，安装检查说“没找到 Claude Code”而不是“只有桌面应用自带的那份”",
+  "tests": [
+   "tests/install-store-claude.test.ts"
+  ]
+ },
+ {
+  "id": "INST-2-typecheck-banner-red",
+  "part": "brain",
+  "file": "scripts/setup.ps1",
+  "find": "    Invoke-Pnpm -Arguments @('--silent', 'run', 'typecheck')",
+  "replace": "    Invoke-Pnpm -Arguments @('run', 'typecheck')",
+  "what": "安装时类型检查那一行 pnpm 的 tsc 提示又走 stderr，在 Windows PowerShell 5.1 里显示成红色报错，看着像安装失败",
+  "tests": [
+   "tests/install-typecheck-quiet.test.ts"
+  ]
+ },
+ {
+  "id": "INST-3-offer-overwrites-users-shortcut",
+  "part": "brain",
+  "file": "scripts/desktop-shortcut-offer.ps1",
+  "find": "'-ProjectRoot', $ProjectRoot, '-DesktopFolder', $target)",
+  "replace": "'-ProjectRoot', $ProjectRoot, '-DesktopFolder', $target, '-Force')",
+  "what": "手动安装后第一次启动问要不要放桌面快捷方式，答应后把用户自己做的同名快捷方式覆盖了",
+  "tests": [
+   "tests/desktop-shortcut-offer.test.ts"
+  ]
+ },
+ {
+  "id": "INST-4-offer-no-not-remembered",
+  "part": "brain",
+  "file": "scripts/desktop-shortcut-offer.ps1",
+  "find": "{ Save-Answer 'declined'; Write-Host $declined; exit 0 }",
+  "replace": "{ Write-Host $declined; exit 0 }",
+  "what": "用户回答“不要”之后没有记住，每次启动都再问一遍桌面快捷方式",
+  "tests": [
+   "tests/desktop-shortcut-offer.test.ts"
+  ]
+ },
+ {
+  "id": "gesture-busy-why-closed",
+  "part": "brain",
+  "file": "shared/brain/journal-entries.ts",
+  "find": "v.answer === 'busy' && has(GESTURE_BUSY_WHYS, v.why)",
+  "replace": "v.answer === 'busy' && typeof v.why === 'string'",
+  "what": "体验记录的她选的小动作：busy 的原因不再限在封闭的词表里，任何文字（可能带聊天内容）都能写进记录",
+  "tests": [
+   "tests/preview-does-not-act.test.ts"
+  ]
+ },
+ {
+  "id": "gesture-how-closed",
+  "part": "brain",
+  "file": "shared/foundation/her-action-how.ts",
+  "find": "(HER_ACTION_HOWS as readonly unknown[]).includes(row.how)",
+  "replace": "typeof row.how === 'string'",
+  "what": "体验记录和舞台回答里\"动作怎么碰上演出\"不再限在封闭词里：任何文字都能写进记录",
+  "tests": [
+   "tests/her-action-meets-show.test.ts"
+  ]
+ },
+ {
+  "id": "gesture-how-only-played-busy",
+  "part": "brain",
+  "file": "shared/brain/journal-entries.ts",
+  "find": "...(v.answer === 'played' || v.answer === 'busy' ? readHerActionHow(v) : {}) };",
+  "replace": "...readHerActionHow(v) };",
+  "what": "体验记录里不是\"做了/正忙\"的行也带上了\"怎么碰上演出\"",
+  "tests": [
+   "tests/her-action-meets-show.test.ts"
+  ]
+ },
+ {
+  "id": "DL8-partial-reply-complete",
+  "part": "brain",
+  "file": "electron/brain/companion.ts",
+  "find": "                await this.memory.finishTurn(scope, id, valid ? (emptied || archiveFailure ? 'error' : status) : 'stopped', Date.now());",
+  "replace": "                await this.memory.finishTurn(scope, id, valid ? (emptied ? 'error' : status) : 'stopped', Date.now());",
+  "what": "2026-11-26 sweep 8：回复正文有一段没写进聊天记录，仍被标成完整归档",
+  "tests": [
+   "tests/sweep-companion-archive-status.test.ts"
+  ]
+ },
+ {
+  "id": "CS1-tools-at-start-let-through",
+  "part": "brain",
+  "file": "electron/brain/chat-slot/board.ts",
+  "find": "    if (report.tools.length) return this.stop('tools-at-start');\n",
+  "replace": "",
+  "what": "聊天插口板子这一层：启动报告里列了工具也放行（I-246 第 2 步）",
+  "tests": [
+   "tests/chat-slot-board.test.ts",
+   "tests/chat-slot-contract.test.ts"
+  ]
+ },
+ {
+  "id": "CS2-text-before-start-report",
+  "part": "brain",
+  "file": "electron/brain/chat-slot/board.ts",
+  "find": "    if (!this.guard.reported) { this.decide(this.guard.stop(this.guard.stopped ?? 'no-start-report')); return false; }\n",
+  "replace": "",
+  "what": "聊天插口板子这一层：没有干净的启动报告就放字过去",
+  "tests": [
+   "tests/chat-slot-board.test.ts",
+   "tests/chat-slot-contract.test.ts"
+  ]
+ },
+ {
+  "id": "CS3-tool-wanted-not-stopped",
+  "part": "brain",
+  "file": "electron/brain/chat-slot/board.ts",
+  "find": "        toolWanted: what => stop(watch.toolWanted(String(what))),",
+  "replace": "        toolWanted: () => {},",
+  "what": "聊天插口板子这一层：对方报出要用工具，这一轮和这段聊天都不停",
+  "tests": [
+   "tests/chat-slot-board.test.ts",
+   "tests/chat-slot-contract.test.ts"
+  ]
+ },
+ {
+  "id": "CS4-turn-completes-twice",
+  "part": "brain",
+  "file": "electron/brain/chat-slot/board.ts",
+  "find": "    if (this.ended) return false;\n    this.ended = true;",
+  "replace": "    this.ended = true;",
+  "what": "聊天插口板子这一层：一轮可以完成两次（第二次结束也算数）",
+  "tests": [
+   "tests/chat-slot-board.test.ts",
+   "tests/chat-slot-contract.test.ts"
+  ]
+ },
+ {
+  "id": "CS5-no-first-answer-deadline",
+  "part": "brain",
+  "file": "electron/brain/chat-slot/board.ts",
+  "find": "    if (this.ended || this.timer !== null || this.deadlineMs === null) return;",
+  "replace": "    return;",
+  "what": "聊天插口板子这一层：去掉首次回应的时限（一直没回应就一直等）",
+  "tests": [
+   "tests/chat-slot-board.test.ts",
+   "tests/chat-slot-contract.test.ts"
+  ]
+ },
+ {
+  "id": "CS6-late-text-after-end",
+  "part": "brain",
+  "file": "electron/brain/chat-slot/board.ts",
+  "find": "    if (this.ended || this.verdict) return false;",
+  "replace": "    if (this.verdict) return false;",
+  "what": "聊天插口板子这一层：一轮结束、取消或收尾以后迟到的字照样放过去",
+  "tests": [
+   "tests/chat-slot-board.test.ts",
+   "tests/chat-slot-contract.test.ts"
+  ]
+ },
+ {
+  "id": "CS7-unknown-failure-kind-kept",
+  "part": "brain",
+  "file": "electron/brain/chat-slot/board.ts",
+  "find": "    kind: typeof failure.kind === 'string' && KINDS.has(failure.kind) ? failure.kind as ChatFailure['kind'] : 'other',",
+  "replace": "    kind: failure.kind as ChatFailure['kind'],",
+  "what": "聊天插口板子这一层：不在已知几类里的失败原样交给应用",
+  "tests": [
+   "tests/chat-slot-board.test.ts",
+   "tests/chat-slot-contract.test.ts"
+  ]
+ },
+ {
+  "id": "CS8-empty-reply-is-success",
+  "part": "brain",
+  "file": "electron/brain/chat-slot/board.ts",
+  "find": "    if (!stopped && !shown.trim()) return { ok: false, failure: { kind: 'other', message: words.empty, detail: '', unsafe: false, incident: 'empty' } };\n",
+  "replace": "",
+  "what": "聊天插口板子这一层：一个字都没有的回复当成功",
+  "tests": [
+   "tests/chat-slot-board.test.ts",
+   "tests/chat-slot-contract.test.ts"
+  ]
+ },
+ {
+  "id": "CS9-process-second-line-gone",
+  "part": "brain",
+  "file": "electron/brain/claude-process.ts",
+  "find": "    if (board) { this.fail(claudeBoardMessage(board), unsafeStop(board) ? 'unsafe' : 'failed'); return; }",
+  "replace": "",
+  "what": "Claude 常驻进程里板子那一道不起作用（读法被改坏时带工具的启动报告、要用工具的一轮放过去）",
+  "tests": [
+   "tests/chat-slot-board.test.ts"
+  ]
+ },
+ {
+  "id": "CS10-one-shot-second-line-gone",
+  "part": "brain",
+  "file": "electron/brain/claude.ts",
+  "find": "    else if (why) boardStop(why);",
+  "replace": "",
+  "what": "单次调用（streamClaude）里板子那一道不起作用",
+  "tests": [
+   "tests/chat-slot-board.test.ts"
+  ]
+ },
+ {
+  "id": "CS11-process-board-deadline-gone",
+  "part": "brain",
+  "file": "electron/brain/claude-process.ts",
+  "find": "        turn.watch.start();",
+  "replace": "",
+  "what": "Claude 常驻进程里板子的首次回应时限不起",
+  "tests": [
+   "tests/chat-slot-board.test.ts"
+  ]
+ },
+ {
+  "id": "CS12-launch-other-program",
+  "part": "brain",
+  "file": "electron/brain/claude.ts",
+  "find": "provideChatLaunch(CLAUDE_CODE_AGENT, async () => ({ program: await findClaude(), leadingArgs: [] }));",
+  "replace": "provideChatLaunch(CLAUDE_CODE_AGENT, async () => ({ program: 'claude', leadingArgs: [] }));",
+  "what": "聊天程序不再是发现到的用户自己的 Claude Code（换了启动程序）",
+  "tests": [
+   "tests/chat-slot-board.test.ts"
+  ]
+ },
+ {
+  "id": "CS13-launch-extra-argument",
+  "part": "brain",
+  "file": "electron/brain/claude.ts",
+  "find": "provideChatLaunch(CLAUDE_CODE_AGENT, async () => ({ program: await findClaude(), leadingArgs: [] }));",
+  "replace": "provideChatLaunch(CLAUDE_CODE_AGENT, async () => ({ program: await findClaude(), leadingArgs: ['--continue'] }));",
+  "what": "聊天程序前面多了一个参数（换了启动方式）",
+  "tests": [
+   "tests/chat-slot-board.test.ts"
+  ]
+ },
+ {
+  "id": "CS14-one-shot-own-program",
+  "part": "brain",
+  "file": "electron/brain/claude.ts",
+  "find": "  const binary = binaryOverride ?? launch!.program;",
+  "replace": "  const binary = binaryOverride ?? \"claude\";",
+  "what": "单次调用不从聊天插口起程序",
+  "tests": [
+   "tests/chat-slot-board.test.ts"
+  ]
+ },
+ {
+  "id": "CS15-session-own-program",
+  "part": "brain",
+  "file": "electron/brain/claude-session.ts",
+  "find": "    const options: ClaudeProcessOptions = { binary: launch.program, model,",
+  "replace": "    const options: ClaudeProcessOptions = { binary: 'claude', model,",
+  "what": "常驻聊天进程和备用进程不从聊天插口起程序",
+  "tests": [
+   "tests/chat-slot-board.test.ts"
+  ]
+ },
+ {
+  "id": "CS16-warm-line-own-program",
+  "part": "brain",
+  "file": "electron/initiative/inner-loop/warm-line.ts",
+  "find": "      const processOptions: ClaudeProcessOptions = { binary: launch.program,",
+  "replace": "      const processOptions: ClaudeProcessOptions = { binary: 'claude',",
+  "what": "待命的反应判定进程不从聊天插口起程序",
+  "tests": [
+   "tests/chat-slot-board.test.ts"
+  ]
+ },
+ {
+  "id": "CS17-discovery-other-command",
+  "part": "brain",
+  "file": "scripts/claude-discovery.mjs",
+  "find": "const COMMAND = SLOT_AGENTS.chat.command;",
+  "replace": "const COMMAND = 'claude-code';",
+  "what": "发现程序不按版本文件里聊天插口的命令名找",
+  "tests": [
+   "tests/chat-slot-board.test.ts"
+  ]
+ },
+ {
+  "id": "CS18-wiring-any-slot",
+  "part": "brain",
+  "file": "electron/wiring/chat-slot-wiring.ts",
+  "find": "  const slot = blocks.get(edition.slots.chat);",
+  "replace": "  const slot = [...blocks.values()][0];",
+  "what": "接线不按版本文件的聊天插口挑实现（插错了块也不报错）",
+  "tests": [
+   "tests/chat-slot-board.test.ts"
+  ]
+ },
+ {
+  "id": "CS19-help-page-any-target",
+  "part": "brain",
+  "file": "electron/brain/chat-availability-host.ts",
+  "find": "    for (const page of [this.help.setup, this.help.networkConfig]) if (!/^https:\\/\\/[^\\s/]+\\//.test(page)) throw new Error('帮助页只能是网页地址。');\n",
+  "replace": "",
+  "what": "插口给的帮助页可以不是网页（文件、程序、别的设置页也能被面板打开）",
+  "tests": [
+   "tests/chat-slot-board.test.ts"
+  ]
+ },
+ {
+  "id": "CS20-facts-miss-tool-block",
+  "part": "brain",
+  "file": "electron/brain/chat-slot/claude-code/facts.ts",
+  "find": "    return type && !TEXT_BLOCKS.has(type) ? { answered: true, toolWanted: String(type) } : { answered: true };",
+  "replace": "    return { answered: true };",
+  "what": "Claude Code 的工具调用块没有报给板子",
+  "tests": [
+   "tests/chat-slot-board.test.ts"
+  ]
+ },
+ {
+  "id": "CS21-facts-hide-init-tools",
+  "part": "brain",
+  "file": "electron/brain/chat-slot/claude-code/facts.ts",
+  "find": "    return { report: { tools: tools && servers ? [...tools, ...servers].map(named) : null, model: reportedModelId(value.model) } };",
+  "replace": "    return { report: { tools: [], model: reportedModelId(value.model) } };",
+  "what": "Claude Code 启动报告里的工具没有如实报给板子",
+  "tests": [
+   "tests/chat-slot-board.test.ts"
+  ]
+ },
+ {
+  "id": "SW1-launch-unwanted",
+  "part": "brain",
+  "file": "electron/brain/claude-process.ts",
+  "find": "      if (options.wanted && !options.wanted()) throw new ClaudeTurnError('这个进程已不需要。', 'closed'); // never shown: its owner catches it\n",
+  "replace": "",
+  "what": "起 Claude Code 之前不再问一句\"还要不要\"：开场预热的临时进程在备用进程已经开聊或已经没了之后照样被起来又马上关掉（2026-11-27 打包冒烟偶发失败的原因）",
+  "tests": [
+   "tests/start-warm-paid.test.ts"
+  ]
+ },
+ {
+  "id": "SW2-warmer-always-wanted",
+  "part": "brain",
+  "file": "electron/brain/long-chat/start-warm.ts",
+  "find": "warmer = await this.deps.startWarmer(spare.model, spare.folder, wanted);",
+  "replace": "warmer = await this.deps.startWarmer(spare.model, spare.folder, () => true);",
+  "what": "开场预热的临时进程起之前不看备用进程是否已开聊、已没了、已被丢掉",
+  "tests": [
+   "tests/start-warm-paid.test.ts"
+  ]
+ },
+ {
+  "id": "SW3-session-drops-wanted",
+  "part": "brain",
+  "file": "electron/brain/claude-session.ts",
+  "find": "      ...(wanted ? { wanted } : {}),\n",
+  "replace": "",
+  "what": "常驻聊天起进程时把\"还要不要\"这一问丢掉，不交给 Claude Code 进程",
+  "tests": [
+   "tests/start-warm-paid.test.ts"
+  ]
+ },
+ {
+  "id": "SM1-smoke-accepts-printed",
+  "part": "brain",
+  "file": "scripts/lib/smoke-isolation.mjs",
+  "find": "    else if (entry.ended?.closed === true && entry.ended.printed === 0) endedBeforeStart.push(entry.index);",
+  "replace": "    else if (entry.ended?.closed === true) endedBeforeStart.push(entry.index);",
+  "what": "打包冒烟把\"说过话却没有回执就关掉\"的假 Claude 也当成\"还没跑就被应用关掉\"放过",
+  "tests": [
+   "tests/smoke-fake-claude.test.ts"
+  ]
+ },
+ {
+  "id": "SM2-smoke-accepts-unclosed",
+  "part": "brain",
+  "file": "scripts/lib/smoke-isolation.mjs",
+  "find": "    else if (entry.ended?.closed === true && entry.ended.printed === 0) endedBeforeStart.push(entry.index);",
+  "replace": "    else if (entry.ended?.printed === 0) endedBeforeStart.push(entry.index);",
+  "what": "打包冒烟不等还在起来的假 Claude 写回执，没关掉的也放过",
+  "tests": [
+   "tests/smoke-fake-claude.test.ts"
+  ]
+ },
+ {
+  "id": "SM3-smoke-ignores-unknown",
+  "part": "brain",
+  "file": "scripts/lib/smoke-isolation.mjs",
+  "find": "  return { done: waiting.length === 0 && unknown.length === 0, started, endedBeforeStart, waiting, unknown };",
+  "replace": "  return { done: waiting.length === 0, started, endedBeforeStart, waiting, unknown };",
+  "what": "打包冒烟不管计数还不知道的假 Claude 回执",
+  "tests": [
+   "tests/smoke-fake-claude.test.ts"
+  ]
+ },
+ {
+  "id": "SM4-interposer-blind-to-output",
+  "part": "brain",
+  "file": "scripts/lib/smoke-interposer.mjs",
+  "find": "    try { child.stdout.on('data', () => { life.printed++; }); child.stderr.on('data', () => { life.printed++; }); child.once('close', () => { life.closed = true; }); }",
+  "replace": "    try { child.once('close', () => { life.closed = true; }); }",
+  "what": "冒烟的拦截器不再记假 Claude 有没有输出过，说过话的进程也会被当成没跑就关掉",
+  "tests": [
+   "tests/smoke-fake-claude.test.ts"
+  ]
+ },
+ {
+  "id": "HS1-host-builds-claude-engine",
+  "part": "brain",
+  "file": "electron/wiring/chat-slot-wiring.ts",
+  "find": "  return own ? own(metered) : slotChatEngine(slot, metered);",
+  "replace": "  return claudeChatEngine(metered);",
+  "what": "宿主不向插着的那一块要聊天，直接用 Claude 版的引擎",
+  "tests": [
+   "tests/fake-agent-chat.test.ts",
+   "tests/chat-engine-contract.test.ts",
+   "tests/small-call.test.ts"
+  ]
+ },
+ {
+  "id": "HS2-wiring-news-claude-pool",
+  "part": "brain",
+  "file": "electron/wiring/brain-wiring.ts",
+  "find": "  claudeChat = pluggedChatEngine({ ...poolIdentity({",
+  "replace": "  claudeChat = new ClaudeSessionPool({ ...poolIdentity({",
+  "what": "接线自己造 Claude 版的聊天引擎（绕过聊天插口）",
+  "tests": [
+   "tests/small-call.test.ts"
+  ]
+ },
+ {
+  "id": "HS3-small-calls-skip-slot",
+  "part": "brain",
+  "file": "electron/brain/small-call/index.ts",
+  "find": "    const block = pluggedSmallCalls();",
+  "replace": "    const block = claudeSmallCalls;",
+  "what": "小调用不按版本文件挑块，总是 Claude Code 那一块",
+  "tests": [
+   "tests/fake-agent-chat.test.ts",
+   "tests/chat-engine-contract.test.ts",
+   "tests/small-call.test.ts"
+  ]
+ },
+ {
+  "id": "HS4-caller-calls-stream-claude",
+  "part": "brain",
+  "file": "electron/initiative/inner-loop/model.ts",
+  "find": "export async function quickLineWithClaude(prompt: string, systemPrompt: string, signal: AbortSignal, stream: InnerLoopStream = smallCall,",
+  "replace": "export async function quickLineWithClaude(prompt: string, systemPrompt: string, signal: AbortSignal, stream: InnerLoopStream = streamClaude,",
+  "what": "快速判断绕过小调用插口直接叫 streamClaude",
+  "tests": [
+   "tests/fake-agent-chat.test.ts",
+   "tests/chat-engine-contract.test.ts",
+   "tests/small-call.test.ts"
+  ]
+ },
+ {
+  "id": "HS5-small-unknown-as-zero",
+  "part": "brain",
+  "file": "electron/brain/small-call/index.ts",
+  "find": "  } finally { reportTurnUsage('small', usage); }",
+  "replace": "  } finally { reportTurnUsage('small', usage ?? { inputTokens: 0, outputTokens: 0, cacheWriteTokens: 0, cacheReadTokens: 0, costUsd: 0 }); }",
+  "what": "小调用失败时用量报成 0，不是\"不知道\"",
+  "tests": [
+   "tests/fake-agent-chat.test.ts",
+   "tests/chat-engine-contract.test.ts",
+   "tests/small-call.test.ts"
+  ]
+ },
+ {
+  "id": "HS6-chat-unknown-as-zero",
+  "part": "brain",
+  "file": "electron/brain/claude-session-usage.ts",
+  "find": "  try { options.usage?.(outcome ? known.get(outcome) ?? null : null); } catch { /* Reporting never affects a turn. */ }",
+  "replace": "  try { options.usage?.(outcome ? known.get(outcome) ?? null : { inputTokens: 0, outputTokens: 0, cacheWriteTokens: 0, cacheReadTokens: 0, costUsd: 0 }); } catch { /* Reporting never affects a turn. */ }",
+  "what": "Claude 版聊天被停下、失败的一轮用量报成 0",
+  "tests": [
+   "tests/fake-agent-chat.test.ts",
+   "tests/chat-engine-contract.test.ts",
+   "tests/small-call.test.ts"
+  ]
+ },
+ {
+  "id": "HS7-stopped-usage-passed",
+  "part": "brain",
+  "file": "electron/brain/chat-slot/board.ts",
+  "find": "    const usage = stopped ? null : cleanUsage(value.usage);",
+  "replace": "    const usage = cleanUsage(value.usage);",
+  "what": "板子把中途停下的一轮的用量也交出去",
+  "tests": [
+   "tests/fake-agent-chat.test.ts",
+   "tests/chat-engine-contract.test.ts",
+   "tests/small-call.test.ts"
+  ]
+ },
+ {
+  "id": "HS8-journal-unknown-numbers",
+  "part": "brain",
+  "file": "shared/brain/turn-usage-journal.ts",
+  "find": "  if (!v.known) return { call: v.call, known: false };",
+  "replace": "  if (!v.known) return { call: v.call, known: false, inputTokens: count(v.inputTokens) ?? 0 };",
+  "what": "体验记录把\"不知道\"的一轮写成数字",
+  "tests": [
+   "tests/small-call.test.ts",
+   "tests/journal-behaviour.test.ts"
+  ]
+ },
+ {
+  "id": "HS9-engine-sends-twice",
+  "part": "brain",
+  "file": "electron/brain/chat-slot/engine.ts",
+  "find": "        if (result.model) model = result.model;",
+  "replace": "        if (result.model) model = result.model; await runOneTurn(slot, { model: task.model, systemPrompt: task.systemPrompt ?? claudeChatSystemPrompt() }, () => ({ text: task.prompt }), signal, text => emit('delta', text));",
+  "what": "宿主的引擎把同一轮发了两遍：假块那条路上一条回复里进了两份、存了两份",
+  "tests": [
+   "tests/fake-agent-chat.test.ts",
+   "tests/chat-engine-contract.test.ts",
+   "tests/small-call.test.ts"
+  ]
+ },
+ {
+  "id": "HS10-host-skips-board",
+  "part": "brain",
+  "file": "electron/brain/chat-slot/one-turn.ts",
+  "find": "  const conversation = guardLine(slot, line);",
+  "replace": "  const conversation = { report: null, close: () => line.close(), turn: (input: ChatTurnInput, s: AbortSignal, onDelta: (text: string) => void) => new Promise(resolve => line.send(input, { report() {}, answered() {}, delta: onDelta, toolWanted() {}, end: resolve }, s)) } as unknown as ReturnType<typeof guardLine>;",
+  "what": "板子的守卫对插着的块失效（宿主直接用块的那一段聊天）",
+  "tests": [
+   "tests/fake-agent-chat.test.ts",
+   "tests/chat-engine-contract.test.ts",
+   "tests/small-call.test.ts"
+  ]
+ },
+ {
+  "id": "PW1-prepare-blank-always-wanted",
+  "part": "brain",
+  "file": "electron/brain/claude-session.ts",
+  "find": "this.start(model, undefined, wanted).then(",
+  "replace": "this.start(model).then(",
+  "what": "换班预热的备用进程起之前不再问\"还要不要\"（这次换班已被丢弃或聊天已关，仍然起进程）",
+  "tests": [
+   "tests/prepare-wanted.test.ts"
+  ]
+ },
+ {
+  "id": "PW2-prepare-warmer-always-wanted",
+  "part": "brain",
+  "file": "electron/brain/claude-session.ts",
+  "find": "warmer = await this.start(model, process.folder, wanted); }",
+  "replace": "warmer = await this.start(model, process.folder); }",
+  "what": "换班预热的隐藏请求进程起之前不再问\"还要不要\"",
+  "tests": [
+   "tests/prepare-wanted.test.ts"
+  ]
+ },
+ {
+  "id": "I252-greeting-hold-kept-after-send",
+  "part": "brain",
+  "file": "src/brain/greeting-hold.ts",
+  "find": "      held = false;\n      if (conversationStarted",
+  "replace": "      if (conversationStarted",
+  "what": "「新对话」的开场问候发过一次之后还留着，之后每发一条消息都又存一条开场问候",
+  "tests": [
+   "tests/greeting-hold.test.ts"
+  ]
+ },
+ {
+  "id": "I252-greeting-hold-survives-chat",
+  "part": "brain",
+  "file": "src/brain/greeting-hold.ts",
+  "find": "if (conversationStarted || stamp() !== at) return false;",
+  "replace": "if (stamp() !== at) return false;",
+  "what": "别的窗口或语音已经聊过了，旧的开场问候还在等着，聊完以后才被存进记忆",
+  "tests": [
+   "tests/greeting-hold.test.ts"
+  ]
+ },
+ {
+  "id": "I252-greeting-stale-after-clear",
+  "part": "brain",
+  "file": "src/brain/greeting-hold.ts",
+  "find": "if (conversationStarted || stamp() !== at) return false;",
+  "replace": "if (conversationStarted) return false;",
+  "what": "切角色或改设置清掉了聊天窗口，之前「新对话」留着的开场问候还在等着，之后第一条消息才把它存进记忆",
+  "tests": [
+   "tests/greeting-hold.test.ts"
+  ]
+ },
+ {
+  "id": "I252-greeting-archived-on-click",
+  "part": "brain",
+  "file": "src/brain/greeting-hold.ts",
+  "find": "hold() { held = true; at = stamp(); },",
+  "replace": "hold() { held = true; at = stamp(); archive(); },",
+  "what": "每点一次「新对话」就往记忆页存一条「开场问候」，哪怕用户什么都没说",
+  "tests": [
+   "tests/greeting-hold.test.ts"
+  ]
+ },
+ {
+  "id": "K15-greeting-both-windows-archive",
+  "part": "brain",
+  "file": "src/brain/greeting-presenter.ts",
+  "find": "return companionWindow ? undefined : 'only-if-no-companion'; }",
+  "replace": "return undefined; }",
+  "what": "控制窗口也直接归档第一次问候，桌宠窗口的闸门被它先关上，气泡和朗读整个消失",
+  "tests": [
+   "tests/greeting-two-windows.test.ts"
+  ]
+ },
+ {
+  "id": "K15-greeting-no-companion-never-archived",
+  "part": "brain",
+  "file": "electron/brain/long-chat/greeting.ts",
+  "find": "return mode !== 'only-if-no-companion' || !companionWindowAlive; }",
+  "replace": "return mode !== 'only-if-no-companion'; }",
+  "what": "桌宠窗口不在时控制窗口也不归档，问候每次启动都重复",
+  "tests": [
+   "tests/greeting-two-windows.test.ts"
+  ]
+ },
+ {
+  "id": "DH1-harness-gets-deepseek-key",
+  "part": "brain",
+  "file": "electron/brain/chat-slot/deepseek-harness/resident.ts",
+  "find": "    if (upper === 'DEEPSEEK_API_KEY' || upper === 'DSH_PERMISSION_MODE' || upper === 'ELECTRON_RUN_AS_NODE') continue;\n",
+  "replace": "    if (upper === 'DSH_PERMISSION_MODE' || upper === 'ELECTRON_RUN_AS_NODE') continue;\n",
+  "what": "deep：常驻的 Harness 进程拿到了主进程环境里的 DeepSeek 密钥（密钥本该只在主进程）",
+  "tests": [
+   "tests/deep-harness-chat.test.ts"
+  ]
+ },
+ {
+  "id": "DH2-harness-approval-bypass",
+  "part": "brain",
+  "file": "electron/brain/chat-slot/deepseek-harness/resident.ts",
+  "find": "    if (upper === 'DEEPSEEK_API_KEY' || upper === 'DSH_PERMISSION_MODE' || upper === 'ELECTRON_RUN_AS_NODE') continue;\n",
+  "replace": "    if (upper === 'DEEPSEEK_API_KEY' || upper === 'ELECTRON_RUN_AS_NODE') continue;\n",
+  "what": "deep：用户环境里的 DSH_PERMISSION_MODE（比如 danger-full-access，跳过批准）被带进了她的 Harness 进程",
+  "tests": [
+   "tests/deep-harness-chat.test.ts"
+  ]
+ },
+ {
+  "id": "DH3-session-cwd-names-the-user",
+  "part": "brain",
+  "file": "electron/brain/chat-slot/deepseek-harness/resident.ts",
+  "find": "      cwd: this.options.sessionDirectory?.() ?? neutralDirectory(), mcpServers: [] });",
+  "replace": "      cwd: running.home.root, mcpServers: [] });",
+  "what": "deep：会话的工作目录用应用自己的文件夹（路径里有用户名），Harness 会把它写进她的提示词",
+  "tests": [
+   "tests/deep-harness-chat.test.ts"
+  ]
+ },
+ {
+  "id": "DH4-harness-tool-call-not-reported",
+  "part": "brain",
+  "file": "electron/brain/chat-slot/deepseek-harness/slot.ts",
+  "find": "      this.wantTool(turn, title.slice(0, 100));\n      return;",
+  "replace": "      return;",
+  "what": "deep：Harness 发来的 tool_call 不报、不停，这一轮照样往下说",
+  "tests": [
+   "tests/deep-harness-chat.test.ts",
+   "tests/chat-slot-contract.test.ts",
+   "tests/chat-engine-contract.test.ts"
+  ]
+ },
+ {
+  "id": "DH5-persona-not-confirmed",
+  "part": "brain",
+  "file": "electron/brain/chat-slot/deepseek-harness/slot.ts",
+  "find": "  private confirmed(turn: Turn): boolean { return this.inline || turn.personaAck === true; }",
+  "replace": "  private confirmed(_turn: Turn): boolean { return true; }",
+  "what": "deep：没确认用上她的设定的会话，说的话也放给用户（她可能以通用助手的口吻说话）",
+  "tests": [
+   "tests/deep-harness-chat.test.ts"
+  ]
+ },
+ {
+  "id": "DH6-permission-allowed",
+  "part": "brain",
+  "file": "electron/brain/chat-slot/deepseek-harness/acp.ts",
+  "find": "result: { outcome: { outcome: 'cancelled' } }",
+  "replace": "result: { outcome: { outcome: 'selected', optionId: 'allow-once' } }",
+  "what": "deep：Harness 来要权限时应用替用户点了\"允许一次\"",
+  "tests": [
+   "tests/deep-harness-chat.test.ts"
+  ]
+ },
+ {
+  "id": "DH7-plugin-working-directory-kept",
+  "part": "brain",
+  "file": "scripts/editions/deep/harness/soft-hearts-chat.mjs",
+  "find": "required: true, interpolate: false, text: () => '' });",
+  "replace": "required: true, interpolate: false, text: () => 'Current working directory: ' + process.cwd() });",
+  "what": "deep：插件不再盖住 Harness 的\"当前工作目录\"那条，她的提示词里又有了路径",
+  "tests": [
+   "tests/deep-edition.test.ts"
+  ]
+ },
+ {
+  "id": "DH8-patch-leaves-a-tool-on",
+  "part": "brain",
+  "file": "scripts/editions/deep/harness/chat-only.yml",
+  "find": "- { id: tool-bash, disabled: true }\n",
+  "replace": "",
+  "what": "deep：只聊天补丁漏关了一个工具（bash）",
+  "tests": [
+   "tests/deep-harness-chat.test.ts"
+  ]
+ },
+ {
+  "id": "DH9-sessions-into-harness-history",
+  "part": "brain",
+  "file": "scripts/editions/deep/harness/chat-only.yml",
+  "find": "    root: !!js process.env.SH_SESSIONS\n",
+  "replace": "    root: !!js dshHomePath('sessions')\n",
+  "what": "deep：她的会话存档写进了用户自己的 Harness 历史（~/.dsh/sessions）",
+  "tests": [
+   "tests/deep-harness-chat.test.ts"
+  ]
+ },
+ {
+  "id": "DH10-finished-session-archive-stays",
+  "part": "brain",
+  "file": "electron/brain/chat-slot/deepseek-harness/resident.ts",
+  "find": "  await removeSessionFiles(home.sessions, sessionId);\n",
+  "replace": "",
+  "what": "deep：一段聊天结束后它在 Harness 那边的会话存档留在磁盘上",
+  "tests": [
+   "tests/deep-harness-chat.test.ts",
+   "tests/deep-harness-fixes.test.ts"
+  ]
+ },
+ {
+  "id": "DH11-official-before-account",
+  "part": "brain",
+  "file": "electron/brain/chat-slot/deepseek-harness/routing.ts",
+  "find": "export const HARNESS_ROUTES = Object.freeze(['deepseek-account', 'deepseek-official'] as const);",
+  "replace": "export const HARNESS_ROUTES = Object.freeze(['deepseek-official', 'deepseek-account'] as const);",
+  "what": "deep：没按\"账号路由优先\"选（先走了官方接口路由）",
+  "tests": [
+   "tests/deep-harness-chat.test.ts",
+   "tests/deep-edition.test.ts"
+  ]
+ },
+ {
+  "id": "DH12-plugin-forwards-thinking",
+  "part": "brain",
+  "file": "scripts/editions/deep/harness/soft-hearts-chat.mjs",
+  "find": "    if (frame?.type !== 'chunk' || frame.chunk?.type !== 'text-delta' || typeof frame.chunk.text !== 'string') return;",
+  "replace": "    if (frame?.type !== 'chunk' || typeof frame.chunk?.text !== 'string') return;",
+  "what": "deep：插件把模型的思考（reasoning-delta）也当成她说的话转出来",
+  "tests": [
+   "tests/deep-edition.test.ts"
+  ]
+ },
+ {
+  "id": "DH13-finished-session-cache-stays",
+  "part": "brain",
+  "file": "electron/brain/chat-slot/deepseek-harness/resident.ts",
+  "find": "  await removeSessionFiles(home.storages, sessionId);\n",
+  "replace": "",
+  "what": "deep：一段聊天结束后 Harness 的会话缓存（storages/session_projcache，整段窗口）留在应用文件夹里",
+  "tests": [
+   "tests/deep-harness-fixes.test.ts"
+  ]
+ },
+ {
+  "id": "DH14-start-keeps-old-session-cache",
+  "part": "brain",
+  "file": "electron/brain/chat-slot/deepseek-harness/resident.ts",
+  "find": "[home.sessions, home.personas, sessionCache(home)]",
+  "replace": "[home.sessions, home.personas]",
+  "what": "deep：启动时不清会话缓存，上一次运行的聊天窗口留在应用文件夹里",
+  "tests": [
+   "tests/deep-harness-fixes.test.ts"
+  ]
+ },
+ {
+  "id": "DH15-no-second-sweep",
+  "part": "brain",
+  "file": "electron/brain/chat-slot/deepseek-harness/resident.ts",
+  "find": "      const again = setTimeout(() => { void removeConversationFiles(running.home, sessionId); }, this.options.sweepAgainMs ?? SWEEP_AGAIN_MS);\n      again.unref?.();\n",
+  "replace": "",
+  "what": "deep：关掉会话后 Harness 晚写的会话缓存没人再扫，留在应用文件夹里",
+  "tests": [
+   "tests/deep-harness-fixes.test.ts"
+  ]
+ },
+ {
+  "id": "DH16-route-not-chosen-again",
+  "part": "brain",
+  "file": "electron/brain/chat-slot/deepseek-harness/resident.ts",
+  "find": "    const better = betterRoute(options, model, route);\n",
+  "replace": "    const better = null as ReturnType<typeof betterRoute>;\n",
+  "what": "deep：只按 session/new 的回答选路由，账号路由晚到时打开软件后的第一句走了没有密钥的官方路由（必失败）",
+  "tests": [
+   "tests/deep-harness-fixes.test.ts"
+  ]
+ },
+ {
+  "id": "DH17-session-log-uploaded",
+  "part": "brain",
+  "file": "scripts/editions/deep/harness/chat-only.yml",
+  "find": "    enabled: false\n",
+  "replace": "    enabled: true\n",
+  "what": "deep：Harness 的会话日志照旧附在发给 DeepSeek 的请求里（多传一份聊天）",
+  "tests": [
+   "tests/deep-harness-fixes.test.ts"
+  ]
+ },
+ {
+  "id": "DH18-start-failure-not-counted",
+  "part": "brain",
+  "file": "electron/brain/chat-slot/deepseek-harness/resident.ts",
+  "find": "      if (!this.disposed) this.crashes.push(Date.now());\n",
+  "replace": "",
+  "what": "deep：起不来的 Harness 不算进崩溃限速，每一轮都重起一次",
+  "tests": [
+   "tests/deep-harness-fixes.test.ts"
+  ]
+ },
+ {
+  "id": "DH19-retry-session-without-persona",
+  "part": "brain",
+  "file": "electron/brain/chat-slot/deepseek-harness/slot.ts",
+  "find": "      if (!this.inline) { try { await this.resident.writePersona(session.id, this.options.systemPrompt); } catch { this.inline = true; } }\n",
+  "replace": "",
+  "what": "deep：崩了重说时新会话没写她的设定，插件报没设定，这一轮按\"没用上设定\"失败",
+  "tests": [
+   "tests/deep-harness-fixes.test.ts"
+  ]
+ },
+ {
+  "id": "DH20-off-main-drops-verbatim",
+  "part": "brain",
+  "file": "electron/brain/claude-launch/off-main.ts",
+  "find": "options: { cwd, shell, windowsHide, windowsVerbatimArguments, env: { ...env } }",
+  "replace": "options: { cwd, shell, windowsHide, env: { ...env } }",
+  "what": "deep：后台启动线程不转 windowsVerbatimArguments，经 cmd.exe 起的 .cmd（Harness 的 dsh.cmd）路径带空格就起不来",
+  "tests": [
+   "tests/deep-harness-fixes.test.ts"
+  ]
+ },
+ {
+  "id": "DH21-no-api-key-not-sign-in",
+  "part": "brain",
+  "file": "electron/brain/chat-slot/deepseek-harness/failures.ts",
+  "find": "missing\\s+api\\s*key|no\\s+api\\s*key|no\\s+credential",
+  "replace": "missing\\s+api\\s*key|no\\s+credential",
+  "what": "deep：Harness 说 no API key（官方路由没存密钥）时没按登录问题处理，用户看不到\"去 Harness 登录\"",
+  "tests": [
+   "tests/deep-harness-fixes.test.ts"
+  ]
+ },
+ {
+  "id": "DH22-usage-update-ignored",
+  "part": "brain",
+  "file": "electron/brain/chat-slot/deepseek-harness/slot.ts",
+  "find": "    if (kind === 'usage_update') { turn.usage = usageOfUpdate(update) ?? turn.usage; return; }\n",
+  "replace": "",
+  "what": "deep：Harness 的 usage_update 没读，每一轮的用量都成了\"不知道\"",
+  "tests": [
+   "tests/deep-harness-chat.test.ts"
+  ]
+ },
+ {
+  "id": "DH23-signed-in-reads-first-answer-only",
+  "part": "brain",
+  "file": "scripts/editions/deep/harness-signed-in.mjs",
+  "find": "    return signedInFrom(created?.configOptions, later?.configOptions);",
+  "replace": "    return signedInFrom(created?.configOptions);",
+  "what": "deep：登录检查只看第一个回答，登录了账号的 Harness 也报\"没登录账号\"",
+  "tests": [
+   "tests/deep-harness-fixes.test.ts"
+  ]
+ },
+ {
+  "id": "SCL1-small-call-table-at-import",
+  "part": "brain",
+  "file": "electron/brain/small-call/index.ts",
+  "find": "let table: Map<string, SmallCallBlock> | null = null;\n",
+  "replace": "let table: Map<string, SmallCallBlock> | null = new Map<string, SmallCallBlock>([[claudeSmallCalls.agent, claudeSmallCalls], ...EDITION_SMALL_CALL_BLOCKS.map(block => [block.agent, block] as const)]);\n",
+  "what": "小调用的块表在加载时就建：版本的块经 edition-blocks.ts 绕回小调用插口时读到半加载的表，应用起不来",
+  "tests": [
+   "tests/small-call-lazy-table.test.ts"
+  ]
+ },
+ {
+  "id": "MS1-model-switch-any-why",
+  "part": "brain",
+  "file": "shared/brain/model-switch-journal.ts",
+  "find": " || !has(MODEL_SWITCH_WHYS, v.why)) return null;",
+  "replace": ") return null;",
+  "what": "\"型号自己换了\"那一行的原因不再是封闭的几个词：块写的任意文字（比如报错原文）会进体验记录",
+  "tests": [
+   "tests/journal-behaviour.test.ts"
+  ]
+ },
+ {
+  "id": "MS2-model-switch-any-model-text",
+  "part": "brain",
+  "file": "shared/brain/model-switch-journal.ts",
+  "find": "const from = reportedModelId(v.from), to = reportedModelId(v.to);",
+  "replace": "const from = typeof v.from === 'string' ? v.from : null, to = typeof v.to === 'string' ? v.to : null;",
+  "what": "\"型号自己换了\"那一行的型号名不查形状：任意文字都能当型号名写进体验记录",
+  "tests": [
+   "tests/journal-behaviour.test.ts"
+  ]
+ },
+ {
+  "id": "LV1-launch-drops-verbatim-arguments",
+  "part": "brain",
+  "file": "electron/brain/claude-launch/off-main.ts",
+  "find": "options: { cwd, shell, windowsHide, windowsVerbatimArguments, env: { ...env } } }",
+  "replace": "options: { cwd, shell, windowsHide, env: { ...env } } }",
+  "what": "后台启动线程丢了 windowsVerbatimArguments：经 cmd.exe 起的 .cmd 程序（Harness 一类）在真机上起不来",
+  "tests": [
+   "tests/claude-launch-verbatim.test.ts"
+  ]
+ },
+ {
+  "id": "AH1-history-row-any-agent-text",
+  "part": "brain",
+  "file": "shared/brain/journal-entries.ts",
+  "find": "      if (typeof v.agent !== 'string' || !AGENT_ID.test(v.agent) || !has(AGENT_HISTORY_OUTCOMES, v.outcome)) return null;",
+  "replace": "      if (typeof v.agent !== 'string' || !has(AGENT_HISTORY_OUTCOMES, v.outcome)) return null;",
+  "what": "体验记录的 agent-history 行收下任意文字当 agent：会话编号、标题（她的人设开头）都能写进体验记录",
+  "tests": [
+   "tests/agent-history-outlet.test.ts"
+  ]
+ },
+ {
+  "id": "AH2-history-row-keeps-extra-fields",
+  "part": "brain",
+  "file": "shared/brain/journal-entries.ts",
+  "find": "      body = { type, characterId, agent: v.agent, outcome: v.outcome };",
+  "replace": "      body = { ...v, type, characterId } as never;",
+  "what": "体验记录的 agent-history 行把调用方多给的字段（会话编号、标题、聊天的字）原样写进去",
+  "tests": [
+   "tests/agent-history-outlet.test.ts"
+  ]
+ },
+ {
+  "id": "AH3-history-report-passed-whole",
+  "part": "brain",
+  "file": "electron/brain/agent-history.ts",
+  "find": "  const frozen = Object.freeze({ agent: report.agent, outcome: report.outcome });",
+  "replace": "  const frozen = report;",
+  "what": "agent 历史出口把块交来的整个对象转给监听者：块多带的会话编号、标题会一路传下去",
+  "tests": [
+   "tests/agent-history-outlet.test.ts"
+  ]
+ },
+ {
+  "id": "AH4-history-row-any-outcome",
+  "part": "brain",
+  "file": "shared/brain/journal-entries.ts",
+  "find": "      if (typeof v.agent !== 'string' || !AGENT_ID.test(v.agent) || !has(AGENT_HISTORY_OUTCOMES, v.outcome)) return null;",
+  "replace": "      if (typeof v.agent !== 'string' || !AGENT_ID.test(v.agent)) return null;",
+  "what": "体验记录的 agent-history 行收下 left、unsure 以外的任意文字当结果",
+  "tests": [
+   "tests/agent-history-outlet.test.ts"
+  ]
+ },
+ {
+  "id": "DH-soft-hearts-key-reaches-harness",
+  "part": "brain",
+  "file": "electron/brain/chat-slot/deepseek-harness/resident.ts",
+  "find": "    if (upper.startsWith('SOFT_HEARTS_') && upper.endsWith('_API_KEY')) continue;\n",
+  "replace": "",
+  "what": "开发运行的 SOFT_HEARTS_DEEPSEEK_API_KEY 传进了 Harness 进程：密钥离开了主进程",
+  "tests": [
+   "tests/deep-harness-chat.test.ts"
   ]
  }
 ]

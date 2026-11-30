@@ -6,6 +6,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { isOwnExecutable } from './app-identity.mjs';
 import { FAKE_CLAUDE_MARKER, readFakeClaudeLogs } from './fake-claude.mjs';
+import { installClaudeInterposer } from './smoke-interposer.mjs';
+import { EDITION } from '../../shared/foundation/edition.mjs';
+export { installClaudeInterposer };
 
 // Re-pinned after the Claude fork's profile-folder isolation, and again when the file moved to electron/safety/codex.ts (overhaul parts 2,
 // 2026-11-16: its three import paths only; the missing-path/no-fallback branch is unchanged).
@@ -15,9 +18,20 @@ export const DISCOVERY_SHA256 = '06d2908b534d1c010bcb82e35fb18c0de224b8172ca00fc
 // Claude desktop app's own copy) 'desktop-bundled', and never searches PATH or the official install folders. The smoke points
 // CLAUDE_PATH at an owned placeholder, so review that branch before updating this pin. Re-pinned 2026-11-25 for 'desktop-bundled'
 // (docs/claude/2026-11-25-claude-env-from-session.md); the exact-file / no-fallback branch is unchanged.
-export const CLAUDE_DISCOVERY_SHA256 = '8bf8c92182018754b0715b002f4a698417f3fd45285290f68d4deb1afc53a9b7';
+// Re-pinned 2026-11-26 (docs/claude/2026-11-26-install-small-fixes.md): the Microsoft Store layout joins the 'desktop-bundled' path rule and
+// a last-resort evidence check was added after the official locations; the CLAUDE_PATH exact-file / no-fallback branch is byte-identical.
+// Re-pinned 2026-11-27 (docs/claude/2026-11-27-i246-step2-chat-slot.md): the program name on PATH and in the official folders comes from
+// the edition file's chat slot (`claude` in this edition); the CLAUDE_PATH exact-file / no-fallback branch is byte-identical.
+export const CLAUDE_DISCOVERY_SHA256 = 'd15e75a07e7fb77c5019900a854a6953aa7f9ea1dd47d64ca1d08e844f484ba5';
 /** Smoke-owned files whose bytes must match the trusted updater's own copies (update-desktop.mjs). */
-export const SMOKE_HARNESS_FILES = Object.freeze(['scripts/smoke.mjs', 'scripts/lib/smoke-isolation.mjs', 'scripts/lib/fake-claude.mjs']);
+export const SMOKE_HARNESS_FILES = Object.freeze(['scripts/smoke.mjs', 'scripts/lib/smoke-isolation.mjs', 'scripts/lib/fake-claude.mjs', 'scripts/lib/smoke-stand-in.mjs', 'scripts/lib/smoke-interposer.mjs',
+  'scripts/lib/smoke-chat-shape.mjs']);
+/** I-246: an edition's own stand-in folder (scripts/editions/<id>/: smoke-stand-in.mjs and its fakes) is pinned the same way. None on the Claude edition. */
+export async function editionHarnessFiles(root, edition = EDITION) {
+  if (edition.slots.chat === 'claude-code') return [];
+  const folder = `scripts/editions/${edition.id}`;
+  return (await readdir(path.join(root, folder)).catch(() => [])).filter(name => name.endsWith('.mjs')).sort().map(name => `${folder}/${name}`);
+}
 /** The model the synthetic profile selects; the fake checks it arrives as `--model`. */
 export const SMOKE_CLAUDE_MODEL = 'haiku';
 // Inert stand-in for CLAUDE_PATH: discovery accepts it, but it is not a program on Windows, and on other systems it
@@ -42,14 +56,40 @@ export function operatingSystemEnvironment(parent) {
   for (const key of Object.keys(parent)) if (osKeys.has(key.toUpperCase())) result[key.toUpperCase()] = parent[key];
   return result;
 }
-export function childEnvironment(parent, owned) {
+/**
+ * The variable an edition's stand-in names for its program's place: `<NAME>_PATH`, never one Node, Electron or the app reads for itself,
+ * never one shaped like a credential (inspectRunning refuses those in the app's environment). Throws otherwise.
+ */
+export function checkedProgramVariable(name) {
+  if (typeof name !== 'string' || !/^[A-Z][A-Z0-9]{1,23}_PATH$/.test(name) || /^(?:NODE|ELECTRON|MMD|SOFT|NPM|PNPM|PYTHON|JAVA|LD|DYLD)_/.test(name) || /KEY|TOKEN|SECRET|PASSWORD|AUTH|COOKIE|BEARER|PROXY/.test(name))
+    throw new Error(`冒烟用的假程序声明的 programVariable 不行：${String(name).slice(0, 40)}（要像 CODEX_PATH 这样，<程序>_PATH）。`);
+  return name;
+}
+/**
+ * I-246 fifth shared batch: the variable an edition's block reads for the folder it works in (its stand-in's workPlaceVariable, e.g. open's
+ * thread folder, which the product makes under %PUBLIC%): `<NAME>_WORK_ROOT` or `<NAME>_WORK_DIR`, never one Node, Electron, the app or
+ * Codex reads (inspectRunning refuses any other CODEX_ variable), never one shaped like a credential. Throws otherwise.
+ */
+export function checkedWorkPlaceVariable(name) {
+  if (typeof name !== 'string' || !/^[A-Z][A-Z0-9]{1,23}_WORK_(?:ROOT|DIR)$/.test(name) || /^(?:NODE|ELECTRON|MMD|SOFT|NPM|PNPM|PYTHON|JAVA|LD|DYLD|CODEX|CLAUDE)_/.test(name)
+    || /KEY|TOKEN|SECRET|PASSWORD|AUTH|COOKIE|BEARER|PROXY/.test(name))
+    throw new Error(`冒烟用的假程序声明的 workPlaceVariable 不行：${String(name).slice(0, 40)}（要像 OPEN_WORK_ROOT 这样，<名字>_WORK_ROOT）。`);
+  return name;
+}
+export function childEnvironment(parent, owned, programVariable = 'CLAUDE_PATH', workPlaceVariable = null) {
   for (const key of ['codexHome', 'sentinel', 'claudeHome', 'claudePlaceholder', 'profile', 'localAppData']) assert.equal(typeof owned?.[key], 'string', 'Owned child path required: ' + key);
+  // I-246: another edition's chat block finds its program through its own variable (the stand-in's programVariable, smoke-stand-in.mjs);
+  // it points at the same inert placeholder, which only the interposer turns into that edition's fake.
+  const program = programVariable === 'CLAUDE_PATH' ? {} : { [checkedProgramVariable(programVariable)]: owned.claudePlaceholder };
+  // Fifth batch: and its work folder inside the smoke's own folder (removed with it), never a shared place outside it. None on the Claude edition.
+  if (workPlaceVariable !== null) assert.equal(typeof owned.workPlace, 'string', 'Owned child path required: workPlace');
+  const place = workPlaceVariable === null ? {} : { [checkedWorkPlaceVariable(workPlaceVariable)]: owned.workPlace };
   // Codex: a missing sentinel. Claude Code: an inert owned placeholder (only the installed interposer turns it into
   // the fake) and an empty owned config folder, so even a wrongly started real CLI would find no login.
   // LOCALAPPDATA: the local pose-sensing components live under it (electron/senses/pose/component-store.ts); the smoke
   // gets its own empty one, so it never cleans up or reads the user's downloaded components.
   return { ...operatingSystemEnvironment(parent), LOCALAPPDATA: owned.localAppData, CODEX_HOME: owned.codexHome, CODEX_PATH: owned.sentinel,
-    CLAUDE_PATH: owned.claudePlaceholder, CLAUDE_CONFIG_DIR: owned.claudeHome, ...CLAUDE_SESSION_DECOYS, MMD_DESK_USER_DATA: owned.profile,
+    CLAUDE_PATH: owned.claudePlaceholder, CLAUDE_CONFIG_DIR: owned.claudeHome, ...CLAUDE_SESSION_DECOYS, MMD_DESK_USER_DATA: owned.profile, ...program, ...place,
     // Away from the user's own companion at the bottom right (electron/stage/pet-placement.ts).
     SOFT_HEARTS_TEST_PET_CORNER: 'top-left' };
 }
@@ -68,7 +108,7 @@ export function assertSafeDeploymentProof(proof) {
 }
 export async function assertSmokeHarnessIdentity(source, trustedRoot, pinned = null) {
   const sourceRoot = await realpath(source), trusted = await realpath(trustedRoot), rows = [];
-  for (const file of SMOKE_HARNESS_FILES) {
+  for (const file of [...SMOKE_HARNESS_FILES, ...await editionHarnessFiles(trusted)]) {
     const sourceFile = path.join(sourceRoot, file), trustedFile = path.join(trusted, file);
     const reason = 'Source smoke harness differs from this updater. Merge the reviewed safe smoke runner/helper before desktop:update --prepare; no smoke was executed.';
     try {
@@ -124,7 +164,8 @@ export async function sourceFingerprint(source, inputs) {
   return sha(JSON.stringify(rows));
 }
 
-const maintainerOnly = new Set(['scripts/update-desktop.mjs', 'scripts/pin-delivery.mjs', 'scripts/pin-delivery.d.mts', 'scripts/start-latest.ps1', 'scripts/refresh-desktop-shortcuts.ps1', 'scripts/smoke.mjs', 'scripts/lib/smoke-isolation.mjs', 'scripts/lib/fake-claude.mjs', 'scripts/lib/fake-claude.d.mts', 'scripts/lib/desktop-profiles.mjs']);
+const maintainerOnly = new Set(['scripts/update-desktop.mjs', 'scripts/pin-delivery.mjs', 'scripts/pin-delivery.d.mts', 'scripts/start-latest.ps1', 'scripts/refresh-desktop-shortcuts.ps1', 'scripts/smoke.mjs', 'scripts/lib/smoke-isolation.mjs', 'scripts/lib/fake-claude.mjs', 'scripts/lib/fake-claude.d.mts', 'scripts/lib/smoke-stand-in.mjs', 'scripts/lib/smoke-stand-in.d.mts', 'scripts/lib/smoke-interposer.mjs', 'scripts/lib/smoke-chat-shape.mjs',
+  'scripts/lib/desktop-profiles.mjs']);
 export function assertRuntimeSourceEquivalence(oldRows, nextRows) {
   const old = new Map(oldRows), next = new Map(nextRows);
   assert.equal(old.size, oldRows.length); assert.equal(next.size, nextRows.length);
@@ -163,9 +204,9 @@ export function inspectRunning({ app }, expected) {
   return { pid: process.pid, packaged: app.isPackaged, executable: fs.realpathSync(process.execPath), asar: fs.realpathSync(app.getAppPath()), profileMatches,
     markerMatches: profileMatches && fs.readFileSync(expected.profile + '/smoke-owner.json', 'utf8') === expected.marker,
     homeMatches: process.env.CODEX_HOME === expected.codexHome, locatorMatches: process.env.CODEX_PATH === expected.sentinel,
-    claudeLocatorMatches: process.env.CLAUDE_PATH === expected.claudePlaceholder, claudeHomeMatches: process.env.CLAUDE_CONFIG_DIR === expected.claudeHome,
+    claudeLocatorMatches: process.env.CLAUDE_PATH === expected.claudePlaceholder, programLocatorMatches: process.env[expected.programVariable ?? 'CLAUDE_PATH'] === expected.claudePlaceholder, claudeHomeMatches: process.env.CLAUDE_CONFIG_DIR === expected.claudeHome,
     profileEnvMatches: process.env.MMD_DESK_USER_DATA === expected.profile, localAppDataMatches: process.env.LOCALAPPDATA === expected.localAppData,
-    forbiddenEnvironment: forbidden };
+    workPlaceMatches: !expected.workPlaceVariable || (typeof expected.workPlace === 'string' && process.env[expected.workPlaceVariable] === expected.workPlace), forbiddenEnvironment: forbidden };
 }
 /** The Claude task channels the smoke replaces with refusals (installTaskRefusal). */
 export const SMOKE_REFUSED_TASK_METHODS = Object.freeze(['startCodexTask', 'continueCodexTask', 'respondCodexApproval']);
@@ -209,62 +250,7 @@ export function installTaskRefusal({ ipcMain }, expected) {
   }
   state.taskRefusal = true;
 }
-/**
- * Turns the app's own Claude Code launch into the fake. The app starts Claude Code only through its launch hook
- * (electron/brain/claude-launch: from a worker thread, so the main thread never waits for a process to start), which
- * asks `globalThis.__softHeartsClaudeLaunch` first: installed here, it starts `node fake-claude.mjs` instead of exactly
- * the owned CLAUDE_PATH placeholder with the companion chat argv and shell:false, with the app's own options (sanitized
- * env, empty turn folder, pipes) untouched, through the app's own off-main launch. Any other Claude Code launch through
- * the hook is refused. The main thread's own `child_process.spawn` (the bundled host, esbuild CJS, reads it at call time)
- * refuses every Claude Code launch and passes everything else through. Installed only from this harness, after launch,
- * by evaluating in the app's main process: the app itself has no fake transport and no switch that could enable one.
- */
-export function installClaudeInterposer(_electron, expected) {
-  if (globalThis.__safeSmokeClaude) throw Error('Claude Code interposer already installed.');
-  const childProcess = process.getBuiltinModule('node:child_process');
-  const paths = process.getBuiltinModule('node:path')[process.platform === 'win32' ? 'win32' : 'posix'];
-  const original = childProcess.spawn;
-  const key = value => { const resolved = paths.resolve(value); return process.platform === 'win32' ? resolved.toLowerCase() : resolved; };
-  const placeholder = key(expected.claudePlaceholder);
-  // The packaging smoke keeps the default 8; source smokes (claude-smoke-fixture.mjs) switch characters often and pass more.
-  const maxSpawns = Number.isSafeInteger(expected.maxSpawns) && expected.maxSpawns > 0 && expected.maxSpawns <= 256 ? expected.maxSpawns : 8;
-  const state = { marker: expected.marker, spawned: [], denied: [], passedThrough: 0 };
-  const deny = reason => { if (state.denied.length < 32) state.denied.push(reason); throw Error('Smoke refused a Claude Code launch: ' + reason); };
-  const claudeLike = (file, list) => (typeof file === 'string' && file.length > 0 && key(file) === placeholder)
-    || /^claude(?:\.(?:exe|cmd|bat|ps1))?$/.test(typeof file === 'string' ? paths.basename(file).toLowerCase() : '')
-    || list.some(value => typeof value === 'string' && /^--(?:input-format|output-format|strict-mcp-config|safe-mode|mcp-config|permission-prompt-tool)$/.test(value));
-  const guard = function spawn(file, args) {
-    if (!claudeLike(file, Array.isArray(args) ? args : [])) { state.passedThrough++; return Reflect.apply(original, this, arguments); }
-    deny('not through the app\'s launch hook');
-  };
-  const interposer = function claudeLaunch(file, args, options, launch) {
-    const list = Array.isArray(args) ? args : [];
-    if (!(typeof file === 'string' && file.length > 0 && key(file) === placeholder)) deny('not the owned placeholder');
-    if (list.length > 64 || !list.every(value => typeof value === 'string') || list[0] !== '-p') deny('not the companion chat argv');
-    if (!list.includes('--strict-mcp-config') || list[list.indexOf('--tools') + 1] !== '') deny('tools or MCP servers not disabled');
-    if (!options || typeof options !== 'object' || options.shell !== false || !options.env || typeof options.env !== 'object') deny('unsafe launch options');
-    if (typeof launch !== 'function') deny('no launch to route through');
-    if (state.spawned.length >= maxSpawns) deny('too many Claude Code processes');
-    const env = options.env, names = Object.keys(env).map(value => value.toUpperCase());
-    const index = state.spawned.length;
-    state.spawned.push({ index, model: list.includes('--model') ? list[list.indexOf('--model') + 1] : '', findings: {
-      electronRunAsNode: names.includes('ELECTRON_RUN_AS_NODE'),
-      sessionVariables: names.filter(value => value.startsWith('CLAUDE') && value !== 'CLAUDE_CONFIG_DIR').length,
-      configDirMatches: env.CLAUDE_CONFIG_DIR === expected.claudeHome,
-      noColor: env.NO_COLOR === '1', noAutoUpdater: env.DISABLE_AUTOUPDATER === '1',
-      ownedTurnFolder: typeof options.cwd === 'string' && /[\\/]claude-chat[\\/](?:session|turn)-[^\\/]+$/.test(options.cwd),
-      hidden: options.windowsHide === true,
-    } });
-    return launch(expected.fakeNode, [expected.fakeScript, expected.fakeMarker, paths.join(expected.fakeLog, 'spawn-' + index + '.jsonl'), ...list], options);
-  };
-  Object.defineProperty(state, 'interposer', { value: interposer });
-  Object.defineProperty(state, 'guard', { value: guard });
-  Object.defineProperty(childProcess, 'spawn', { value: guard, writable: false, configurable: false, enumerable: true });
-  process.getBuiltinModule('node:module').syncBuiltinESMExports?.();
-  // The app's launch hook (electron/brain/claude-launch/index.ts CLAUDE_LAUNCH_HOOK; tests/smoke-fake-claude.test.ts checks the name).
-  Object.defineProperty(globalThis, '__softHeartsClaudeLaunch', { value: interposer, writable: false, configurable: false, enumerable: false });
-  Object.defineProperty(globalThis, '__safeSmokeClaude', { value: state });
-}
+// The interposer lives in its own file (pinned with the harness files above); re-exported for the harnesses that import it from here.
 export function inspectMainBoundary(_electron, expected) {
   const state = globalThis.__safeSmokeBoundary, descriptor = Object.getOwnPropertyDescriptor(globalThis, 'fetch');
   if (!state || state.marker !== expected.marker || descriptor?.value !== state.wrapper || descriptor.writable || descriptor.configurable) throw Error('Smoke fetch boundary changed.');
@@ -274,7 +260,26 @@ export function inspectMainBoundary(_electron, expected) {
     || hook?.value !== claude.interposer || hook.writable || hook.configurable) throw Error('Smoke Claude Code interposer changed.');
   return { fetchAttempts: state.fetchAttempts, captureAttempts: state.captureAttempts, taskAttempts: state.taskAttempts, taskRefusal: state.taskRefusal, taskProbes: state.taskProbes,
     browserAttempts: state.browserAttempts, realtimeAttempts: state.realtimeAttempts, permissions: [...state.permissions], permissionOverflow: state.permissionOverflow, installedAt: state.installedAt,
-    claude: { spawned: claude.spawned.map(entry => ({ index: entry.index, model: entry.model, findings: { ...entry.findings } })), denied: [...claude.denied], passedThrough: claude.passedThrough } };
+    claude: { spawned: claude.spawned.map(entry => ({ index: entry.index, model: entry.model, findings: { ...entry.findings },
+      ended: entry.life ? { closed: entry.life.closed === true, printed: entry.life.printed } : null })), denied: [...claude.denied], passedThrough: claude.passedThrough } };
+}
+/**
+ * The smoke's receipt check (docs/claude/2026-11-27-packaged-smoke-fake-claude-start.md). Every Claude Code launch the interposer counted
+ * (`spawned`, from inspectMainBoundary) is accounted for either by its fake's receipt (fake-claude.mjs writes `start` as its first act;
+ * `logs` from readFakeClaudeLogs) or as ended before it ran: the app let go of it at once (a throwaway it no longer needed, a quit), the up
+ * gate kept every input from it, and it closed having printed nothing, so its fake never got as far as the receipt. A launch still under
+ * way, or one that closed after printing without a receipt, is not accounted for; nor is a receipt the count does not know yet.
+ */
+export function launchesAccountedFor(spawned, logs) {
+  const started = [], endedBeforeStart = [], waiting = [];
+  for (const entry of spawned) {
+    const log = logs.find(spawn => spawn.index === entry.index);
+    if (log?.start) started.push(entry.index);
+    else if (entry.ended?.closed === true && entry.ended.printed === 0) endedBeforeStart.push(entry.index);
+    else waiting.push(entry.index);
+  }
+  const unknown = logs.filter(log => !spawned.some(entry => entry.index === log.index)).map(log => log.index);
+  return { done: waiting.length === 0 && unknown.length === 0, started, endedBeforeStart, waiting, unknown };
 }
 export function installRendererBoundary() {
   if (window.__safeSmokeRenderer) return;
@@ -303,7 +308,15 @@ export async function inspectSenderProvider(expected) {
   return { hostMatches: provider.kind === expected.kind && provider.model === expected.model, uiMatches: node.value === expected.model };
 }
 
-export async function createSmokeIsolation({ source, executable, proofFile, proofSha256 }) {
+/**
+ * What the interposer needs to know of an edition's stand-in (scripts/lib/smoke-stand-in.mjs): the argv shape, how many launches, more
+ * program names to refuse, and the variable its block finds its program by. None of it on the Claude edition: the interposer's own defaults.
+ */
+export function standInExpectations(standIn) {
+  return { programVariable: standIn?.programVariable ?? 'CLAUDE_PATH', ...(standIn?.workPlaceVariable ? { workPlaceVariable: standIn.workPlaceVariable } : {}), ...(standIn?.launch ? { launch: standIn.launch } : {}),
+    ...(standIn?.maxSpawns ? { maxSpawns: standIn.maxSpawns } : {}), ...(standIn?.programs?.length ? { programs: [...standIn.programs] } : {}) };
+}
+export async function createSmokeIsolation({ source, executable, proofFile, proofSha256, standIn: chatStandIn = null }) {
   source = await realpath(source); executable = await realpath(executable); proofFile = await realpath(proofFile);
   assert.ok(/^[a-f0-9]{64}$/.test(proofSha256 ?? ''), 'Explicit prepared-proof hash required.');
   assert.ok(same(source, path.join(path.dirname(proofFile), 'source')) && path.basename(proofFile) === 'prepared.json', 'Use a frozen candidate prepared by desktop:update, not a daily entry.');
@@ -316,34 +329,37 @@ export async function createSmokeIsolation({ source, executable, proofFile, proo
   const asar = await realpath(path.join(path.dirname(executable), 'resources/app.asar'));
   assert.equal(sha(await readFile(executable)), proof.executableSha256); assert.equal(sha(await readFile(asar)), proof.asarSha256);
   if (proof.bundleInputs) assert.equal(await sourceFingerprint(path.dirname(executable), proof.bundleInputs), proof.bundleSha256, 'Complete compiled bundle changed.');
-  // The fake runs from the frozen copy that update-desktop already matched to its own (SMOKE_HARNESS_FILES).
-  const fakeScript = path.join(source, 'scripts', 'lib', 'fake-claude.mjs');
+  // The fake runs from the frozen copy that update-desktop already matched to its own (SMOKE_HARNESS_FILES). I-246 shared pieces (item 9):
+  // which fake is this edition's chat block's stand-in (scripts/lib/smoke-stand-in.mjs); the fake Claude Code when none is passed.
+  const standIn = chatStandIn;
+  const fakeScript = path.join(source, ...(standIn?.script ?? 'scripts/lib/fake-claude.mjs').split('/'));
   assert.ok(inside(source, await realpath(fakeScript)) && (await lstat(fakeScript)).isFile(), 'The reviewed fake Claude Code script is required.');
   const root = await realpath(await mkdtemp(path.join(await realpath(os.tmpdir()), 'soft-hearts-smoke-')));
   const owned = { root, profile: path.join(root, 'profile'), codexHome: path.join(root, 'codex-home'), sentinel: path.join(root, 'must-not-exist-codex.exe'),
     claudeHome: path.join(root, 'claude-home'), claudePlaceholder: path.join(root, 'claude-placeholder.exe'), fakeLog: path.join(root, 'fake-claude'),
-    localAppData: path.join(root, 'local-app-data'),
+    localAppData: path.join(root, 'local-app-data'), ...(standIn?.workPlaceVariable ? { workPlace: path.join(root, 'work-place') } : {}),
     marker: JSON.stringify({ version: 1, nonce: randomUUID(), sourceHash: proof.sourceHash }) };
-  for (const directory of [owned.profile, owned.codexHome, owned.claudeHome, owned.fakeLog, owned.localAppData]) await mkdir(directory);
+  for (const directory of [owned.profile, owned.codexHome, owned.claudeHome, owned.fakeLog, owned.localAppData, ...(owned.workPlace ? [owned.workPlace] : [])]) await mkdir(directory);
   await writeFile(path.join(owned.profile, 'smoke-owner.json'), owned.marker, { flag: 'wx' });
   await writeFile(owned.claudePlaceholder, CLAUDE_PLACEHOLDER_TEXT, { flag: 'wx', mode: 0o700 });
-  const provider = fixtureProvider(), expected = { ...owned, ...provider, fakeNode: process.execPath, fakeScript, fakeMarker: FAKE_CLAUDE_MARKER, taskProbe: randomUUID() };
+  const provider = fixtureProvider(), expected = { ...owned, ...provider, fakeNode: process.execPath, fakeScript, fakeMarker: standIn?.marker ?? FAKE_CLAUDE_MARKER, taskProbe: randomUUID(),
+    ...standInExpectations(standIn) };
   let mainPid;
   const gone = pid => { try { process.kill(pid, 0); return false; } catch (error) { return error.code === 'ESRCH'; } };
   const absent = () => !!mainPid && gone(mainPid);
-  const fakeClaude = () => readFakeClaudeLogs(owned.fakeLog);
+  const fakeClaude = () => (standIn?.readLogs ?? readFakeClaudeLogs)(owned.fakeLog);
   const fakePids = () => fakeClaude().spawns.map(spawn => spawn.pid).filter(pid => Number.isSafeInteger(pid) && pid > 0);
   return {
     ...owned, provider, proof, executable, asar, resultFile: path.join(path.dirname(proofFile), 'smoke-result.json'),
-    environment: () => childEnvironment(process.env, owned),
+    environment: () => childEnvironment(process.env, owned, expected.programVariable, expected.workPlaceVariable ?? null),
     async beforeLaunch() { await assertOwnedProfile(owned); assertLocatorBytes(...await locatorSources(source)); },
     async running(instance) {
       await assertOwnedProfile(owned);
       const actual = await instance.evaluate(inspectRunning, expected);
       if (Number.isSafeInteger(actual.pid) && actual.pid > 0) mainPid ??= actual.pid;
       assert.ok(actual.pid === mainPid && actual.packaged && same(actual.executable, executable) && same(actual.asar, asar) && actual.profileMatches && actual.markerMatches
-        && actual.homeMatches && actual.locatorMatches && actual.claudeLocatorMatches && actual.claudeHomeMatches && actual.profileEnvMatches && actual.localAppDataMatches
-        && !actual.forbiddenEnvironment,
+        && actual.homeMatches && (expected.programVariable === 'CODEX_PATH' || actual.locatorMatches) && actual.claudeLocatorMatches && actual.programLocatorMatches && actual.claudeHomeMatches && actual.profileEnvMatches && actual.localAppDataMatches
+        && actual.workPlaceMatches && !actual.forbiddenEnvironment,
       'Actual packaged main/profile/environment mismatch.');
       return { mainPid, physicalProfileVerified: true };
     },
@@ -387,6 +403,8 @@ export async function createSmokeIsolation({ source, executable, proofFile, proo
       return { hostAndSenderVerified: true, nonAtomicPreflight: true };
     },
     evidence: instance => instance.evaluate(inspectMainBoundary, expected),
+    /** One look at the launches the interposer counted, then at the fakes' receipts (in that order: see launchesAccountedFor). */
+    async receipts(instance) { const now = await instance.evaluate(inspectMainBoundary, expected), logs = fakeClaude(); return { now, logs, launches: launchesAccountedFor(now.claude.spawned, logs.spawns) }; },
     mainExit: () => ({ pid: mainPid ?? null, absent: absent(), scope: 'actual-main-only; not full-tree proof' }),
     async waitForMainExit(milliseconds = 4000) { const end = performance.now() + milliseconds; while (!absent() && performance.now() < end) await new Promise(resolve => setTimeout(resolve, 60)); return absent(); },
     async cleanup() { assert.ok(absent(), 'Keep the profile until actual main ESRCH is confirmed.'); await assertOwnedProfile(owned); await rm(root, { recursive: true, force: false }); },

@@ -18,6 +18,8 @@ import { ASSISTANT_SYSTEM_PROMPT } from '../electron/safety/assistant/prompt';
 import { conversionLine, type AssistantConfirmView, type AssistantMessage } from '../shared/safety/assistant';
 import { matchTakeMeThere, TAKE_ME_THERE } from '../shared/initiative/take-me-there';
 import { CONVERSION_STEPS, type ConversionJobView, type ConversionPreview } from '../shared/cards/character-convert';
+import { editionHas } from '../shared/foundation/edition.mjs';
+import { skipUnlessEditionHas } from './helpers/edition-skips';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SHIM = path.join(root, 'scripts', 'soft-hearts-assistant-mcp.mjs');
@@ -161,7 +163,7 @@ test('a conversion still running at a restart reads as not finished (it was roll
   assert.ok(part.kind === 'conversion' && part.job.state === 'failed' && part.job.cancellable === false && /已经撤回/.test(part.job.error!));
 });
 
-test('the pet: asking her to be converted gives 「带我去」 the character page (navigation only); the interface language does not', () => {
+test('the pet: asking her to be converted gives 「带我去」 the character page (navigation only); the interface language does not', { skip: skipUnlessEditionHas('assistant') }, () => {
   for (const text of ['把你转成英文版吧', '我想要一个英文版的你', 'can you convert you to English', 'make an English version of you'])
     assert.equal(matchTakeMeThere(text), 'convert-character', text);
   for (const text of ['把界面换成英文', '我在学英文', '你会说英文吗', '别把你转成英文版']) assert.notEqual(matchTakeMeThere(text), 'convert-character', text);

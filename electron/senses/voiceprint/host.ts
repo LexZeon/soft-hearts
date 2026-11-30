@@ -53,6 +53,8 @@ interface Running { worker: VoiceprintWorkerHandle; ready: Promise<void>; isRead
 export class VoiceprintHost {
   private on = false;
   private print: Voiceprint | null = null;
+  /** 2026-11-26 sweep: a voiceprint is saved but cannot be read now (the store keeps it; the window is told). */
+  private locked = false;
   private notice: VoiceprintNotice = '';
   private job: { stage: 'downloading' | 'installing'; progress: number | null; controller: AbortController | null } | null = null;
   private enrolment: { vectors: Float32Array[]; seconds: number } | null = null;
@@ -74,8 +76,8 @@ export class VoiceprintHost {
 
   /** Startup: the saved switch and voiceprint, the quick installed check. Never downloads. */
   async init(): Promise<void> {
-    const data = await this.deps.data.load().catch(() => ({ enabled: false, print: null }));
-    this.on = data.enabled; this.print = data.print;
+    const data: VoiceprintData = await this.deps.data.load().catch(() => ({ enabled: false, print: null }));
+    this.on = data.enabled; this.print = data.print; this.locked = !data.print && data.locked === true;
     await this.deps.store?.refresh().catch(() => false);
     this.publish();
   }
@@ -98,6 +100,7 @@ export class VoiceprintHost {
       enabled: this.on, phase, downloadBytes: VOICEPRINT_MODEL_DOWNLOAD_BYTES, progress: this.job?.progress ?? null, notice: this.notice,
       encryption: this.deps.data.encryptionAvailable,
       enrolled: this.print ? { clips: this.print.clips, seconds: Math.round(this.print.seconds), at: this.print.at } : null,
+      ...(this.locked && !this.print ? { locked: true } : {}),
       enrolling: this.enrolment ? { clips: this.enrolment.vectors.length, seconds: Math.round(this.enrolment.seconds), needClips: knobs.clips, needSeconds: knobs.seconds } : null,
       lastCheck: this.on && this.print ? this.last : null,
     };
@@ -111,7 +114,7 @@ export class VoiceprintHost {
     if (typeof on !== 'boolean') throw new Error('bad value');
     this.on = on; this.notice = '';
     if (!on) { this.generation++; this.enrolment = null; this.last = null; this.job?.controller?.abort(); this.stop(); }
-    await this.save().catch(() => undefined);
+    await this.save().catch(() => { this.notice = 'save-failed'; }); // 2026-11-26 sweep: said, not swallowed (the file was left as it was)
     this.publish();
     if (on && this.deps.store && !this.deps.store.installed && !this.job) void this.download();
     return this.view();
@@ -144,7 +147,7 @@ export class VoiceprintHost {
   cancelDownload(): void {
     if (!this.job?.controller) return;
     this.job.controller.abort();
-    this.on = false; void this.save().catch(() => undefined); // cancelling is the user saying no
+    this.on = false; void this.save().catch(() => { this.notice = 'save-failed'; this.publish(); }); // cancelling is the user saying no
   }
 
   /** Deletes the model (the process is stopped first). The voiceprint stays until the user deletes it; it is unused without the model. */
@@ -201,7 +204,7 @@ export class VoiceprintHost {
     enrolment.vectors.length = 0; // the per-clip numbers go; only the mean is kept
     const before = this.print;
     this.print = print; this.last = null;
-    try { await this.save(); this.notice = 'enrolled'; }
+    try { await this.save(); this.notice = 'enrolled'; this.locked = false; }
     catch { this.print = before; this.notice = 'no-encryption'; }
   }
 
@@ -236,7 +239,7 @@ export class VoiceprintHost {
   /** One-click delete (and 「允许记录」 off): the file and what is in memory go now; the switch goes off. */
   async deleteData(): Promise<VoiceprintView> {
     this.generation++;
-    this.print = null; this.enrolment = null; this.last = null; this.on = false;
+    this.print = null; this.enrolment = null; this.last = null; this.on = false; this.locked = false;
     this.stop();
     await this.deps.data.deleteAll();
     this.notice = 'deleted'; this.publish();

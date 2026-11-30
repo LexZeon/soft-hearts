@@ -5,7 +5,7 @@
 import { uiText, uiTemplate, currentUiLanguage } from './ui-language';
 import { RECYCLE_DAYS_DEFAULT, type RecycleBinView, RecycleEntryKind, RecycleSummary } from '../../shared/foundation/recycle-bin';
 
-export interface RecycleRestoreResult { view: RecycleBinView; failed: boolean; replaced: boolean }
+export interface RecycleRestoreResult { view: RecycleBinView; failed: boolean; replaced: boolean; /** The data map's names (Chinese) of what did not come back; absent from older hosts. */ failedNames?: string[]; /** What the restore has to tell besides done (RecycleRestoreSaid); absent from older hosts. */ said?: string[] }
 
 /** What the list needs from the host (a slice of window.desktop). */
 export interface RecycleApi {
@@ -76,11 +76,19 @@ export function recycleEntryLine(entry: RecycleSummary, withName: boolean, now =
 }
 
 /** What to say after a 「找回」. */
-export function recycleRestoreNote(result: Pick<RecycleRestoreResult, 'failed' | 'replaced'>): string {
+export function recycleRestoreNote(result: Pick<RecycleRestoreResult, 'failed' | 'replaced' | 'failedNames' | 'said'>): string {
   const lines: string[] = [];
-  if (result.failed) lines.push(uiText('有一部分没能找回，回收站里还留着，可以再试一次。'));
+  // T-307: say which part (the data map's name, worded in the window's language) when the host named it.
+  const names = (result.failedNames ?? []).map(name => uiText(name)).join(currentUiLanguage() === 'en' ? ', ' : '、');
+  if (result.failed) lines.push(names ? uiText('有一部分没能找回（{0}），回收站里还留着，可以再试一次。', names) : uiText('有一部分没能找回，回收站里还留着，可以再试一次。'));
   if (result.replaced) lines.push(uiText('之后新记下的已经换进回收站，没有丢。'));
+  if (result.said?.includes('people-newer-decision')) lines.push(uiText('「你生活里的人和事」里，有几个合并过的叫法你后来另有决定，留着你新的决定，没有改回去。'));
   return lines.join(' ');
+}
+
+/** What to say after a 「找回」 that did not fail outright: the notes above when there are any, otherwise one plain sentence, so a restore never ends in silence. */
+export function recycleRestored(result: Pick<RecycleRestoreResult, 'failed' | 'replaced' | 'failedNames' | 'said'>): string {
+  return recycleRestoreNote(result) || (result.failed ? '' : uiText('已经找回了，放回原来的地方。'));
 }
 
 export interface RecentlyDeletedOptions {
@@ -145,7 +153,7 @@ export class RecentlyDeleted {
       const result = await this.options.api.restoreRecycleEntry(id);
       if (this.disposed) return;
       this.view = result.view;
-      this.note = recycleRestoreNote(result);
+      this.note = recycleRestored(result);
       if (!result.failed) this.options.onRestored?.();
     } catch (error) { this.note = ''; this.options.onError(error instanceof Error ? error.message : String(error)); }
     finally { this.busy = false; if (!this.disposed) this.render(); }

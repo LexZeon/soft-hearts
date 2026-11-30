@@ -32,7 +32,7 @@ export const UNIT_LABELS = {
   memory: { 'user-profiles': '用户画像', diary: '日记', 'period-review': '周回顾和月回顾', 'her-note': '她的小记', 'moving-memory': '心动的记忆',
     'text-memorials': '文字纪念', upcoming: '她记得的计划', 'memory-semantic': '按意思回想', 'memory-notes': '聊天小记', 'recycle-bin': '回收站' },
   initiative: { 'proactive-speech-gate': '主动说话', 'sense-router': '看一眼听一下', 'self-look': '她自己想看你', rps: '猜拳', feeding: '喂她吃东西',
-    'take-me-there': '带我去', 'her-folder': '她的文件夹', keepsake: '留给你的', 'special-day': '特别的日子', give: '递东西', hands: '牵手',
+    'take-me-there': '带我去', 'her-folder': '她的文件夹', keepsake: '留给你的', 'own-time': '她自己的时间', 'special-day': '特别的日子', give: '递东西', hands: '牵手',
     'inner-loop': '她自己的念头', impulse: '想找你说话', 'r20-offers': '任务提议', moments: '她认出的时刻' },
   mood: { 'mood-judge': '心情判断', reactions: '反应', touch: '触碰', 'fatigue-activity': '困倦', 'blush-calibration': '脸红校准', 'realer-expiry': '更真实的情绪' },
   stage: { 'pet-window': '桌宠窗口', 'reply-window': '回复气泡', presentation: '出场', 'pointer-input': '鼠标', 'window-drag': '拖动', topmost: '置顶',

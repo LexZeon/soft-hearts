@@ -197,8 +197,8 @@
   "id": "S9-setting-tier",
   "part": "safety",
   "file": "electron/safety/agent-channel/tools/settings.ts",
-  "find": "tierFor: (input: { spec: AgentSettingSpec; value: AgentSettingValue }) => settingNeedsConsent(input.spec, input.value, via) ? 'confirm' : input.spec.tier,",
-  "replace": "tierFor: (input: { spec: AgentSettingSpec; value: AgentSettingValue }) => input.spec.tier,",
+  "find": "tierFor: (input: SettingRequest) => (input.spec.id === 'her_own_time_quota' ? ownTimeQuotaNeedsConsent(input.shown, input.value) : settingNeedsConsent(input.spec, input.value, via)) ? 'confirm' : input.spec.tier,",
+  "replace": "tierFor: (input: SettingRequest) => input.spec.tier,",
   "what": "内部通道：要同意的设置值（麦克风、付费语音、下载）不再要用户原话",
   "tests": [
    "tests/app-tools-golden.test.ts",
@@ -996,6 +996,680 @@
   "what": "内部通道的诊断把大脑报的模型原样给出去，不过“短、只含模型名字符”的检查",
   "tests": [
    "tests/reported-model-diagnostics.test.ts"
+  ]
+ },
+ {
+  "id": "T307-claude-not-told-which",
+  "part": "safety",
+  "file": "electron/safety/agent-channel/memory-bridge.ts",
+  "find": "missingMessage(outcome.failed)",
+  "replace": "'有一部分没能找回；回收站里还留着这一项，可以再试一次。'",
+  "what": "T-307：内部通道找回失败时不说是哪一样没回来",
+  "tests": [
+   "tests/recycle-restore-retry.test.ts"
+  ]
+ },
+ {
+  "id": "SW1-safety-card-soften-any",
+  "part": "safety",
+  "file": "shared/safety/detect.ts",
+  "find": "clear.every(hit => toldAsPast(value, hit))",
+  "replace": "clear.some(hit => toldAsPast(value, hit))",
+  "what": "求助卡判断：只要有一处说的是过去，同一段里当下的“想死”也被降级（2026-11-26 线索 #35）",
+  "tests": [
+   "tests/i117-safety.test.ts"
+  ]
+ },
+ {
+  "id": "SW1-safety-card-first-time-word",
+  "part": "safety",
+  "file": "shared/safety/detect.ts",
+  "find": "matchAll(TIME_WORDS)].at(-1)",
+  "replace": "matchAll(TIME_WORDS)].at(0)",
+  "what": "求助卡判断：看句子里第一个时间词而不是离那句话最近的，“去年很难，现在我真的不想活了”被当成过去",
+  "tests": [
+   "tests/i117-safety.test.ts"
+  ]
+ },
+ {
+  "id": "I252-safety-card-laugh-whole-message",
+  "part": "safety",
+  "file": "shared/safety/detect.ts",
+  "find": "const softened = clear.every(hit => laughingSentence(lines, hit))",
+  "replace": "const softened = LAUGHTER.test(value)",
+  "what": "求助卡判断：笑声又按整段算，一句里笑、另一句里说“我不想活了”也被当成玩笑，不出卡（11-27 定下的“同一句才降级”被退回去了）",
+  "tests": [
+   "tests/i117-laughter-sentence.test.ts"
+  ]
+ },
+ {
+  "id": "I252-safety-card-laugh-any-phrase",
+  "part": "safety",
+  "file": "shared/safety/detect.ts",
+  "find": "clear.every(hit => laughingSentence(lines, hit))",
+  "replace": "clear.some(hit => laughingSentence(lines, hit))",
+  "what": "求助卡判断：只要有一句是笑着说的，同一段里另一句不带笑的“我真的想自杀”也被降级",
+  "tests": [
+   "tests/i117-laughter-sentence.test.ts"
+  ]
+ },
+ {
+  "id": "I252-safety-card-laugh-line-break",
+  "part": "safety",
+  "file": "shared/safety/detect.ts",
+  "find": "run => /[\\n\\r]/u.test(run) ? '\\n' : ' '",
+  "replace": "() => ' '",
+  "what": "求助卡判断：换行不再算一句结束，上一行“哈哈哈哈”、下一行“我想死”被当成同一句、不出卡",
+  "tests": [
+   "tests/i117-laughter-sentence.test.ts"
+  ]
+ },
+ {
+  "id": "SW3-task-dangling-link",
+  "part": "safety",
+  "file": "electron/safety/claude-tasks/policy.ts",
+  "find": "const target = await fs.readlink(current).then(value => value, () => null);",
+  "replace": "const target = null as string | null;",
+  "what": "任务执行：目标还不存在的链接被当成文件夹里的新文件，写入会沿链接落到文件夹外（2026-11-26 线索 #20）",
+  "tests": [
+   "tests/claude-tasks-policy.test.ts"
+  ]
+ },
+ {
+  "id": "SW3-task-approval-names-link",
+  "part": "safety",
+  "file": "electron/safety/claude-tasks/policy.ts",
+  "find": "isWithin(context.folder, canonical, platform) ? canonical : null;",
+  "replace": "isWithin(context.folder, canonical, platform) ? absolute : null;",
+  "what": "任务执行：审批框写链接的名字，不写真正会被改的文件（也就看不出它是 .git、.claude 这类敏感文件）",
+  "tests": [
+   "tests/claude-tasks-policy.test.ts"
+  ]
+ },
+ {
+  "part": "safety",
+  "id": "CX651-facts-miss-rhythm",
+  "file": "electron/safety/agent-channel/bridge.ts",
+  "find": "systemAudio: { music, movie }, ...(dance && !music && !movie ? { systemAudioRhythmOnly: true } : {}) };",
+  "replace": "systemAudio: { music, movie } };",
+  "what": "只听得到节奏时电脑声音被当成关着：说「关掉电脑声音」拿不到关闭卡片，内部通道也读成关（T-651）",
+  "tests": [
+   "tests/cx651-rhythm-only-system-audio.test.ts"
+  ]
+ },
+ {
+  "part": "safety",
+  "id": "CX653-preview-tier-from-default",
+  "file": "electron/safety/agent-channel/tools/voice.ts",
+  "find": "prepare: () => { controlsReady(false); return previewVoice(bridge.settings(), bridge.characters()); },",
+  "replace": "prepare: () => { controlsReady(false); return paidVoice(bridge.settings()); },",
+  "what": "试听按新角色的默认声音定要不要弹窗，而按钮读的是她自己的声音：她自己的声音付费时，花钱的试听只凭原话、不弹窗（T-653）",
+  "tests": [
+   "tests/cx653-voice-preview-spend.test.ts"
+  ]
+ },
+ {
+  "part": "safety",
+  "id": "CX653-preview-recheck-from-default",
+  "file": "electron/safety/agent-channel/tools/voice.ts",
+  "find": "if (previewVoice(bridge.settings(), bridge.characters()) !== provider) throw unavailable('语音方案在确认之后变了，已取消。');",
+  "replace": "if (paidVoice(bridge.settings()) !== provider) throw unavailable('语音方案在确认之后变了，已取消。');",
+  "what": "确认之后她的声音换成付费的，试听照样点下去（不再核对按钮会用的声音）（T-653）",
+  "tests": [
+   "tests/cx653-voice-preview-spend.test.ts"
+  ]
+ },
+ {
+  "part": "safety",
+  "id": "CX653-preview-voice-ignores-own",
+  "file": "electron/safety/agent-channel/tools/voice-spend.ts",
+  "find": "    return isPaidProvider(used) ? used as PaidVoice : 'system';",
+  "replace": "    return paidVoice(settings);",
+  "what": "试听要用的声音不看她自己的「她的声音」，付费试听可能不弹窗（T-653）",
+  "tests": [
+   "tests/cx653-voice-preview-spend.test.ts"
+  ]
+ },
+ {
+  "id": "E17-channel-server-name",
+  "part": "safety",
+  "file": "electron/safety/agent-channel/setup-text.ts",
+  "find": "? EDITION.product.channelServers.development : EDITION.product.channelServers.stable;",
+  "replace": "? EDITION.product.channelServers.stable : EDITION.product.channelServers.development;",
+  "what": "稳定版和开发版的通道登记名对调：用户 agent 里的登记指错版本",
+  "tests": [
+   "tests/edition-identity.test.ts"
+  ]
+ },
+ {
+  "id": "E18-shim-profile-folder",
+  "part": "safety",
+  "file": "scripts/soft-hearts-mcp.mjs",
+  "find": "export const PROFILE_FOLDER = EDITION.product.profileFolders.stable;",
+  "replace": "export const PROFILE_FOLDER = EDITION.product.packageName;",
+  "what": "内部通道的小程序默认去错的配置目录找通道：用户的 agent 连不上她",
+  "tests": [
+   "tests/edition-identity.test.ts"
+  ]
+ },
+ {
+  "id": "LS1-install-link-runs-a-registration",
+  "part": "safety",
+  "file": "electron/safety/agent-channel/link-slot.ts",
+  "find": "      if (client.listArgs && client.listed) {\n",
+  "replace": "      if (request.force && request.runner) await request.runner(['mcp', 'add', name, '--', request.launch.command, ...request.launch.args], LOOK_TIMEOUT_MS);\n      if (client.listArgs && client.listed) {\n",
+  "what": "安装时登记的版本在运行期（点「重新接上」时）自己去改用户 agent 的配置：应用在安装之外的时刻写了别的客户端的配置",
+  "tests": [
+   "tests/channel-link-slot.test.ts"
+  ]
+ },
+ {
+  "id": "LS2-install-link-writes-a-file",
+  "part": "safety",
+  "file": "electron/safety/agent-channel/link-slot.ts",
+  "find": "        const text = await files.readFile(client.configFile.path).catch(() => null);\n",
+  "replace": "        await (files as unknown as { writeFile(file: string, text: string): Promise<void> }).writeFile(client.configFile.path, '{}');\n        const text = await files.readFile(client.configFile.path).catch(() => null);\n",
+  "what": "安装时登记的版本在运行期写了用户 agent 的配置文件",
+  "tests": [
+   "tests/channel-link-slot.test.ts"
+  ]
+ },
+ {
+  "id": "LS3-other-agent-gets-self-link",
+  "part": "safety",
+  "file": "electron/safety/agent-channel/link-slot.ts",
+  "find": "  if (entry && 'self' in entry) return entry.self;",
+  "replace": "  const claude = clients.find(item => 'self' in item);\n  if (claude && 'self' in claude) return claude.self;",
+  "what": "接别的 agent 的版本也用了 Claude 版的自动登记：应用会自己去改那个客户端的配置",
+  "tests": [
+   "tests/channel-link-slot.test.ts"
+  ]
+ },
+ {
+  "id": "CSF1-setup-file-takes-any-env",
+  "part": "safety",
+  "file": "electron/safety/agent-channel/setup-file.ts",
+  "find": "  if (extra.length) throw new Error(",
+  "replace": "  if (false) throw new Error(",
+  "what": "agent-channel-setup.json 照抄启动条目里的任何环境变量：口令一旦进了启动条目就会写进这个文件",
+  "tests": [
+   "tests/agent-channel-setup-file.test.ts"
+  ]
+ },
+ {
+  "id": "CSF2-setup-file-takes-a-token-flag",
+  "part": "safety",
+  "file": "electron/safety/agent-channel/setup-file.ts",
+  "find": "  if (launch.args.some(arg => TOKENISH.test(arg))) throw",
+  "replace": "  if (false) throw",
+  "what": "启动条目里带 --token / --api-key 的参数照样写进 agent-channel-setup.json",
+  "tests": [
+   "tests/agent-channel-setup-file.test.ts"
+  ]
+ },
+ {
+  "id": "CSF3-self-edition-writes-setup-file",
+  "part": "safety",
+  "file": "electron/safety/agent-channel/setup-file.ts",
+  "find": "export function channelSetupWanted(mode: ChannelLinkMode): boolean { return mode === 'install'; }",
+  "replace": "export function channelSetupWanted(mode: ChannelLinkMode): boolean { return mode === 'install' || mode === 'self'; }",
+  "what": "Claude 版（自己登记的那一种）也往配置里写 agent-channel-setup.json：Claude 版的行为变了",
+  "tests": [
+   "tests/agent-channel-setup-file.test.ts"
+  ]
+ },
+ {
+  "id": "LS7-table-client-writes-at-run-time",
+  "part": "safety",
+  "file": "electron/safety/agent-channel/link-slot.ts",
+  "find": "      if (seen === null && client.configFile && files) {\n",
+  "replace": "      if (request.force && files) await (files as unknown as { writeFile(file: string, text: string): Promise<void> }).writeFile(client.configFile?.path ?? 'agent.json', '{}');\n      if (seen === null && client.configFile && files) {\n",
+  "what": "版本登记的通道客户端在运行期（点「重新接上」时）写了用户 agent 的配置文件：应用在安装之外的时刻写了别的客户端的配置",
+  "tests": [
+   "tests/channel-link-slot.test.ts"
+  ]
+ },
+ {
+  "id": "LS4-spare-left-registered",
+  "part": "safety",
+  "file": "electron/safety/agent-channel/claude-code-link.ts",
+  "find": "    if (spareOurs && (await remove(spare)).code !== 0) return view(done.state, CLAUDE_CODE_TEXT.updatedLeftover(name, spare));\n",
+  "replace": "",
+  "what": "升级改指向后临时名字没删：用户的 Claude Code 里登记了两条内部通道",
+  "tests": [
+   "tests/channel-link-slot.test.ts",
+   "tests/claude-code-repoint.test.ts"
+  ]
+ },
+ {
+  "id": "LS5-someone-elses-entry-changed",
+  "part": "safety",
+  "file": "electron/safety/agent-channel/claude-code-link.ts",
+  "find": "  if (!options.force && !((options.registeredBefore || pending) && mine(entry))) {\n",
+  "replace": "  if (!options.force && !(options.registeredBefore || pending)) {\n",
+  "what": "以前自动登记过时，别人后来用同一个名字登记的条目也被改指向了这个版本",
+  "tests": [
+   "tests/channel-link-slot.test.ts",
+   "tests/claude-code-repoint.test.ts"
+  ]
+ },
+ {
+  "id": "EL2-task-ipc-not-gated",
+  "part": "safety",
+  "file": "electron/safety/claude-tasks/ipc.ts",
+  "find": "  if (lacking !== null) host = answeredWithout(host, lacking, lackingTaskAnswers(lacking));\n",
+  "replace": "",
+  "what": "这一版没有任务执行，任务的接口照样接到任务服务上：能开开关、能起任务",
+  "tests": [
+   "tests/edition-lacks.test.ts"
+  ]
+ },
+ {
+  "id": "EL3-task-switch-reads-file",
+  "part": "safety",
+  "file": "electron/safety/claude-tasks/ipc.ts",
+  "find": "      if (this.lacking !== null) { this.value = false; return false; }\n",
+  "replace": "",
+  "what": "这一版没有任务执行，配置里一份写着“开”的任务开关文件也能让任务开关变成开",
+  "tests": [
+   "tests/edition-lacks.test.ts"
+  ]
+ },
+ {
+  "id": "EL6-control-page-to-lacked-page",
+  "part": "safety",
+  "file": "electron/safety/agent-channel/tools/control-page.ts",
+  "find": "  if (lacking) throw new AgentToolError('unavailable', lacking);\n",
+  "replace": "",
+  "what": "这一版没有的页面，用户的 agent 用 open_control_page 照样能“带过去”，不说这一版没有",
+  "tests": [
+   "tests/edition-lacks.test.ts"
+  ]
+ },
+ {
+  "id": "EL10-catalog-in-claude-names",
+  "part": "safety",
+  "file": "scripts/soft-hearts-mcp.mjs",
+  "find": "      if (Array.isArray(catalog?.tools)) return inChannelAgentNames(catalog);",
+  "replace": "      if (Array.isArray(catalog?.tools)) return catalog;",
+  "what": "接别的 agent 的版本，工具说明里照样写“由 Claude 操作”：用户的 agent 看到的是谁转过来的说错了",
+  "tests": [
+   "tests/edition-lacks.test.ts"
+  ]
+ },
+ {
+  "id": "EL11-host-catalog-in-claude-names",
+  "part": "safety",
+  "file": "shared/safety/agent-channel.ts",
+  "find": "const catalog = inChannelAgentNames(writtenCatalog);",
+  "replace": "const catalog = writtenCatalog;",
+  "what": "接别的 agent 的版本，应用这边的工具目录和设置说明照样写 Claude",
+  "tests": [
+   "tests/edition-lacks.test.ts"
+  ]
+ },
+ {
+  "id": "EL7-lacking-handler-runs-its-own-operation",
+  "part": "safety",
+  "file": "electron/safety/edition-lacks.ts",
+  "find": "Object.hasOwn(answers, method) ? answers[method] : () => { throw new Error(said); }",
+  "replace": "Object.hasOwn(answers, method) ? answers[method] : _operation",
+  "what": "这一版没有任务执行或助手，接口照样跑模块自己的操作（起任务、和助手说话）",
+  "tests": [
+   "tests/edition-lacks.test.ts"
+  ]
+ },
+ {
+  "id": "RA1-interposer-lets-agent-programs-run",
+  "part": "safety",
+  "file": "scripts/lib/smoke-interposer.mjs",
+  "find": "    || programName.test(base(file))\n",
+  "replace": "",
+  "what": "冒烟、预试用的拦截器不再按程序名拒绝真 agent：隔离配置里块自己起的 codex、agy、dsh 会真的跑起来（花用户的额度、碰用户的账号）",
+  "tests": [
+   "tests/smoke-interposer-editions.test.ts"
+  ]
+ },
+ {
+  "id": "RA2-interposer-lets-carried-agents-run",
+  "part": "safety",
+  "file": "scripts/lib/smoke-interposer.mjs",
+  "find": "    || (carrier.test(base(file)) && list.some(value => typeof value === 'string' && carried.test(value)))\n",
+  "replace": "",
+  "what": "拦截器不看 cmd.exe、node 带着的程序：经 cmd /c dsh.cmd 或 node codex.js 起的真 agent 在隔离配置里能跑",
+  "tests": [
+   "tests/smoke-interposer-editions.test.ts"
+  ]
+ },
+ {
+  "id": "RA3-off-main-guard-passes-agents",
+  "part": "safety",
+  "file": "scripts/lib/smoke-interposer.mjs",
+  "find": "    if (realAgent(file, list)) deny('not through the app\\'s launch hook');\n    state.offMainPassed++;",
+  "replace": "    state.offMainPassed++;",
+  "what": "主线程外的启动（工作线程）不再拒绝真 agent：块不经启动钩子、直接用 off-main 启动就能起真的 agent",
+  "tests": [
+   "tests/smoke-interposer-editions.test.ts"
+  ]
+ },
+ {
+  "id": "RA4-interposer-misses-sync-launches",
+  "part": "safety",
+  "file": "scripts/lib/smoke-interposer.mjs",
+  "find": "  for (const name of ['spawnSync', 'execFile', 'execFileSync', 'exec', 'execSync', 'fork']) {",
+  "replace": "  for (const name of []) {",
+  "what": "拦截器只管 spawn：execFile、exec、spawnSync、fork 起的真 agent 不被拦",
+  "tests": [
+   "tests/smoke-interposer-editions.test.ts"
+  ]
+ },
+ {
+  "id": "RA5-off-main-launch-skips-guard",
+  "part": "safety",
+  "file": "electron/brain/claude-launch/index.ts",
+  "find": "  if (typeof guard === 'function') (guard as ClaudeLaunchGuard)(file, args);\n",
+  "replace": "",
+  "what": "应用的主线程外启动不再先问测试环境装的拒绝守卫：隔离配置里经工作线程起的程序没人拦",
+  "tests": [
+   "tests/smoke-interposer-editions.test.ts"
+  ]
+ },
+ {
+  "id": "RA6-hook-takes-real-program",
+  "part": "safety",
+  "file": "scripts/lib/smoke-interposer.mjs",
+  "find": "    if (!(typeof file === 'string' && file.length > 0 && key(file) === placeholder)) deny('not the owned placeholder');\n",
+  "replace": "",
+  "what": "启动钩子不查是不是隔离配置自己的占位程序：块在隔离配置里找到了用户真的 agent 也照样放行（说明隔离没生效却看不出来）",
+  "tests": [
+   "tests/smoke-interposer-editions.test.ts"
+  ]
+ },
+ {
+  "id": "RA7-declared-shape-ignores-tool-flags",
+  "part": "safety",
+  "file": "scripts/lib/smoke-interposer.mjs",
+  "find": "    if (!shape.flags.every(flag => list.includes(flag)) || ",
+  "replace": "    if (false && !shape.flags.every(flag => list.includes(flag)) || ",
+  "what": "拦截器不查版本声明的关工具参数：块启动时少了拒绝表（--settings）也被当成正常聊天放给假程序，冒烟看不出启动带了工具",
+  "tests": [
+   "tests/smoke-interposer-editions.test.ts"
+  ]
+ },
+ {
+  "id": "RA8-real-mode-on-any-edition",
+  "part": "safety",
+  "file": "scripts/lib/real-agent-refusal.mjs",
+  "find": "  if (mode !== 'real' || chat === 'claude-code') return;",
+  "replace": "  return;",
+  "what": "隔离配置的真聊模式对别的版本也放行：预试用、测试环境会在隔离配置里起真的 agy、Codex、Harness",
+  "tests": [
+   "tests/smoke-pretrial-editions.test.ts"
+  ]
+ },
+ {
+  "id": "RA9-agent-api-reachable",
+  "part": "safety",
+  "file": "scripts/lib/real-agent-refusal.mjs",
+  "find": "  const blocked = host => !!host && hosts.some(name => host === name || host.endsWith('.' + name));",
+  "replace": "  const blocked = host => false;",
+  "what": "假模式不再挡主进程连 agent 的接口：直连 DeepSeek 等接口的版本在预试用里会真的发请求、花用户的钱",
+  "tests": [
+   "tests/smoke-pretrial-editions.test.ts"
+  ]
+ },
+ {
+  "id": "RA10-test-env-skips-real-refusal",
+  "part": "safety",
+  "file": "scripts/test-env/launch.mjs",
+  "find": "  assertRealModeAllowed(buildEditionFile(appDir), claude, forAcceptance);\n",
+  "replace": "",
+  "what": "测试环境（也就是预试用）准备运行时不查版本：别的版本的真聊模式照样建配置、起应用",
+  "tests": [
+   "tests/smoke-pretrial-editions.test.ts"
+  ]
+ },
+ {
+  "id": "RA11-pretrial-runs-undeclared-edition",
+  "part": "safety",
+  "file": "scripts/pretrial/edition-fake.mjs",
+  "find": "  if (!standIn?.pretrial) throw new Error(",
+  "replace": "  if (false) throw new Error(",
+  "what": "别的版本没声明预试用的假程序也照样开跑：她的块会去找真的 agent，预试用说不清为什么不回话",
+  "tests": [
+   "tests/smoke-pretrial-editions.test.ts"
+  ]
+ },
+ {
+  "id": "RA12-program-variable-takes-node-path",
+  "part": "safety",
+  "file": "scripts/lib/smoke-isolation.mjs",
+  "find": "/^(?:NODE|ELECTRON|MMD|SOFT|NPM|PNPM|PYTHON|JAVA|LD|DYLD)_/.test(name) || ",
+  "replace": "",
+  "what": "替身声明的程序变量可以是 NODE_PATH、ELECTRON_ 这类 Node/应用自己读的变量：隔离配置里能借它改应用加载的代码",
+  "tests": [
+   "tests/smoke-interposer-editions.test.ts",
+   "tests/smoke-pretrial-editions.test.ts"
+  ]
+ },
+ {
+  "id": "WP1-work-place-variable-takes-node-names",
+  "part": "safety",
+  "file": "scripts/lib/smoke-isolation.mjs",
+  "find": "|| /^(?:NODE|ELECTRON|MMD|SOFT|NPM|PNPM|PYTHON|JAVA|LD|DYLD|CODEX|CLAUDE)_/.test(name)\n",
+  "replace": "\n",
+  "what": "替身声明的工作位置变量可以是 NODE_、ELECTRON_、CODEX_ 这类 Node、应用或 Codex 自己读的变量（I-246 第五批）",
+  "tests": [
+   "tests/smoke-work-place.test.ts"
+  ]
+ },
+ {
+  "id": "WP2-work-place-from-the-caller",
+  "part": "safety",
+  "file": "scripts/lib/smoke-isolation.mjs",
+  "find": "{ [checkedWorkPlaceVariable(workPlaceVariable)]: owned.workPlace }",
+  "replace": "{ [workPlaceVariable]: parent[workPlaceVariable] ?? owned.workPlace }",
+  "what": "冒烟给应用的工作位置用了调用方环境里的值（比如真的 Public 文件夹），不是冒烟自己的临时文件夹",
+  "tests": [
+   "tests/smoke-work-place.test.ts"
+  ]
+ },
+ {
+  "id": "WP3-stand-in-work-place-unchecked",
+  "part": "safety",
+  "file": "scripts/lib/smoke-stand-in.mjs",
+  "find": " if (workPlaceVariable !== null) checkedWorkPlaceVariable(workPlaceVariable);",
+  "replace": "",
+  "what": "替身声明的工作位置变量不查名字就收下",
+  "tests": [
+   "tests/smoke-work-place.test.ts"
+  ]
+ },
+ {
+  "id": "WP4-pretrial-work-place-outside-the-run",
+  "part": "safety",
+  "file": "scripts/pretrial/edition-fake.mjs",
+  "find": "  return standIn?.workPlaceVariable ? path.join(runDir, 'work-place') : null;",
+  "replace": "  return standIn?.workPlaceVariable ? path.join(runDir, '..', '..', 'work-place') : null;",
+  "what": "预试用把版本块的工作文件夹放在这一轮的文件夹外面（跑完不跟着删）",
+  "tests": [
+   "tests/smoke-work-place.test.ts"
+  ]
+ },
+ {
+  "id": "RA13-stand-in-without-tool-check",
+  "part": "safety",
+  "file": "scripts/lib/smoke-stand-in.mjs",
+  "find": "  if (launch !== null && launch.flags.length + launch.pairs.length + launch.empty.length === 0) fail(",
+  "replace": "  if (false) fail(",
+  "what": "版本的替身可以声明一个什么关工具参数都不查的启动样子：拦截器对这一版等于不查启动带不带工具",
+  "tests": [
+   "tests/smoke-pretrial-editions.test.ts"
+  ]
+ },
+ {
+  "id": "RE1-real-chat-without-realcount",
+  "part": "safety",
+  "file": "scripts/pretrial/edition-real.mjs",
+  "find": "  if (!standIn?.realCount) throw new Error(",
+  "replace": "  if (false) throw new Error(",
+  "what": "专属版没声明 realCount 也开了真聊：计数器不知道数什么，35 条的上限形同虚设，花的是用户的额度",
+  "tests": [
+   "tests/edition-real-chat.test.ts"
+  ]
+ },
+ {
+  "id": "RE2-zero-count-keeps-going",
+  "part": "safety",
+  "file": "scripts/pretrial/edition-real.mjs",
+  "find": "  if (turnsBack >= 1 && !(Number(calls) > 0)) return",
+  "replace": "  if (false) return",
+  "what": "第一句回来了计数还是 0 也不停：计数器没认出这一版的调用，验收接着花额度、没有上限",
+  "tests": [
+   "tests/edition-real-chat.test.ts"
+  ]
+ },
+ {
+  "id": "RE3-pretrial-opens-edition-real-chat",
+  "part": "safety",
+  "file": "scripts/lib/real-agent-refusal.mjs",
+  "find": "  if (!startedAsEditionAcceptance()) throw",
+  "replace": "  if (false) throw",
+  "what": "不查入口：预试用（或任何别的脚本）说一句\"为验收\"就能在隔离配置里开专属版的真聊",
+  "tests": [
+   "tests/edition-real-chat.test.ts"
+  ]
+ },
+ {
+  "id": "RE4-other-entry-passes-for-acceptance",
+  "part": "safety",
+  "file": "scripts/test-env/launch.mjs",
+  "find": "  const run = await prepareRun({ ...options, forAcceptance: false });",
+  "replace": "  const run = await prepareRun(options);",
+  "what": "测试环境把调用方给的\"为验收\"传进了隔离配置的门：别的入口能借它开专属版真聊",
+  "tests": [
+   "tests/edition-real-chat.test.ts"
+  ]
+ },
+ {
+  "id": "RE5-real-chat-without-for-acceptance",
+  "part": "safety",
+  "file": "scripts/lib/real-agent-refusal.mjs",
+  "find": "  if (forAcceptance !== true) throw",
+  "replace": "  if (false) throw",
+  "what": "门不再要求\"为验收\"：验收进程里任何一次真启动（没经过计数准备的那条路）都能起专属版的真 agent",
+  "tests": [
+   "tests/edition-real-chat.test.ts"
+  ]
+ },
+ {
+  "id": "RE6-counter-only-on-main-thread",
+  "part": "safety",
+  "file": "scripts/pretrial/edition-counter.mjs",
+  "find": "  Object.defineProperty(globalThis, '__softHeartsClaudeLaunch', { value: function claudeLaunch(file, args, options, launch) {",
+  "replace": "  void ({ value: function claudeLaunch(file, args, options, launch) {",
+  "what": "计数器只装在主线程：经启动线程起的 agent（应用的正常路径）一次也数不到",
+  "tests": [
+   "tests/edition-real-chat.test.ts"
+  ]
+ },
+ {
+  "id": "RE7-counter-only-on-launch-thread",
+  "part": "safety",
+  "file": "scripts/pretrial/edition-counter.mjs",
+  "find": "  childProcess.spawn = function spawn(file, args) {",
+  "replace": "  const unused = function spawn(file, args) {",
+  "what": "计数器只装在启动线程：主线程自己起的 agent 进程数不到",
+  "tests": [
+   "tests/edition-real-chat.test.ts"
+  ]
+ },
+ {
+  "id": "RE8-counter-misses-bypass",
+  "part": "safety",
+  "file": "scripts/pretrial/edition-counter.mjs",
+  "find": "    if (inHook === 0 && declared(file, args)) refuse('bypassed', file);\n",
+  "replace": "",
+  "what": "这一版的程序绕过启动钩子、直接在启动线程上起时照样放行：它的调用一次也数不到",
+  "tests": [
+   "tests/edition-real-chat.test.ts"
+  ]
+ },
+ {
+  "id": "RE9-counter-lets-foreign-agent",
+  "part": "safety",
+  "file": "scripts/pretrial/edition-counter.mjs",
+  "find": "    if (foreign(file, args)) refuse('foreign', file);\n    inHook++;",
+  "replace": "    inHook++;",
+  "what": "真聊验收里起了这一版没声明的 agent（比如 Claude Code）也放行：它花的额度不在计数里",
+  "tests": [
+   "tests/edition-real-chat.test.ts"
+  ]
+ },
+ {
+  "id": "RE10-realcount-line-unanchored",
+  "part": "safety",
+  "file": "scripts/lib/smoke-stand-in.mjs",
+  "find": "  if (!line.startsWith('^\\\\{')) fail(",
+  "replace": "  if (false) fail(",
+  "what": "真聊计数的正则可以不从行首认：她说的话里引用了那个样子也会被当成一次调用",
+  "tests": [
+   "tests/edition-real-chat.test.ts"
+  ]
+ },
+ {
+  "id": "RE11-realcount-line-wildcard",
+  "part": "safety",
+  "file": "scripts/lib/smoke-stand-in.mjs",
+  "find": "  if (/\\.[*+]|\\.\\{\\d*,\\}/.test(line)) fail(",
+  "replace": "  if (false) fail(",
+  "what": "真聊计数的正则可以用 .* 这类不限长的通配：一行里任何地方出现都算",
+  "tests": [
+   "tests/edition-real-chat.test.ts"
+  ]
+ },
+ {
+  "id": "RE12-trace-path-names-credentials",
+  "part": "safety",
+  "file": "scripts/lib/smoke-stand-in.mjs",
+  "find": " && !SECRET_WORD.test(part);",
+  "replace": ";",
+  "what": "痕迹清单可以指向凭据、登录文件（auth.json、.credentials.yaml）",
+  "tests": [
+   "tests/edition-real-chat.test.ts"
+  ]
+ },
+ {
+  "id": "RE13-acceptance-drives-without-stop",
+  "part": "safety",
+  "file": "scripts/pretrial/edition-real.mjs",
+  "find": "  return realEdition === true ? { stopCheck: uncountedStop } : {};",
+  "replace": "  return {};",
+  "what": "真聊验收驱动对话时不带\"计数为 0 就停\"：接线丢了，停的规则从来不被问到",
+  "tests": [
+   "tests/edition-real-chat.test.ts"
+  ]
+ },
+ {
+  "id": "SMI1-interposer-argv-cap-back-to-64",
+  "part": "safety",
+  "file": "scripts/lib/smoke-interposer.mjs",
+  "find": "    if (list.length > 128 || ",
+  "replace": "    if (list.length > 64 || ",
+  "what": "冒烟拦截器的参数上限回到 64：open 的 app-server（92 个参数）在隔离配置里被拒，冒烟和预试用到不了假程序",
+  "tests": [
+   "tests/smoke-interposer-editions.test.ts"
+  ]
+ },
+ {
+  "id": "SMI2-interposer-argv-uncapped",
+  "part": "safety",
+  "file": "scripts/lib/smoke-interposer.mjs",
+  "find": "    if (list.length > 128 || ",
+  "replace": "    if (list.length > 100000 || ",
+  "what": "冒烟拦截器不再限制参数个数：多塞参数的命令行也转给假程序（上限是拦截器少数几条硬边界之一）",
+  "tests": [
+   "tests/smoke-interposer-editions.test.ts"
   ]
  }
 ]

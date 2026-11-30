@@ -140,7 +140,7 @@ export function typedSendWorld(options: WorldOptions) {
       + `const claudeTasksOffered=()=>false,asksTestCommand=()=>false,immersiveDeveloperMode=false,testNotes=null;`
       // no-pet-ok: the next line defines the existing flag name the wiring source reads
       + `const isPet=false,settings={provider:{kind:'claude'},voice:{}},characterState=null,userProfilePanel=null;const replyPresentation={interrupt(){return null}};`
-      + `const crypto={randomUUID:()=>kind+'-'+(++state.ids)};const $=()=>input;const speech={stop(){},prewarm(){}};const syncBodyInputGate=()=>{},setChatBusy=()=>{},renderAttachments=()=>{};`
+      + `const crypto={randomUUID:()=>kind+'-'+(++state.ids)};const $=()=>input;const speech={stop(){},prewarm(){}};const greetingHold={flush(){}};const syncBodyInputGate=()=>{},setChatBusy=()=>{},renderAttachments=()=>{};`
       + `const window={desktop:{noteUserInput:()=>ports.note(),sharedAttachments:()=>ports.shared(),chat:v=>ports.chat(v)}};`
       + `const saveBeforeSend=()=>ports.save();const onStream=e=>{if(e.type==='error'&&activeChat===e.id)activeChat=null;};const uiText=t=>t;const sendGuard=guard;`
       + `${SEND};return {send:(...a)=>sendChat(...a),setActive:v=>{activeChat=v},active:()=>activeChat};`;

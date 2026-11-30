@@ -11,8 +11,13 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { USER_MANUALS } from '../shared/safety/handbook-docs';
+import { EDITION } from '../shared/foundation/edition.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+// Words that mark the development process on a page. Codex is a development tool here, unless it is this edition's own agent (open: the
+// pages name the agent the user talks to, e.g. docs/data-map.md's 「Codex 助手」); I-246 fourth shared batch.
+const EDITION_AGENT_NAMES = new Set(Object.values(EDITION.agents).flatMap(agent => [agent.name, agent.program]));
+const DEVELOPMENT_WORDS = ['Codex', 'Co-Authored-By'].filter(word => !EDITION_AGENT_NAMES.has(word));
 // The exporter is maintainer tooling and is not in the public snapshot, so that side is only checked where it exists (an untyped script, loaded by name).
 const exporterFile = '../scripts/release/export-public.mjs';
 const hasExporter = existsSync(path.join(root, 'scripts', 'release', 'export-public.mjs'));
@@ -52,7 +57,7 @@ test('a listed page carries no development process: no records, issue ids, dated
     [/\b20\d\d-\d\d-\d\d\b/, 'a date'],
     [/用户 ?20\d\d|user 20\d\d/i, 'a dated quote of the user'],
     [/[A-Za-z]:[\\/]Users[\\/]|%APPDATA%\\soft-hearts/, 'a local path'],
-    [/\b(?:Codex|Co-Authored-By)\b/, 'a development tool or commit trailer'],
+    [new RegExp(`\\b(?:${DEVELOPMENT_WORDS.join('|')})\\b`), 'a development tool or commit trailer'],
   ];
   for (const file of USER_MANUALS.keys()) {
     const lines = (await readFile(path.join(root, file), 'utf8')).split(/\r?\n/);

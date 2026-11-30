@@ -20,6 +20,19 @@ export { CLAUDE_OFFLINE_MESSAGE, CLAUDE_OFFLINE_RETRY_ATTEMPTS, claudeCallsInFli
 export type { ClaudeCallLimits, ClaudeTask, ClaudeUsage } from './claude';
 export { chatModelFallbackSettled, followClaudeCodeAfterRefusal, observeChatModelFallback } from './chat-model-fallback'; // I-222: the implied Opus refused
 export { ClaudeChatProcess } from './claude-process';
+// I-246 step 2: the chat socket (chat-slot/README.md): where the chat's program starts from, the board's checks, the Claude Code block.
+export { chatLaunch, chatLaunchOr, guardLine, launchEnvOption, leadingArguments, type ChatConversation, type ChatLaunch, type ChatSlot } from './chat-slot';
+// I-246 shared pieces, item 2: how an agent's program is found and started, by the agent the edition file plugs into a slot (agent-program/).
+export { agentEnvironment, agentPrograms, agentRunGate, commandShellLine, findAgentProgram, needsCommandShell, type AgentProgramEntry, type AgentProgramFound, type AgentProgramPlace } from './agent-program';
+// I-246 shared pieces, item 7: the chat agent's API key for an edition that talks to its interface directly (agent-key/; main process only).
+export { chatAgentKey, createChatAgentKey, registerAgentKeyHandlers, type AgentKeyStatus } from './agent-key';
+// I-246 step 4: the small-call socket (small-call/README.md): every one-off model call of the app; and the one outlet every turn's usage goes to.
+export { SMALL_CALL_NO_PICTURES, pluggedSmallCalls, provideSmallCalls, smallCall, smallCallsKeepWarm, type SmallCallBlock, type SmallCallTask, type SmallCallUsage } from './small-call';
+export { subscriptionWindow, type SubscriptionWindow } from './subscription-window'; // I-247 step 2
+export { USAGE_CALLS, observeTurnUsage, reportTurnUsage, type TurnUsageReport, type UsageCall } from './turn-usage';
+export { MODEL_SWITCH_WHYS, observeChatModelSwitch, reportChatModelSwitch, type ModelSwitchReport, type ModelSwitchWhy } from './model-switch'; // I-246 third batch
+export { chatUsageFromClaude } from './chat-slot/claude-code/usage';
+export type { ChatUsage } from './chat-slot/contract';
 export { PEER_DENIED_TOOLS, claudeSettingsArguments, lockedClaudeSettings } from './claude-settings';
 export { noteStreamKind, observeClaudeStreamKinds, unknownStreamKind, type ClaudeStreamKind } from './claude-stream-kinds';
 export { observeClaudeEnvironment } from './claude-env'; // 2026-11-25: a parent session's endpoint and credential names dropped (names only)
@@ -59,7 +72,7 @@ export { APP_REPLY_OPENING, FIXED_OPENING_MARKER, FIXED_TURN_REMINDER, FIXED_TUR
 export type { OpeningMode } from './reply-opening';
 export { ReplyRhythmHost } from './reply-rhythm-host';
 // Long chat: greeting, history, the host and prewarming the next process.
-export { GreetingArchive } from './long-chat/greeting';
+export { GreetingArchive, greetingArchiveWanted } from './long-chat/greeting';
 export type { Timed } from './long-chat/history';
 export { SessionRestartLog } from './long-chat/prewarm';
 // Prompt modules (I-023) and speak-only (I-098).

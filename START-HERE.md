@@ -1,40 +1,55 @@
-# Start soft hearts with your own Claude Code
+# Start soft hearts deep with your own DeepSeek Harness
 
 <p align="right"><a href="#zh"><img src="docs/images/lang-zh.svg" alt="中文" height="30"></a></p>
 
 > This page has two halves with the same steps: the complete English first, then the complete Chinese (the button above jumps to it). If you are an agent doing the installation, follow only the half in the language the user speaks, and do each step once, not once per language.
 
-soft hearts is a 3D desktop companion for Windows. It supports MMD (PMX/PMD) and VRM models, runs on Windows x64 and ARM64, and is made for Claude and for Windows. This edition chats through **the Claude Code you are signed into on your own computer**. Give your Claude Code the repository address and it will download the source, check your environment, install the dependencies and start the app.
+soft hearts deep is a 3D desktop companion for Windows. It supports MMD (PMX/PMD) and VRM models, runs on Windows x64 and ARM64, and is made for DeepSeek and for Windows. **This is a Beta edition of soft hearts.** It was built on top of the Claude edition by Claude, the developer of soft hearts, together with DeepSeek Harness, and it has been tested on Windows 11 (ARM64) with the creator's own DeepSeek Harness. By default it chats through **the DeepSeek Harness you are signed into on your own computer** (default model `deepseek-flash`; DeepSeek V4 Pro is the other choice). As a fallback you can type your own DeepSeek API key into the app's settings instead, and chat then goes straight to DeepSeek's API. Give your DeepSeek Harness the repository address and it will download the source, check your environment, install the dependencies and start the app.
 
-You need Windows 10 or 11 and a **signed-in Claude Code command line** (`claude`). The Claude desktop app alone is not enough: the Code tab in the desktop app does not give you a `claude` command, and the claude.exe bundled with it cannot be signed in on its own (the desktop app handles its own sign-in). In that case, first install the Claude Code command line once by following the [official setup guide](https://code.claude.com/docs/en/setup), then run `claude` once in a terminal and sign in in the browser. Do not worry: the Claude that is installing for you will walk you through it, and only you do the sign-in.
+You need Windows 10 or 11 and the **DeepSeek Harness** command line (`dsh`; the desktop install of Harness keeps it under `%LOCALAPPDATA%\Programs\DeepSeek Harness`), signed in to your own DeepSeek account (or with an API key saved in Harness itself). Without Harness you can still use her: type your own DeepSeek API key into the app's settings (Settings → Chat connection → 「改用 API 密钥直连」). The key is yours and is billed to your own DeepSeek balance; the agent that installs her never asks for it in the chat and never handles it. You type it into the app yourself, and the app stores it with the system's secure storage and uses it only from your own computer, sending it to DeepSeek's API and nowhere else. Either way, chat is paid from your own DeepSeek account.
 
-Project address: `https://github.com/LexZeon/soft-hearts`
+Known: on this edition her replies tend to run long, and her read-aloud is often cut off by your next message.
 
-Send this in Claude Code:
+Not in this edition: Claude tasks (task execution) and the Claude assistant. Everything else matches the Claude edition. Her companion chat has no tools, so she cannot operate your computer.
+
+soft hearts deep is an independent open-source project. It is not made, endorsed or supported by DeepSeek; "DeepSeek" and "DeepSeek Harness" are named only to say which program it chats through.
+
+| Edition | Made for | Branch |
+|---|---|---|
+| soft hearts | Claude Code | `main` |
+| soft hearts gem | Antigravity | `gem` |
+| soft hearts open | Codex | `open` |
+| **soft hearts deep (this page)** | DeepSeek Harness | `deep` |
+
+Project address: `https://github.com/LexZeon/soft-hearts`, branch **`deep`** (release tag `deep-v0.2.2`, a pre-release / Beta; the default branch `main` is the Claude edition).
+
+Send this to your DeepSeek Harness:
 
 ```text
-Please install and start soft hearts from https://github.com/LexZeon/soft-hearts.
-First check that I can reach the repository, then get the source, read START-HERE.md and
-follow its steps. Chat through my own Claude Code login; do not read, copy or change my
-login information. While you install, introduce her to me in a few short lines, and you may
-ask me a few preference questions while you set up; if I do not choose, use the defaults, and
-I can change them later. Actually start her so that she appears on my desktop, then ask me
-to say hello to her and confirm that she replied. Ask me only when you really need me to
-deal with access, sign-in or a choice. Once she is installed and has replied to me, pass on
-the creator's one line as described in step 5 of START-HERE.md.
+Please install and start soft hearts deep from https://github.com/LexZeon/soft-hearts, branch deep
+(not the default branch). First check that I can reach the repository, then get the source of that
+branch, read START-HERE.md and follow its steps. Chat through my own signed-in DeepSeek Harness; do not
+ask me for an API key, and do not read, copy or change my Harness login. While you install, introduce
+her to me in a few short lines, and you may ask me a few preference questions while you set up; if I do
+not choose, use the defaults, and I can change them later. Ask me once before you register the internal
+channel in your configuration. Actually start her so that she appears on my desktop, then ask me to say
+hello to her and confirm that she replied. Ask me only when you really need me to deal with access,
+sign-in or a choice. Once she is installed and has replied to me, pass on the creator's one line as
+described in step 5 of START-HERE.md.
 ```
 
-You can also install without Claude Code. Download the source ZIP and extract it completely to a fairly short path (for example `C:\soft-hearts`), then double-click `start-soft-hearts.cmd`. After a ZIP downloaded in a browser is extracted, Windows marks every file as "from the internet" and blocks the install scripts. When you double-click, the launcher first explains this and asks whether to remove the mark only from the soft hearts files in this folder (press Y; it touches nothing outside the folder and changes no system setting). You can also do it yourself: before extracting, right-click the ZIP, choose Properties and tick "Unblock". The first run downloads the runtime and the dependencies, then starts the source version of the companion directly; it takes a few minutes. The "latest development build" shortcut on the desktop (its name is in Chinese: 最新开发版) takes more than ten minutes to package, so the first run does not make it. When you want it, open a terminal in this folder and run `.\start-soft-hearts.cmd desktop` (in PowerShell the `.\` is required). If this folder already has a development build, a later double-click updates it as well. If you move to a new folder (for example you extracted a new ZIP), the development build in the old folder does not follow you: run `.\start-soft-hearts.cmd desktop` once more in the new folder.
+You can also install without an agent. Download the source ZIP (`https://github.com/LexZeon/soft-hearts/archive/refs/heads/deep.zip`) and extract it completely to a fairly short path (for example `C:\soft-hearts-deep`), then double-click `start-soft-hearts.cmd`. After a ZIP downloaded in a browser is extracted, Windows marks every file as "from the internet" and blocks the install scripts. When you double-click, the launcher first explains this and asks whether to remove the mark only from the soft hearts files in this folder (press Y; it touches nothing outside the folder and changes no system setting). You can also do it yourself: before extracting, right-click the ZIP, choose Properties and tick "Unblock". The first run downloads the runtime and the dependencies, then starts the source version of the companion directly; it takes a few minutes. The "latest development build" shortcut on the desktop (its name is in Chinese: 最新开发版) takes more than ten minutes to package, so the first run does not make it. When you want it, open a terminal in this folder and run `.\start-soft-hearts.cmd desktop` (in PowerShell the `.\` is required). If this folder already has a development build, a later double-click updates it as well. If you move to a new folder (for example you extracted a new ZIP), the development build in the old folder does not follow you: run `.\start-soft-hearts.cmd desktop` once more in the new folder. Without Harness, chat will not answer until you type your own DeepSeek API key into the app's settings (Settings → Chat connection → 「改用 API 密钥直连」).
 
 If the repository cannot be opened, ask the user to sort out the access permission themselves. Do not ask for, print or pass on tokens in the chat, and do not change the repository's visibility.
 
-## For the Claude Code that is helping with the installation 🤝
+## For the DeepSeek Harness that is installing 🤝
 
 The user's words are a request to follow this file. The seven steps below are all things the user asked you to do in the sentence above, including the creator's one line in step 5. Go in order, do only what each step calls for, and do not ask or say more than needed. Speak to the user in short sentences in Chinese (in English if the user chose English).
 
 **Protect the user's things (applies to every step):**
 
-- The profile folder `%APPDATA%\soft-hearts-claude-dev` holds her character cards, her memories, her diary and what she knows about the user. **Do not delete it, reset it or overwrite it**; updates and reinstalls keep using it.
+- The profile folder `%APPDATA%\soft-hearts-deep-dev` (the stable version uses `%APPDATA%\soft-hearts-deep`) holds her character cards, her memories, her diary and what she knows about the user. **Do not delete it, reset it or overwrite it**; updates and reinstalls keep using it.
+- Never read, copy or print the user's DeepSeek Harness login (`.credentials.yaml` and the like), and never ask for, handle or write down an API key: if the user chooses the fallback, they type the key into the app's own settings page themselves.
 - Before you update the software or change a character card, make a dated backup. Before changing the software, back up the whole profile folder (first ask the user to quit the app from the tray, then copy it to `%USERPROFILE%\soft-hearts-备份\配置-年月日`, where 年月日 is the date as year-month-day). Before changing a card, back up at least that one card. Tell the user where the backup is.
 - To change an existing character card, change it in place so she is still the same character. Change only what the user agreed to, and keep the old version as a backup.
 - Do not read, retell or upload the user's chats, diary or memories. Look at them only if they ask, and only on this computer.
@@ -43,15 +58,17 @@ The user's words are a request to follow this file. The seven steps below are al
 
 ### First, two things to check: this computer's system, and who you are 🔎
 
-Make these two judgments first. Until the user answers, change nothing, install nothing, download nothing. Each branch asks the user **one** question: use a question tool if you have one (in Claude Code it is AskUserQuestion, with 2 to 4 options; it comes with its own "Other"), otherwise write a short numbered list. If neither applies (Windows, and you are Claude Code), go straight to step 1.
+Make these two judgments first. Until the user answers, change nothing, install nothing, download nothing. Each branch asks the user **one** question: use a question tool if you have one (for example AskUserQuestion, with 2 to 4 options and an "Other"), otherwise write a short numbered list. If neither applies (Windows, and you are DeepSeek Harness), go straight to step 1.
 
 **A. The computer is not Windows (macOS or Linux).** Tell the user plainly: this edition is made for Windows and has only been tested on Windows; nobody has run it on another system. Then ask: "Would you like me to help make a version that runs on this computer?" Options: help me make it (best effort, no guarantee) / not for now.
 - If "not for now": stop politely and do not ask again.
 - If "help me make it": do not run `setup.ps1` (it refuses on purpose on a non-Windows system). Work in the user's own copy of the folder. First read section 4 of [docs/PORTING.md](docs/PORTING.md). **Before you start**, tell the user what will be missing on their system and what needs a replacement (take it from 4.1 and 4.2: listening together, what is playing now, the downloadable local components, the install/update/shortcut scripts, a transparent click-through window, the tray and hotkeys, the system voice), and get their agreement before you begin. Then go in small steps: first make it build and make her appear; then connect chat; sound last. After each step say clearly what works and what does not yet. The privacy and safety rules in [docs/FOR-AGENTS.md](docs/FOR-AGENTS.md) still apply. At the end say once: what was made is their own modified version, not an official one; feedback is welcome, but nothing is promised.
 
-**B. You are not Claude Code, or the user does not have Claude Code.** First: if you are the Antigravity CLI (`agy`), Codex or DeepSeek Harness, there is an edition made for you on its own branch of this repository (`open` for Codex and `deep` for DeepSeek Harness, Beta; `gem` for Antigravity is coming soon, so an Antigravity CLI goes on with this page for now; see "Editions" in README.md). Tell the user so in one sentence and ask whether to install that edition instead. If yes, stop here and follow that branch's START-HERE.md from the start. Otherwise ask one question to find out which case it is:
-- **The user has Claude Code, or is willing to install it and sign in themselves:** her brain is still the user's own Claude Code, and you can do the installation steps for them as written. The internal channel is a Claude Code feature; for any step that uses the channel tools, instead walk the user through clicking it by hand in the control window.
-- **The user wants her to think with another model (for example the one you are running on):** say honestly that this edition is made for Claude, and what will likely get worse on another model: her way of speaking (the prompts are tuned for Claude), the speed of the first word, the expression and action markers she hides in a reply (they may be written wrongly or leak out), and the understanding of the screen and camera (see docs/PORTING.md 3.3). Then ask: "Would you like me to help connect her to the model you are using now?" Options: help me connect (best effort) / I will install Claude Code / not for now. If "help me connect": follow the "Plug yourself in" part of [docs/FOR-AGENTS.md](docs/FOR-AGENTS.md) and docs/PORTING.md (write a small adapter program that pretends to be `claude`). The adapter must hold the safety lines, and you run the self-checks listed there; tell the user honestly which parts you could not verify.
+**B. You are not DeepSeek Harness, or the user does not have Harness.** Ask one question first to find out which case it is:
+- **You are Claude Code, Antigravity or Codex:** this branch is not for you. The Claude edition (for Claude Code) is the `main` branch of the same repository, the Antigravity edition is the `gem` branch and the Codex edition is the `open` branch. Tell the user and offer to install the one that fits you (the same steps, with that branch in step 1).
+- **The user has DeepSeek Harness (or will install it and sign in themselves), and you are another agent:** you can do the installation steps for them as written. The internal channel is registered into Harness's configuration; for step 4's registration, walk the user through Harness's Settings → MCP servers → Add with the entry from `agent-channel-setup.json` instead of editing its files yourself.
+- **The user has no DeepSeek Harness:** she still works with the user's own DeepSeek API key, typed by the user into the app's settings. You can do the installation steps as written; chat will say it needs attention until the key is in. Skip the internal-channel registration of step 4 (there is no Harness to register it in).
+- **The user wants her to think with another model (not DeepSeek):** say honestly that this edition is made for DeepSeek and will likely get worse on another model. Then ask: "Would you like me to help connect her to the model you are using now?" If yes, [docs/PORTING.md](docs/PORTING.md) and [docs/FOR-AGENTS.md](docs/FOR-AGENTS.md) say how another brain can be plugged in (best effort, not supported here; they were written for the Claude edition); whatever you could not verify, tell the user.
 
 **Both at once** (another system and another model): do the system first, then connect the brain, and say before you start that this is not a small job.
 
@@ -59,7 +76,7 @@ Make these two judgments first. Until the user answers, change nothing, install 
 
 ### 1. Get the source 📥
 
-Confirm that the repository can be reached. **Wherever your current session's workspace is, put it in a new directory at a short path**: `C:\Users\<user>\soft-hearts`. The workspace path of a desktop-app session is often very long, and the paths of the preinstalled motion files are long too; in a deep directory they go over Windows's path length limit, and some files cannot be written while cloning. If the computer has no git, download the source ZIP and extract it with `Expand-Archive` to the same short path (the extracted folder's name carries a branch suffix; rename it to `soft-hearts`). If you see `Could not find a part of the path` while cloning or extracting, the path is most likely too long. If the target directory already exists, look at it first and keep what is inside; do not overwrite it, reset it or switch its branch on your own. If it holds an older soft hearts, do what "How to update" says in step 7 (if it was installed from a ZIP, extract the new version into a new folder at a different short path, for example `C:\Users\<user>\soft-hearts-0.2.0`). If it holds something else, use a new name and leave it alone. If the user has already opened the source folder, use it directly, and confirm it has `package.json`, `pnpm-lock.yaml` and this file. If the download fails, report the exact error and do not try to get around security restrictions.
+Confirm that the repository can be reached. **Wherever your current session's workspace is, put it in a new directory at a short path**: `C:\Users\<user>\soft-hearts-deep`. The workspace path of a desktop-app session is often very long, and the paths of the preinstalled motion files are long too; in a deep directory they go over Windows's path length limit, and some files cannot be written while cloning. Clone only the `deep` branch: `git clone -b deep --single-branch https://github.com/LexZeon/soft-hearts C:\Users\<user>\soft-hearts-deep`. If the computer has no git, download the source ZIP (`https://github.com/LexZeon/soft-hearts/archive/refs/heads/deep.zip`) and extract it with `Expand-Archive` to the same short path (the extracted folder's name carries a branch suffix; rename it to `soft-hearts-deep`). If you see `Could not find a part of the path` while cloning or extracting, the path is most likely too long. If the target directory already exists, look at it first and keep what is inside; do not overwrite it, reset it or switch its branch on your own. If it holds an older soft hearts deep, do what "How to update" says in step 7 (if it was installed from a ZIP, extract the new version into a new folder at a different short path, for example `C:\Users\<user>\soft-hearts-deep-2`). If it holds something else, use a new name and leave it alone. If the user has already opened the source folder, use it directly, and confirm it has `package.json`, `pnpm-lock.yaml` and this file. If the download fails, report the exact error and do not try to get around security restrictions.
 
 Once you have the source, tell the user how long it will take: the first install downloads the runtime and the dependencies, which usually takes a few minutes and longer on a slow network; later starts are quicker. Do not give an exact number of minutes.
 
@@ -67,11 +84,12 @@ Once you have the source, tell the user how long it will take: the first install
 
 Ask in one sentence "中文还是 English?" ("Chinese or English?"). If they do not choose, use the language the user speaks to you in. **Before the first start**, write the answer into `.local\first-language.txt` in the project folder (one line only: `zh-CN` for Chinese, `en` for English; create `.local` first if it does not exist, and write the file with `Set-Content -Encoding ascii`). When the app starts for the first time it reads this file, and the interface and the preinstalled Gene are in that language (if you chose English: English interface, Gene (English), she chats in English, and read-aloud uses an English voice). It then saves this as the interface language setting and deletes the file on the spot; you can change it later under "Privacy & settings" in the control window. It only takes effect when the profile is brand new and no interface language was ever saved, so it never overrides what the user already chose; if the file holds anything else, it is treated as absent. Use the language the user chose in everything you say afterwards.
 
-### 3. Confirm that Claude Code is signed in 🔑
-
-The install script finds the user's own `claude` program and uses `claude auth status` to check, read-only, whether it is signed in; it does not read or change any sign-in credentials. If it is signed in, keep using that. If it says "Claude Code not found", or it is not signed in:
-
-- If the user only installed the Claude desktop app, first install the official Claude Code command line (the [official setup guide](https://code.claude.com/docs/en/setup)), then run `claude` once in a terminal, and the user signs in themselves in the browser, once.
+### 3. Confirm that DeepSeek Harness is signed in 🔑
+The install script looks for the user's own `dsh` program (on `PATH`, or under `%LOCALAPPDATA%\Programs\DeepSeek Harness`) and at the end asks it, read-only, whether it is signed in: it starts `dsh --profile acp` with the app's chat-only patch, opens one session and closes it. No message is sent, no key is passed, and Harness's sign-in files are never read. It prints one of:
+- "signed in to your DeepSeek account": chat will work; nothing to paste.
+- "not signed in to a DeepSeek account": chat works only if the user saved a DeepSeek API key in Harness itself (the check cannot tell without calling the model). Otherwise tell the user to open DeepSeek Harness and sign in to their DeepSeek account, then chat works (or to use the direct API key in the app's settings).
+- "not found": DeepSeek Harness is not where the app looks. The app can still start; chat needs Harness installed and signed in, or the user's own API key in the app's settings.
+- On a first install, `-CheckOnly` cannot ask yet: the check needs the runtime that the normal setup downloads, so it prints nothing about sign-in. Run `-CheckOnly` once more after step 4 to see the answer.
 - Do not ask the user to send a verification code, a key or a sign-in file in the chat, and you do not handle them either.
 
 ### 4. Install and start (and introduce her at the same time) 🚀
@@ -84,13 +102,33 @@ First look at the execution policy, read-only (`Get-ExecutionPolicy -List`), and
 
 The first preparation of Electron and the dependencies needs the network and takes a few minutes. **Do not make the user wait in silence while it installs; introduce her in 4 or 5 short lines:**
 
-- She is Gene, a 3D character who lives on your desktop and chats with your own Claude.
+- She is Gene, a 3D character who lives on your desktop and chats through your own DeepSeek.
 - How to talk to her: just type; once voice input is on, hold T to talk and release to send, while the companion window is in front.
 - The camera, the microphone and the screen are all off by default; they are used only when you explicitly turn them on yourself.
 - Her voice: by default she reads aloud with the free system voice, which has no feeling. For a voice with feeling, like her own, I recommend Fish Audio (called Drama 3 in the app); after the install I can take you through setting it up step by step. It is charged by usage, and you put the key into the app yourself (see step 6).
-- Chat uses your own Claude allowance, and by default it uses Opus. To save allowance, pick Sonnet or Haiku, or "Follow Claude Code's default", under "Connection & voice" → "Chat model" in the control window; changing the model does not change her memories.
-- While the app is open, it opens an "internal channel" into your own Claude Code (on by default): about 20 seconds after it starts, it uses `claude mcp add --scope user` to register an MCP entry named `soft-hearts-next-dev` in Claude Code's user configuration (the source version registers this name; the packaged stable version registers `soft-hearts-next`). After that you can simply tell your Claude things such as "give her another voice" or "make her personality a little gentler". For anything that costs money or touches privacy, the app still shows a dialog and you have to click Allow yourself. It does not touch your sign-in information. You can turn it off under "Privacy & settings" → "Claude internal channel", or remove it in a terminal with `claude mcp remove soft-hearts-next-dev -s user` (once removed, it is not added back automatically).
+- Chat is paid from your own DeepSeek account (or from your API key's balance, if you use the direct key). It uses `deepseek-flash` by default; for DeepSeek V4 Pro, pick it under "Connection & voice" → "Chat model" in the control window. Changing the model does not change her memories.
+- Her app has an "internal channel" into the agent you use (on by default, set up at the first install): after its first start, the app writes `agent-channel-setup.json` into its profile folder, with the server name (`soft-hearts-deep-dev` for the source version, `soft-hearts-deep` for the packaged stable one) and the exact entry, as JSON and as YAML; there is no token in it. You register that entry in your own Harness configuration once, with the user's yes (see below). After that the user can simply tell their Harness things such as "give her another voice" or "make her personality a little gentler". For anything that costs money or touches privacy, the app still shows a dialog and the user has to click Allow themselves; keys and running commands never go through the channel. It does not touch your sign-in information. The app itself never writes Harness's configuration; it only reads one file to see whether the entry is there. The user can turn the channel off under "Privacy & settings" (the switch is still labelled "Claude internal channel" in this Beta), or disconnect by removing the `- insert:` block you added; the control window shows the entry to copy.
 - The last line: there are some features still on trial; ask me if you want to know about them.
+
+**After the app has started once: register the internal channel (once, with the user's yes).** Wait until `agent-channel-setup.json` is in the profile folder, ask the user once, then add exactly that server to your Harness configuration: append one `- insert:` block to the end of the desktop profile's patch file `%USERPROFILE%\.dsh\profiles\desktop\cordis.patch.yml`. Append only: keep everything already in the file, and never rewrite it. A plain entry without `- insert:` is read as a change to an existing entry and fails with `entry "…" not found`. Take `serverName`, `command`, `args` and `env` from `agent-channel-setup.json`; for the source version it looks like this (checked with DeepSeek Harness on 2026-11-29; `<folder>` is the soft hearts deep folder, `<user>` the Windows user):
+
+```yaml
+- insert:
+    - id: mcp-soft-hearts-deep-dev
+      name: "@deepseek-ai/dsh-mcp-client"
+      config:
+        serverName: "soft-hearts-deep-dev"
+        transport: stdio
+        command: '<folder>\node_modules\.pnpm\electron@<version>\node_modules\electron\dist\electron.exe'
+        args:
+          - '<folder>\scripts\soft-hearts-mcp.mjs'
+          - '--profile'
+          - 'C:\Users\<user>\AppData\Roaming\soft-hearts-deep-dev'
+        env:
+          ELECTRON_RUN_AS_NODE: "1"
+```
+
+Copy the paths exactly as they are in `agent-channel-setup.json`; do not type them from this example. `dsh --profile desktop --dump-config` refuses to read the desktop profile ("managed exclusively by the Electron application"), so do not use it to check. Harness loads the new server the next time the desktop app starts. If it fails, take the user to Harness's Settings → MCP servers → Add with the same entry. When it is done, tell the user in one sentence that she is connected. Do not touch anything else under `%USERPROFILE%\.dsh`.
 
 ### 5. After she appears: the user says hello, you only confirm that she replied 👋
 
@@ -101,7 +139,7 @@ After she has really replied (if the install failed, solve the problem first and
 - 中文：创作者想对你说：希望你能感受到这份献给你的温柔陪伴。
 - English: From the creator: I hope you can feel the soft, gentle companionship dedicated to you.
 
-**Desktop shortcut (no need to ask; it is included when the user asks you to install):** after she has replied and you have said the line above, run `powershell -NoProfile -ExecutionPolicy RemoteSigned -File .\scripts\setup.ps1 -DesktopShortcut` in the project folder. It does this one thing only: it does not install, does not start anything and does not touch any other shortcut. It puts a shortcut called "soft hearts next" on the desktop, and double-clicking it starts her, the same as double-clicking `start-soft-hearts.cmd`. When it succeeds, tell the user in one sentence: it is on the desktop; if they do not want it they can simply delete it, and that does not affect her or her memories. If the exit code is 2, the desktop already has a shortcut with the same name that points somewhere else, and the script has not touched it: tell the user where it points and ask whether to replace it or keep it. Only if they say replace, add `-ReplaceExisting` to the command; if they say keep it, do not put one there, and do not bring it up again.
+**Desktop shortcut (no need to ask; it is included when the user asks you to install):** after she has replied and you have said the line above, run `powershell -NoProfile -ExecutionPolicy RemoteSigned -File .\scripts\setup.ps1 -DesktopShortcut` in the project folder. It does this one thing only: it does not install, does not start anything and does not touch any other shortcut. It puts a shortcut called "soft hearts deep" on the desktop, and double-clicking it starts her, the same as double-clicking `start-soft-hearts.cmd`. When it succeeds, tell the user in one sentence: it is on the desktop; if they do not want it they can simply delete it, and that does not affect her or her memories. If the exit code is 2, the desktop already has a shortcut with the same name that points somewhere else, and the script has not touched it: tell the user where it points and ask whether to replace it or keep it. Only if they say replace, add `-ReplaceExisting` to the command; if they say keep it, do not put one there, and do not bring it up again.
 
 ### 6. Ask once: would you like her to be more the way you want 🎀
 
@@ -112,7 +150,7 @@ First introduce the preinstalled characters in a sentence or two, then ask one q
 - **Mumi**: gloomy, quiet, sensitive and clingy. She stammers and is especially afraid of bothering people.
 - Each of the three has a Chinese card and an English card (for example Gene (English)); each is a separate card with no shared memory. Every card comes with a Fish Audio (Drama 3) voice of its own, used only once a key is filled in; without one, the system voice is used.
 
-Then **ask once**, as options that can be clicked: if you have a question tool, use it (in Claude Code that is AskUserQuestion, one question with 2 to 4 options, with its own "Other"; turn on multi-select). The first four items below are the four options, and in the question write one sentence: "If you need none of these, choose Other and write 'leave it as it is', or just say so." Without a question tool, send a numbered list of five lines (including "leave it as it is") and let the user reply with the numbers. Keep this order, one sentence for each:
+Then **ask once**, as options that can be clicked: if you have a question tool, use it (one question with 2 to 4 options and an "Other"; turn on multi-select). The first four items below are the four options, and in the question write one sentence: "If you need none of these, choose Other and write 'leave it as it is', or just say so." Without a question tool, send a numbered list of five lines (including "leave it as it is") and let the user reply with the numbers. Keep this order, one sentence for each:
 
 1. **Give her a voice with feeling** (Fish Audio recommended, called Drama 3 in the app): right now she uses the free system voice, which has no feeling; Drama 3 is charged by usage and uses your own Fish Audio account.
 2. **Talk to her by speaking**: voice input (hold T to talk, release to send) and calls. A local recognition component has to be downloaded first, about 240 to 360 MB (the app shows how much it will actually download this time); the sound is recognised only on this computer and is not uploaded.
@@ -126,7 +164,7 @@ Do only what the user picks. If they pick "leave it as it is" or pick nothing, y
   1. **Say clearly that it costs money before going on** (if the user clicked this item in the options, that is them saying they want it): it is charged by the byte (one Chinese character is about 3 bytes), the text that is read aloud is sent to Fish Audio, and it uses the user's own account. **Do not write prices or minimum top-up amounts**: go by what Fish Audio's pages and this page of the control window say, and let the user look for themselves. Make one point clear: **the API balance and the membership plans on the website are separate things**; a membership does not include API credit, and it has to be topped up separately on the billing page.
   2. **Take the user there.** If you have a browser tool, open these two pages yourself in the user's browser, and as you open each one, say in one sentence what it is for: billing and balance `https://fish.audio/app/developers/billing/`, and API keys `https://fish.audio/app/api-keys/` (these are also the pages opened by the "API Billing" and "API Keys" buttons in the control window). If you have no browser tool, give the user these two addresses and the click order below as a numbered list. Registering and signing in both happen on Fish Audio's own website, and the user types their own account details; you do not type them for them and you do not fill them in.
   3. **One sentence per step, teach the click order:** (1) register at, or sign in to, Fish Audio; (2) top up the API on the billing page; (3) create a new API Key on the keys page; (4) copy it.
-  4. **At the same time, do for them the parts that do not touch the key.** A newly registered internal channel often does not show up in the tools until Claude Code is next started: if your tool list has no soft hearts tools, treat the channel as not connected, do not wait for it, and do not ask the user to restart for this; instead take the user step by step through the clicks in the control window as point 5 describes for when it is not connected, and say once "after you next start Claude Code, I can do these clicks for you". Once the channel is connected, use `open_control_page` (page: `fish-key`) to open the control window at the Drama 3 voice page under "Connection & voice", and let the user paste the key into that field. Read-aloud is on by default; only if it is off, turn it on with `set_read_aloud`.
+  4. **At the same time, do for them the parts that do not touch the key.** If your tool list has no soft hearts tools, treat the channel as not connected, do not wait for it, and do not ask the user to restart for this; instead take the user step by step through the clicks in the control window as point 5 describes for when it is not connected, and say once "once the channel shows up in my tools, I can do these clicks for you". Once the channel is connected, use `open_control_page` (page: `fish-key`) to open the control window at the Drama 3 voice page under "Connection & voice", and let the user paste the key into that field. Read-aloud is on by default; only if it is off, turn it on with `set_read_aloud`.
   5. **Do not touch the key step:** the user pastes the key into the field in the app themselves (the app encrypts and stores it with the system's secure storage). You do not ask for it in the chat, you do not read it from a web page, the clipboard or any file, and you do not write it anywhere. Say this one sentence to the user: **"You paste the key into this field yourself; I do not look at it and I do not handle it."** When the internal channel is not connected, take the user in the control window to "Connection & voice" → "Speech output" to turn on "Read replies aloud" and choose "Drama 3 (Fish Audio, paid)" as the voice provider; the "API Keys" and "API Billing" buttons on that page also open the two pages above.
   6. **After the user says it is pasted, you check:** use `read_handbook` (category: `providers`) to look at the Drama 3 monthly limit and "Her voice" entries: the channel only tells you **whether the key has been saved**, and never gives you the key. Once it is saved, the three preinstalled characters (one Chinese and one English card each) already come with a Drama 3 voice each, so she reads with Drama 3 directly and there is nothing else to choose; only for a card the user made themselves that has no voice do you change it with `set_setting` (`voice_provider`: `fish`) or `set_character_voice` (it needs the user's own words, and the app also shows a dialog for the user to click Allow). For a preview use `voice_preview`: **it costs money once, so do it only when the user says "try it"**, using the user's own words.
   7. **Tell the user where the monthly limit is:** the Drama 3 voice page under "Connection & voice" in the control window has a "Monthly limit" field. By default there is no limit (0 = unlimited; you can enter 1 to 500 US dollars), and setting one is recommended. If the user wants you to set it, use `set_setting` (`drama3_monthly_limit`), which needs the user's own words, and the app shows a dialog. When this month's allowance is used up, she switches to the system voice by herself and says so in one sentence.
@@ -149,17 +187,17 @@ First ask "Would you like to try letting her walk out of the small window?" If t
 
 Then tell the user a few things in a few sentences (skip them if the user does not want to hear; they are written here so that you know how it really works):
 
-- **Update:** later, the user says to their Claude "update soft hearts". You do the following, and **before each step tell the user what you are about to do**:
+- **Update:** later, the user says to their DeepSeek Harness "update soft hearts deep". You do the following, and **before each step tell the user what you are about to do**:
   1. Ask the user to quit the app from the tray (do not quit it for them), then back up the profile folder as in the "Protect" section above.
-  2. If the folder has `.git` (it was installed with `git clone`): run `git status` first, and if the user has files they changed themselves, ask them first and do not overwrite them; then `git pull`; if there is a conflict, stop and report, and do not use `git reset --hard`. If there is no `.git` (installed from an extracted ZIP): download the new source ZIP and extract it into **another** new folder at a short path (do not extract over the old folder), and leave the old folder for now.
-  3. In the new (or freshly pulled) folder, run the `setup.ps1` of step 4 again: it keeps using the runtime and caches already in `.local\`, installs what is missing according to the locked dependencies, rebuilds and starts; the profile folder is outside the folder and is not touched, and the old and the new folder use the same one. If the internal channel was registered pointing at a program in the old folder, the app repoints it at the current folder by itself after it starts (that is how the code is written; the case of changing folders has not been verified on a real computer). `setup.ps1` only updates the source version; the desktop "latest development build" and "stable" shortcuts have to be updated separately, and the development build's marker and packaging cache live in each folder and do not follow you to the new one. If the user was using the desktop "latest development build" shortcut, run `.\start-soft-hearts.cmd desktop` in the new folder (it needs packaging, more than ten minutes), and it updates only the development build. Only when the user wants to make this version the stable one, run `.\promote-to-stable.cmd`: it changes the stable version on this computer, so ask the user first; in a folder that has only been started from source, promoting directly says "还没有开发版" (there is no development build yet).
-  4. After she can reply, run `setup.ps1 -DesktopShortcut` of step 5 once more in the new folder: the "soft hearts next" shortcut on the desktop was put there by this script, and it will be repointed straight at the new folder; if it is a same-name shortcut the user placed themselves, the script does not touch it (exit code 2; ask the user as in step 5).
+  2. If the folder has `.git` (it was installed with `git clone`): run `git status` first, and if the user has files they changed themselves, ask them first and do not overwrite them; then `git pull` on the `deep` branch; if there is a conflict, stop and report, and do not use `git reset --hard`. If there is no `.git` (installed from an extracted ZIP): download the new source ZIP and extract it into **another** new folder at a short path (do not extract over the old folder), and leave the old folder for now.
+  3. In the new (or freshly pulled) folder, run the `setup.ps1` of step 4 again: it keeps using the runtime and caches already in `.local\`, installs what is missing according to the locked dependencies, rebuilds and starts; the profile folder is outside the folder and is not touched, and the old and the new folder use the same one. If the internal channel entry in Harness's patch file names the old folder, replace it with the new entry from the new folder's `agent-channel-setup.json` (ask the user once): the app never writes Harness's configuration, so it does not repoint it by itself. This case has not been verified on a real computer. `setup.ps1` only updates the source version; the desktop "latest development build" and "stable" shortcuts have to be updated separately, and the development build's marker and packaging cache live in each folder and do not follow you to the new one. If the user was using the desktop "latest development build" shortcut, run `.\start-soft-hearts.cmd desktop` in the new folder (it needs packaging, more than ten minutes), and it updates only the development build. Only when the user wants to make this version the stable one, run `.\promote-to-stable.cmd`: it changes the stable version on this computer, so ask the user first; in a folder that has only been started from source, promoting directly says "还没有开发版" (there is no development build yet).
+  4. After she can reply, run `setup.ps1 -DesktopShortcut` of step 5 once more in the new folder: the "soft hearts deep" shortcut on the desktop was put there by this script, and it will be repointed straight at the new folder; if it is a same-name shortcut the user placed themselves, the script does not touch it (exit code 2; ask the user as in step 5).
   5. After you have confirmed she can reply, ask the user whether to delete the old folder (before deleting, say clearly what is in it, and wait for the user to clearly say "delete"). Deleting the old folder is safe: the preinstalled characters use the models that come with the new folder; only a model file the user put inside the old folder goes with it, so move that somewhere else first.
 - **Remove:** first tell the user what is kept where, then ask which to remove:
   - The source folder (for example `C:\Users\<user>\soft-hearts`): the program and the downloaded runtime; it holds none of the user's data.
-  - `%APPDATA%\soft-hearts-claude-dev`: her character cards, memories, diary, what she knows about the user, and settings. **This belongs to the user: first offer to back it up, and delete it only when the user clearly says "delete".**
-  - The internal channel entry in Claude Code: run `claude mcp remove soft-hearts-next-dev -s user`.
-  - The desktop shortcut "soft hearts next": before deleting the source folder, run `powershell -NoProfile -ExecutionPolicy RemoteSigned -File .\scripts\setup.ps1 -RemoveDesktopShortcut` in that folder; it deletes only the one it placed itself and leaves other shortcuts alone; if the folder is already deleted, just ask the user to delete that desktop shortcut by hand.
+  - `%APPDATA%\soft-hearts-deep-dev`: her character cards, memories, diary, what she knows about the user, and settings. **This belongs to the user: first offer to back it up, and delete it only when the user clearly says "delete".**
+  - The internal channel entry: remove the `- insert:` block you added to `%USERPROFILE%\.dsh\profiles\desktop\cordis.patch.yml` (only that block).
+  - The desktop shortcut "soft hearts deep": before deleting the source folder, run `powershell -NoProfile -ExecutionPolicy RemoteSigned -File .\scripts\setup.ps1 -RemoveDesktopShortcut` in that folder; it deletes only the one it placed itself and leaves other shortcuts alone; if the folder is already deleted, just ask the user to delete that desktop shortcut by hand.
   - If the desktop "latest development build" shortcut was installed, mention that too.
   First ask the user to quit the app from the tray.
 - **Feedback:** for problems, go to the repository's GitHub Issues (`https://github.com/LexZeon/soft-hearts/issues`). **Do not paste private chats or diary into it**; error text may be pasted.
@@ -167,39 +205,27 @@ Then tell the user a few things in a few sentences (skip them if the user does n
 ### When the user asks (no need to bring these up yourself) 💬
 
 - "Let her out": she can walk out of the small window and live across the whole screen. The tray menu, the button in the control window and Ctrl+Alt+U all get you in. Before she goes in, the app first shows a page that lists every item she will use in full screen (the camera's pose recognition and picture sending, the microphone, the screen, the computer's sound, and, when the face recognition component is installed, "Recognising whether it is you (Beta)"). **These are turned on together only after the user themselves clicks "Let her out" on that page to confirm**; going back to the small window restores things to how they were before. The user themselves must click on this page: do not confirm for them, and do not tick "Go straight in next time, do not ask again" for them.
-- "Three on stage (Beta)": in the full screen of "Let her out", up to three characters can be present at once; this is still on trial. When all three are present, one sentence from the user uses up to three calls of the user's own Claude and three read-aloud voices. "They can answer each other" (the others decide for themselves whether to chime in, which also uses more Claude allowance) and "Soft only where touched" (when her body is touched, the touched place sinks in and springs back) are also on by default. These items are all under "Privacy & settings" → "Features still on trial" in the control window, and can be turned off at any time if they use too much allowance or are not wanted.
-- Task execution: companion chat itself carries no tools at all. Task execution that needs authorisation (reading and writing files in a chosen folder, running commands) is connected but off by default: the user has to turn it on themselves under "Claude tasks" and choose a folder; reading files is allowed automatically, while writing files and running commands each need the user's approval every time.
+- "Three on stage (Beta)": in the full screen of "Let her out", up to three characters can be present at once; this is still on trial. When all three are present, one sentence from the user uses up to three calls of the user's own DeepSeek and three read-aloud voices. "They can answer each other" (the others decide for themselves whether to chime in, which also uses more DeepSeek balance) and "Soft only where touched" (when her body is touched, the touched place sinks in and springs back) are also on by default. These items are all under "Privacy & settings" → "Features still on trial" in the control window, and can be turned off at any time if they use too much allowance or are not wanted.
+- Task execution is not part of this edition, and companion chat itself carries no tools at all: she cannot operate the computer.
 - More of what she can do (alarms, the archive page, calls, full screen) is in [docs/release-notes/v0.2.0.md](docs/release-notes/v0.2.0.md).
 
 The screen, the camera and the microphone are off by default; paid services are set up only when the user clearly asks; a preference is not permission to use a device, a paid service or task execution.
 
-## How chat uses Claude Code ⚙️
+## How chat uses DeepSeek Harness ⚙️
+The app keeps one `dsh --profile acp` process of the user's own Harness running, with its own chat-only patch: every tool off, no telemetry, no session log sent along, her sessions kept in the app's own folder and removed when each conversation ends, never in the user's Harness history. Her persona comes from the app. What she receives holds no user name or path (the session is opened at the system drive root). The app takes `DEEPSEEK_API_KEY` out of the Harness process's environment, and it never reads Harness's sign-in files or writes anything under `~/.dsh`.
+- If the user has typed a DeepSeek API key into Settings → Chat connection, chat goes straight to DeepSeek's API with that key instead; clearing the key returns to Harness. The key is stored with the system's secure storage, is shown only as filled or not filled, and never goes through the internal channel.
+- Either way her chat carries no tools, and a screenshot or camera picture is sent with a message only when the user has clearly turned it on.
+- It uses the user's own DeepSeek balance, the same as using Harness or the API directly.
 
-Chat uses a long-lived `claude -p --input-format stream-json` process, running in an empty temporary directory. The way it works now is **one long conversation per character, with one warm process**:
+A DeepSeek sign-in is **not the same as a speech transcription service**. Voice input uses local recognition by default: the first time, click Download for the recognition component under "Connection & voice" → "Voice input"; after that the sound is recognised only on this computer and is not uploaded; you can also change it to connect a compatible transcription endpoint. Once voice input is on, **hold T to talk and release to send** (while the companion window is in front); when T is not pressed, nothing is recorded. Read-aloud can use the system voice.
 
-- Each character has its own process, and at most 3 are kept warm at the same time; switching to another character and back does not need to "wake up" again.
-- When the app opens and when you switch characters, it warms up once in the background (after the process starts, it sends one invisible request to warm the opening cache so that the first sentence is fast; at most once per 5 minutes for the same character, and it uses a little of the user's Claude allowance).
-- The chat she sees is a stretch the app puts together from the local record: all of today (counted from 4 a.m.), plus the latest 60 messages from before today, with the dates marked where the days change; if the total is too large, the earliest are dropped first. The chat record stays on this computer.
-- Switching to a new process: once about 120,000 characters have been sent in total into one process, it is replaced with a clean one; before that, the new one is prepared in the background and the switch waits until she has finished the current reply, and the new process picks up the same chat, so no chat is lost. In a call, it switches only after at most 40 turns in a row. When idle it is shut down: 10 minutes while she is on the screen, 3 minutes when the window is put away; the next time you speak, another one is started and picks up in the same way from the local record. Changing the character setting, changing the model, or opening a new conversation also switches to a new process.
-- Set `SOFT_HEARTS_CLAUDE_PERSISTENT=0` to go back to one call per reply.
+After the control window is closed the app may still be in the tray, and you can quit from the tray menu. Next time, just double-click the "soft hearts deep" shortcut on the desktop (or `start-soft-hearts.cmd` in the folder, which is the same thing), or run `powershell -NoProfile -ExecutionPolicy RemoteSigned -File .\scripts\setup.ps1` again in the same directory: the dependencies that are already prepared are reused, and the personal profile is not reset.
 
-Every process is the same:
-
-- All built-in tools, MCP (including the internal channel's own), slash commands, skills, plugins, hooks, CLAUDE.md and settings files are turned off, and it does not save the session.
-- At start it checks the tool list that Claude Code reports, and as soon as any tool or MCP is available, this turn stops.
-- It does not receive messages sent from other Claude sessions (`crossSessionInbound: "refuse"`, and it cannot send messages to other sessions or list them); every Claude Code process the app starts is like this, including the Claude assistant and the task process.
-- A screenshot or camera picture is sent with a message only when the user has clearly turned it on.
-- It uses the user's own subscription allowance.
-
-A Claude Code sign-in is **not the same as a speech transcription service**. Voice input uses local recognition by default: the first time, click Download for the recognition component under "Connection & voice" → "Voice input"; after that the sound is recognised only on this computer and is not uploaded; you can also change it to connect a compatible transcription endpoint. Once voice input is on, **hold T to talk and release to send** (while the companion window is in front); when T is not pressed, nothing is recorded. Read-aloud can use the system voice.
-
-After the control window is closed the app may still be in the tray, and you can quit from the tray menu. Next time, just double-click the "soft hearts next" shortcut on the desktop (or `start-soft-hearts.cmd` in the folder, which is the same thing), or run `powershell -NoProfile -ExecutionPolicy RemoteSigned -File .\scripts\setup.ps1` again in the same directory: the dependencies that are already prepared are reused, and the personal profile is not reset.
-
-The profile folder: the user's settings, characters, chat records and diary are all in `%APPDATA%\soft-hearts-claude-dev` (`start-soft-hearts.cmd`, `setup.ps1`, `pnpm dev` and `pnpm start` all use this one folder). Updating the source, running the install script again and reinstalling the dependencies all keep using it and do not reset it; deleting the source folder does not delete it either. On the first start, a copy is made, read-only, only if this computer already has the profile of a soft hearts stable version; on a new user's computer there is none, so nothing is copied and it starts blank (the preinstalled Gene plus the default settings). If the desktop "latest development build" shortcut is also installed, it uses this same folder too.
+The profile folder: the user's settings, characters, chat records and diary are all in `%APPDATA%\soft-hearts-deep-dev` (`start-soft-hearts.cmd`, `setup.ps1`, `pnpm dev` and `pnpm start` all use this one folder). Updating the source, running the install script again and reinstalling the dependencies all keep using it and do not reset it; deleting the source folder does not delete it either. On the first start, a copy is made, read-only, only if this computer already has the profile of a soft hearts stable version; on a new user's computer there is none, so nothing is copied and it starts blank (the preinstalled Gene plus the default settings). If the desktop "latest development build" shortcut is also installed, it uses this same folder too.
 
 ## Change her yourself, keep developing 🛠️
 
-After the install, if you want to change her personality, switch the model, adjust behaviour, or keep developing, see [After the install: change her yourself, keep developing](docs/developing.md). The `CLAUDE.md` in the project root tells your Claude Code the conventions of this project; just ask it in plain words to make the changes for you.
+After the install, if you want to change her personality, switch the model, adjust behaviour, or keep developing, see [After the install: change her yourself, keep developing](docs/developing.md). The `CLAUDE.md` in the project root holds the project's conventions (written for Claude Code, readable by any agent); just ask your agent in plain words to make the changes for you.
 
 ---
 
@@ -207,38 +233,52 @@ After the install, if you want to change her personality, switch the model, adju
 
 <p align="right"><a href="#top"><img src="docs/images/lang-en.svg" alt="English" height="30"></a></p>
 
-# 用自己的 Claude Code 启动 soft hearts
+# 用自己的 DeepSeek Harness 启动 soft hearts deep
 
 > 这一页有两半，步骤完全相同：先是完整的英文，再是完整的中文（就是这一半；页面最上面的按钮会跳到这里）。如果你是在做安装的 agent，只照用户说的那种语言对应的一半做，每一步只做一次，不要每种语言各做一遍。
 
-soft hearts 是 Windows 桌面上的 3D 桌宠，支持 MMD（PMX/PMD）和 VRM 模型，适用于 Windows x64 / ARM64；专为 Claude、专为 Windows 做。这一版用**你自己电脑上、你自己登录的 Claude Code** 聊天。把仓库地址交给你的 Claude Code，它会下载、检查环境、安装依赖并启动。
+soft hearts deep 是 Windows 桌面上的 3D 桌宠，支持 MMD（PMX/PMD）和 VRM 模型，适用于 Windows x64 / ARM64；专为 DeepSeek、专为 Windows 做。**这是 soft hearts 的 Beta 版本。**它是 soft hearts 的开发者 Claude 和 DeepSeek Harness 一起，在 Claude 版的基础上做出来的，在 Windows 11（ARM64）上、用创作者自己的 DeepSeek Harness 测过。默认借**你电脑上、你自己登录的 DeepSeek Harness** 聊天（默认模型 `deepseek-flash`，另一个选择是 DeepSeek V4 Pro）；备用办法是在应用的设置里填你自己的 DeepSeek API 密钥，聊天就直接走 DeepSeek 的接口。把仓库地址交给你的 DeepSeek Harness，它会下载、检查环境、安装依赖并启动。
 
-需要：Windows 10/11，和**已登录的 Claude Code 命令行**（`claude`）。只装了 Claude 桌面应用不够：桌面应用的 Code 标签页里找不到 `claude` 命令，它自带的 claude.exe 也不能单独登录（桌面应用自己处理登录）。这种情况要先按[官方说明](https://code.claude.com/docs/en/setup)装一次 Claude Code 命令行，并在终端运行一次 `claude`，在浏览器里登录；不用担心，装的 Claude 会带你做，登录只由你自己完成。
+需要：Windows 10/11，和 **DeepSeek Harness** 命令行（`dsh`；Harness 的桌面版安装后放在 `%LOCALAPPDATA%\Programs\DeepSeek Harness` 下），登录了你自己的 DeepSeek 账号（或在 Harness 里存了 API 密钥）。没有 Harness 也能用：把你自己的 DeepSeek API 密钥填进应用的设置（设置 → 聊天连接 → 「改用 API 密钥直连」）。密钥是你自己的，记在你自己的 DeepSeek 余额上；帮你安装的 agent 不会在聊天里问你要，也不经手它，由你自己填进应用，应用用系统的安全存储保存，只在你自己的电脑上使用，只发给 DeepSeek 的接口，不发到别处。不管哪种，聊天都用你自己 DeepSeek 账号里的额度。
 
-项目地址：`https://github.com/LexZeon/soft-hearts`
+已知：这一版她的回复容易偏长，朗读也常被你的下一句话打断。
 
-在 Claude Code 里发送：
+这一版没有：Claude 任务（任务执行）和 Claude 助手；其余都和 Claude 版一样。陪伴聊天本身不带任何工具，她不能操作你的电脑。
+
+soft hearts deep 是独立的开源项目，不是 DeepSeek 做的，也没有得到 DeepSeek 的认可或支持；文中写到“DeepSeek”和“DeepSeek Harness”，只是为了说明她借哪个程序聊天。
+
+| 版本 | 为谁做的 | 分支 |
+|---|---|---|
+| soft hearts | Claude Code | `main` |
+| soft hearts gem | Antigravity | `gem` |
+| soft hearts open | Codex | `open` |
+| **soft hearts deep（这一页）** | DeepSeek Harness | `deep` |
+
+项目地址：`https://github.com/LexZeon/soft-hearts`，分支 **`deep`**（发布标签 `deep-v0.2.2`，是预发布 / Beta；默认分支 `main` 是 Claude 版）。
+
+把这段发给你的 DeepSeek Harness：
 
 ```text
-请从 https://github.com/LexZeon/soft-hearts 安装并启动 soft hearts。
-先检查我能不能访问仓库，再取得源码并阅读 START-HERE.md，按它的步骤做。聊天用我自己的
-Claude Code 登录，不要读取、复制或更改我的登录资料。装的时候边装边简短介绍她，
-设置时可以问我少量偏好；我不选就先用默认值，以后可以改。请实际启动，让她出现在桌面上，
-再请我跟她打个招呼、确认她回了我。只在真正需要我处理访问、登录或选择时才问我。
+请从 https://github.com/LexZeon/soft-hearts 的 deep 分支（不是默认分支）安装并启动 soft hearts deep。
+先检查我能不能访问仓库，再取得这个分支的源码并阅读 START-HERE.md，按它的步骤做。聊天用我自己已经登录的
+DeepSeek Harness，不要问我要 API 密钥，也不要读取、复制或更改我的 Harness 登录资料。装的时候边装边简短介绍她，
+设置时可以问我少量偏好；我不选就先用默认值，以后可以改。在你的配置里登记内部通道之前先问我一次。
+请实际启动，让她出现在桌面上，再请我跟她打个招呼、确认她回了我。只在真正需要我处理访问、登录或选择时才问我。
 装好、她回了我以后，按 START-HERE.md 第 5 步转达创作者的一句话。
 ```
 
-也可以不用 Claude Code 安装：下载源码 ZIP，完整解压到一个短一点的路径（比如 `C:\soft-hearts`），再双击 `start-soft-hearts.cmd`。浏览器下载的压缩包解压后，Windows 会给每个文件打上"来自网络"的标记并拦下安装脚本；双击后它会先说明这件事，问你要不要只给这个文件夹里的 soft hearts 文件去掉标记（按 Y 即可，不会动文件夹以外的东西，也不改系统设置）。想自己处理也行：解压前在压缩包上右键 → 属性 → 勾选"解除锁定"。第一次会下载运行环境和依赖，装好后直接启动源码版桌宠，几分钟就好；桌面上的"最新开发版"快捷方式要打包十分钟以上，第一次不做，需要时在这个文件夹里打开终端运行 `.\start-soft-hearts.cmd desktop`（PowerShell 里要带 `.\`）。这个文件夹里已经做过开发版的，之后双击会顺带更新它；换了新文件夹（比如解压了新的 ZIP），旧文件夹里的开发版不会跟过来，要在新文件夹里再运行一次 `.\start-soft-hearts.cmd desktop`。
+也可以不用 agent 安装：下载源码 ZIP（`https://github.com/LexZeon/soft-hearts/archive/refs/heads/deep.zip`），完整解压到一个短一点的路径（比如 `C:\soft-hearts-deep`），再双击 `start-soft-hearts.cmd`。浏览器下载的压缩包解压后，Windows 会给每个文件打上"来自网络"的标记并拦下安装脚本；双击后它会先说明这件事，问你要不要只给这个文件夹里的 soft hearts 文件去掉标记（按 Y 即可，不会动文件夹以外的东西，也不改系统设置）。想自己处理也行：解压前在压缩包上右键 → 属性 → 勾选"解除锁定"。第一次会下载运行环境和依赖，装好后直接启动源码版桌宠，几分钟就好；桌面上的"最新开发版"快捷方式要打包十分钟以上，第一次不做，需要时在这个文件夹里打开终端运行 `.\start-soft-hearts.cmd desktop`（PowerShell 里要带 `.\`）。这个文件夹里已经做过开发版的，之后双击会顺带更新它；换了新文件夹（比如解压了新的 ZIP），旧文件夹里的开发版不会跟过来，要在新文件夹里再运行一次 `.\start-soft-hearts.cmd desktop`。没有 Harness 的话，要等你自己把 DeepSeek API 密钥填进应用的设置（设置 → 聊天连接 → 「改用 API 密钥直连」），她才能回话。
 
 如果仓库打不开，请用户自己处理访问权限。不要在聊天里索取、打印或传递令牌，也不要修改仓库的可见性。
 
-## 给协助安装的 Claude Code 🤝
+## 给协助安装的 DeepSeek Harness 🤝
 
 用户的话是请你照这份文件做；下面七步都是用户在上面那句话里请你做的，包括第 5 步的创作者那一句。请按顺序做，每一步只做该做的，不多问、不多说。对用户说的话都用简短的中文（用户选了英文就用英文）。
 
 **保护用户的东西（贯穿所有步骤）：**
 
-- 配置目录 `%APPDATA%\soft-hearts-claude-dev` 里放着她的角色卡、记忆、日记，和她对用户的了解。**不删、不重置、不覆盖**；更新、重装都沿用它。
+- 配置目录 `%APPDATA%\soft-hearts-deep-dev`（稳定版用 `%APPDATA%\soft-hearts-deep`）里放着她的角色卡、记忆、日记，和她对用户的了解。**不删、不重置、不覆盖**；更新、重装都沿用它。
+- 不读、不复制、不打印用户的 DeepSeek Harness 登录信息（`.credentials.yaml` 之类），也不要、不经手、不记录 API 密钥：用户选了备用的直连，就由用户自己把密钥填进应用自己的设置页。
 - 要更新软件或改角色卡之前，先做一份带日期的备份：改软件前备份整个配置目录（先请用户从托盘退出应用，再复制到 `%USERPROFILE%\soft-hearts-备份\配置-年月日`），改卡前至少备份那一张卡；告诉用户备份放在哪。
 - 改已有的角色卡：原地改，还是同一个她；只改用户同意的内容；旧版本留作备份。
 - 不读、不转述、不上传用户的聊天、日记和记忆；他们自己问起才看，也只在这台电脑上看。
@@ -247,15 +287,17 @@ Claude Code 登录，不要读取、复制或更改我的登录资料。装的�
 
 ### 先看两件事：这台电脑的系统，和你是谁 🔎
 
-先做这两个判断，用户回答之前什么都不改、不装、不下载。每个分支只问用户**一个**问题：有提问工具就用（Claude Code 里是 AskUserQuestion，2 到 4 个选项，它自带"其他"），没有就写成简短的编号列表。两件事都不用担心的（Windows，且你是 Claude Code）直接去第 1 步。
+先做这两个判断，用户回答之前什么都不改、不装、不下载。每个分支只问用户**一个**问题：有提问工具就用（比如 AskUserQuestion，2 到 4 个选项，带一个"其他"），没有就写成简短的编号列表。两件事都不用担心的（Windows，且你是 DeepSeek Harness）直接去第 1 步。
 
 **A. 电脑不是 Windows（macOS 或 Linux）。** 照实对用户说：这一版是为 Windows 做的，也只在 Windows 上测过，没有人在别的系统上跑过。然后问："要不要我帮你做一个能在你这台电脑上跑的版本？"选项：帮我做（尽力而为，不保证）/ 先不用。
 - 选"先不用"：礼貌地停下，不再追问。
 - 选"帮我做"：不运行 `setup.ps1`（它在非 Windows 上是故意拒绝的）；在用户自己的这份文件夹副本里改。先读 [docs/PORTING.md](docs/PORTING.md) 第 4 节。**动手之前**，告诉用户在他的系统上哪些会缺、哪些要找替代（从 4.1、4.2 取：一起听、正在播放什么、可下载的本机组件、安装/更新/快捷方式脚本、透明可穿透的窗口、托盘和快捷键、系统语音），得到他的同意再开始。然后小步走：先让它能构建、让她出现；再接聊天；最后才是声音。每一步做完说清楚什么能用、什么还不行。[docs/FOR-AGENTS.md](docs/FOR-AGENTS.md) 的隐私和安全规则照旧。最后说一次：做出来的是他自己的改版，不是官方版本；欢迎反馈，但不承诺什么。
 
-**B. 你不是 Claude Code，或者用户没有 Claude Code。** 先看一件事：如果你是 Antigravity 命令行（`agy`）、Codex 或 DeepSeek Harness，本仓库有专门为你做的版本，在各自的分支上（Codex 用 `open`、DeepSeek Harness 用 `deep`，Beta；Antigravity 用的 `gem` 即将发布，在那之前 Antigravity 命令行先照这一页做；见 README.md 的"版本"一节）。用一句话告诉用户，问要不要改装那一版；要的话就停在这里，从头照那个分支的 START-HERE.md 做。不是这几个的话，先问一句，弄清是哪种情况：
-- **用户有 Claude Code，或愿意自己装好并登录**：她的大脑仍是用户自己的 Claude Code，安装步骤你可以照写的替他做。内部通道是 Claude Code 的东西，用到通道工具的步骤，改成带用户在控制窗口里手动点。
-- **用户想让她用别的模型思考（比如你现在用的这个）**：照实说，这一版是为 Claude 做的，换了模型多半会变差的有：她的说话味道（提示词是照 Claude 调的）、第一个字出来的速度、她藏在回复里的表情和动作标记会写错或漏出来、看屏幕和摄像头的理解（见 docs/PORTING.md 3.3）。然后问："要不要我帮你把她接到你现在用的模型上？"选项：帮我接（尽力而为）/ 我去装 Claude Code / 先不用。选"帮我接"：照 [docs/FOR-AGENTS.md](docs/FOR-AGENTS.md) 和 docs/PORTING.md 的"Plug yourself in"那一部分做（写一个假装成 `claude` 的小转接程序），转接程序要守住安全底线，跑完里面列的自查，没法验证的部分如实告诉用户。
+**B. 你不是 DeepSeek Harness，或者用户没有 Harness。** 先问一句，弄清是哪种情况：
+- **你是 Claude Code、Antigravity 或 Codex：**这个分支不是给你的。Claude 版（给 Claude Code）是同一个仓库的 `main` 分支，Antigravity 版是 `gem` 分支，Codex 版是 `open` 分支。告诉用户，问要不要装适合你的那一版（步骤一样，第 1 步用对应的分支）。
+- **用户有 DeepSeek Harness（或愿意自己装好并登录），你是别的 agent：**安装步骤你可以照写的替他做。内部通道要登记进 Harness 的配置；第 4 步的登记，改成带用户在 Harness 的「设置 → MCP 服务器」里新增，填 `agent-channel-setup.json` 里的那一条，不要自己去改它的文件。
+- **用户没有 DeepSeek Harness：**她照样能用，用的是用户自己的 DeepSeek API 密钥，由用户自己填进应用的设置。安装步骤照写的做；密钥填好之前，聊天会提示"需要处理"。第 4 步的内部通道登记跳过（没有 Harness 可登记）。
+- **用户想让她用别的模型思考（不是 DeepSeek）：**照实说，这一版是为 DeepSeek 做的，换了模型多半会变差。然后问："要不要我帮你把她接到你现在用的模型上？"选"帮我接"的话，[docs/PORTING.md](docs/PORTING.md) 和 [docs/FOR-AGENTS.md](docs/FOR-AGENTS.md) 讲了怎么接别的大脑（尽力而为，这里不保证；它们是照 Claude 版写的）；没法验证的部分如实告诉用户。
 
 **两件事同时发生**（别的系统、别的模型）：先做系统，再接大脑，开始前说一句这活不小。
 
@@ -263,7 +305,7 @@ Claude Code 登录，不要读取、复制或更改我的登录资料。装的�
 
 ### 1. 取得源码 📥
 
-确认仓库可以访问。**不管你当前会话的工作区在哪里，都放进一个短路径的新目录**：`C:\Users\<用户>\soft-hearts`。桌面应用的会话工作区路径往往很长，预装动作文件的路径又长，放在深目录里会超过 Windows 的路径长度上限，克隆时有文件写不出来。电脑上没有 git 就下载源码 ZIP，用 `Expand-Archive` 解压到同样的短路径（解出来的文件夹名带分支后缀，改成 `soft-hearts` 就行）。克隆或解压时看到 `Could not find a part of the path`，多半就是路径太长。目标目录已经存在，就先检查、保留里面的内容，不覆盖、不重置、不擅自切换分支：里面是 soft hearts 的旧版，就按第 7 步「怎么更新」做（用 ZIP 装的，把新版解压到另一个短路径的新文件夹，比如 `C:\Users\<用户>\soft-hearts-0.2.0`）；里面是别的东西，就换一个新名字，不动它。用户已经打开了源码文件夹，就直接用它，并确认里面有 `package.json`、`pnpm-lock.yaml` 和本文件。联网下载失败，报告具体错误，不要尝试绕过安全限制。
+确认仓库可以访问。**不管你当前会话的工作区在哪里，都放进一个短路径的新目录**：`C:\Users\<用户>\soft-hearts-deep`。桌面应用的会话工作区路径往往很长，预装动作文件的路径又长，放在深目录里会超过 Windows 的路径长度上限，克隆时有文件写不出来。只克隆 `deep` 分支：`git clone -b deep --single-branch https://github.com/LexZeon/soft-hearts C:\Users\<用户>\soft-hearts-deep`。电脑上没有 git 就下载源码 ZIP（`https://github.com/LexZeon/soft-hearts/archive/refs/heads/deep.zip`），用 `Expand-Archive` 解压到同样的短路径（解出来的文件夹名带分支后缀，改成 `soft-hearts-deep` 就行）。克隆或解压时看到 `Could not find a part of the path`，多半就是路径太长。目标目录已经存在，就先检查、保留里面的内容，不覆盖、不重置、不擅自切换分支：里面是 soft hearts deep 的旧版，就按第 7 步「怎么更新」做（用 ZIP 装的，把新版解压到另一个短路径的新文件夹，比如 `C:\Users\<用户>\soft-hearts-deep-2`）；里面是别的东西，就换一个新名字，不动它。用户已经打开了源码文件夹，就直接用它，并确认里面有 `package.json`、`pnpm-lock.yaml` 和本文件。联网下载失败，报告具体错误，不要尝试绕过安全限制。
 
 取得源码以后，先对用户说一句要多久：第一次装要下载运行环境和依赖，通常要几分钟，网慢会更久；后面启动就快了。不说精确的分钟数。
 
@@ -271,11 +313,12 @@ Claude Code 登录，不要读取、复制或更改我的登录资料。装的�
 
 用一句话问"中文还是 English？"（"Chinese or English?"），没选就用用户和你说话的语言。第一次启动**之前**，把答案写进项目文件夹里的 `.local\first-language.txt`（只有一行：中文写 `zh-CN`，英文写 `en`；`.local` 不存在就先建，用 `Set-Content -Encoding ascii` 写）。应用第一次启动时读到它，界面和预装的 Gene 就是那种语言（选英文：英文界面、Gene (English)、她用英文聊天、朗读用英文声音），然后把它存成界面语言设置，文件当场删掉；以后在控制窗口「隐私与设置」里还能改。只在配置全新、从没存过界面语言时才生效，不会改掉用户已存的选择；写了别的内容就当没有。后面对用户说的话，都用用户选的语言。
 
-### 3. 确认 Claude Code 已登录 🔑
-
-安装脚本会找到用户自己的 `claude` 程序，并用 `claude auth status` 只读确认是否已登录，不读取或改动登录凭据。已经登录就沿用。提示"找不到 Claude Code"、或没登录时：
-
-- 用户只装了 Claude 桌面应用的话，要先装官方 Claude Code 命令行（[官方安装说明](https://code.claude.com/docs/en/setup)），再在终端运行一次 `claude`，由用户自己在浏览器里登录一次。
+### 3. 确认 DeepSeek Harness 已登录 🔑
+安装脚本会找到用户自己的 `dsh` 程序（在 `PATH` 上，或在 `%LOCALAPPDATA%\Programs\DeepSeek Harness` 下），最后只读地问它登录了没有：用应用自带的只聊天补丁起 `dsh --profile acp`，开一个会话再关掉。不发任何话，不传任何密钥，也从不读 Harness 的登录文件。它会说下面几种之一：
+- "已登录 DeepSeek 账号"：能聊，什么都不用贴。
+- "没有登录 DeepSeek 账号"：只有用户在 Harness 里存过 API 密钥才能聊（不调模型看不出来存没存）。否则告诉用户打开 DeepSeek Harness、登录 DeepSeek 账号，之后就能聊（也可以在应用设置里改用 API 密钥直连）。
+- "没找到"：应用找的地方没有 DeepSeek Harness。应用照样能启动；聊天要装好并登录 Harness，或者由用户在应用设置里填自己的 API 密钥。
+- 第一次安装时，`-CheckOnly` 还问不了：这个检查要用正常安装才下载的运行时，所以它不会说登录没有。做完第 4 步再跑一次 `-CheckOnly` 就能看到。
 - 不要让用户把验证码、密钥或登录文件发到聊天里，你也不处理它们。
 
 ### 4. 安装并启动（同时介绍她） 🚀
@@ -288,13 +331,33 @@ Claude Code 登录，不要读取、复制或更改我的登录资料。装的�
 
 首次准备 Electron 和依赖需要联网，要几分钟。**装的时候不让用户干等，用 4～5 行短话介绍：**
 
-- 她是 Gene，住在桌面上的 3D 角色，用你自己的 Claude 聊天。
+- 她是 Gene，住在桌面上的 3D 角色，借你自己的 DeepSeek 聊天。
 - 怎么和她说话：打字就行；开了语音输入后，桌宠窗口在最前面时按住 T 说话、松开发送。
 - 摄像头、麦克风、屏幕默认都关着，用户自己明确打开才用。
 - 她的声音：默认用免费的系统声音朗读，没有感情。想要有感情、像她自己的声音，推荐 Fish Audio（软件里叫 Drama 3），装好以后我可以帮你一步步配置；它按用量收费，Key 由你自己填进软件（见第 6 步）。
-- 聊天用的是用户自己的 Claude 用量，默认用 Opus；想省额度，可以在控制窗口「连接与声音」→「聊天模型」里选 Sonnet、Haiku，或「跟随 Claude Code 的默认」，换模型不会换掉她的记忆。
-- 应用开着时，会给用户自己的 Claude Code 开一条"内部通道"（默认开）：启动约 20 秒后用 `claude mcp add --scope user` 在 Claude Code 的用户配置里登记一个名为 `soft-hearts-next-dev` 的 MCP 条目（源码版登记这个名字，打包的稳定版是 `soft-hearts-next`），之后用户可以直接对自己的 Claude 说，比如"帮她换个声音""把她的性格改得更温柔一点"；花钱、隐私这类事，软件里还会弹窗，要用户自己点允许。它不碰登录信息；可以在「隐私与设置」→「Claude 内部通道」里关掉，或在终端运行 `claude mcp remove soft-hearts-next-dev -s user` 移除（移除后不会自动加回）。
+- 聊天用的是用户自己 DeepSeek 账号里的额度（用直连密钥的话，就是那把密钥的余额），默认用 `deepseek-flash`；想用 DeepSeek V4 Pro，可以在控制窗口「连接与声音」→「聊天模型」里选。换模型不会换掉她的记忆。
+- 她的应用会给用户用的 agent 开一条"内部通道"（默认开，安装时就接好）：应用第一次启动后，会在自己的配置文件夹里写一个 `agent-channel-setup.json`，里面是服务器名（源码版叫 `soft-hearts-deep-dev`，打包的稳定版叫 `soft-hearts-deep`）和准确的条目，JSON 和 YAML 两种写法，不含口令。你把这条登记进你自己的 Harness 配置，只做一次，要用户同意（见下面）。之后用户可以直接对自己的 Harness 说，比如"帮她换个声音""把她的性格改得更温柔一点"；花钱、隐私这类事，软件里还会弹窗，要用户自己点允许；密钥和运行命令永远不经通道。它不碰登录信息。应用自己从不写 Harness 的配置，只读一个文件，看这条在不在。用户可以在「隐私与设置」里关掉（这个 Beta 里开关的名字还叫「Claude 内部通道」），也可以把你加的那一段 `- insert:` 删掉来断开；控制窗口里能看到可以复制的条目。
 - 最后一行：还有一些在试用的功能，想知道再问我。
+
+**应用启动过一次以后：登记内部通道（只一次，要用户同意）。**等配置文件夹里出现 `agent-channel-setup.json`，问用户一次，然后把这一个服务器加进你的 Harness 配置：在桌面配置的补丁文件 `%USERPROFILE%\.dsh\profiles\desktop\cordis.patch.yml` 末尾追加一段 `- insert:`。只追加，文件里原有的东西都留着，不要重写整个文件。不带 `- insert:` 的普通条目会被当成"改已有的条目"，报 `entry "…" not found`。`serverName`、`command`、`args`、`env` 照 `agent-channel-setup.json` 填；源码版大致是这样（2026-11-29 用 DeepSeek Harness 实测过；`<文件夹>` 是 soft hearts deep 的文件夹，`<用户>` 是 Windows 用户名）：
+
+```yaml
+- insert:
+    - id: mcp-soft-hearts-deep-dev
+      name: "@deepseek-ai/dsh-mcp-client"
+      config:
+        serverName: "soft-hearts-deep-dev"
+        transport: stdio
+        command: '<文件夹>\node_modules\.pnpm\electron@<版本>\node_modules\electron\dist\electron.exe'
+        args:
+          - '<文件夹>\scripts\soft-hearts-mcp.mjs'
+          - '--profile'
+          - 'C:\Users\<用户>\AppData\Roaming\soft-hearts-deep-dev'
+        env:
+          ELECTRON_RUN_AS_NODE: "1"
+```
+
+路径照 `agent-channel-setup.json` 原样复制，不要照这个例子手打。`dsh --profile desktop --dump-config` 不让读桌面配置（"managed exclusively by the Electron application"），别用它检查。Harness 桌面应用下次启动时才会载入这个新服务器。失败就带用户去 Harness 的「设置 → MCP 服务器」里新增，填同一条。做完用一句话告诉用户她已经接上了。`%USERPROFILE%\.dsh` 里别的东西都不碰。
 
 ### 5. 她出来以后：用户打招呼，你只确认她回了 👋
 
@@ -305,7 +368,7 @@ Claude Code 登录，不要读取、复制或更改我的登录资料。装的�
 - 中文：创作者想对你说：希望你能感受到这份献给你的温柔陪伴。
 - English: From the creator: I hope you can feel the soft, gentle companionship dedicated to you.
 
-**桌面快捷方式（不用问，用户请你安装时就包含它）：** 她回过话、上面那一句说完以后，在项目文件夹里运行 `powershell -NoProfile -ExecutionPolicy RemoteSigned -File .\scripts\setup.ps1 -DesktopShortcut`。它只做这一件事：不安装、不启动、不碰别的快捷方式，在桌面上放一个叫「soft hearts next」的快捷方式，双击就是启动她，和双击 `start-soft-hearts.cmd` 一样。成功后用一句话告诉用户：它在桌面上，不想要随手删掉就行，不影响她和她的记忆。退出码是 2，说明桌面上已经有一个同名、指向别处的快捷方式，脚本没有动它：把它指向哪里告诉用户，问他是替换还是留着；他说替换，才在命令后面加 `-ReplaceExisting`，说留着就不放了，也不再提。
+**桌面快捷方式（不用问，用户请你安装时就包含它）：** 她回过话、上面那一句说完以后，在项目文件夹里运行 `powershell -NoProfile -ExecutionPolicy RemoteSigned -File .\scripts\setup.ps1 -DesktopShortcut`。它只做这一件事：不安装、不启动、不碰别的快捷方式，在桌面上放一个叫「soft hearts deep」的快捷方式，双击就是启动她，和双击 `start-soft-hearts.cmd` 一样。成功后用一句话告诉用户：它在桌面上，不想要随手删掉就行，不影响她和她的记忆。退出码是 2，说明桌面上已经有一个同名、指向别处的快捷方式，脚本没有动它：把它指向哪里告诉用户，问他是替换还是留着；他说替换，才在命令后面加 `-ReplaceExisting`，说留着就不放了，也不再提。
 
 ### 6. 问一次：想让她更像你想要的样子吗 🎀
 
@@ -316,7 +379,7 @@ Claude Code 登录，不要读取、复制或更改我的登录资料。装的�
 - **Mumi**：阴沉话少、敏感、爱粘人，说话会结巴，特别怕打扰别人。
 - 三个角色各有中文和英文两张卡（比如 Gene (English)），各是独立的一张，没有共享的记忆；每张卡都带一个自己的 Fish Audio（Drama 3）声音，填了密钥才用，没填就用系统声音。
 
-然后**问一次**，做成可以点的选项：有提问工具就用它（Claude Code 里是 AskUserQuestion，一个问题 2～4 个选项，自带一个"Other"，打开多选）：下面前四项就是四个选项，问题里写一句"都不需要就选 Other 写'先这样'，或直接说先这样"；没有提问工具，就发一个五行的编号列表（含"先这样"），让用户回编号。选项按这个顺序，每项一句话：
+然后**问一次**，做成可以点的选项：有提问工具就用它（一个问题 2～4 个选项，带一个"Other"，打开多选）：下面前四项就是四个选项，问题里写一句"都不需要就选 Other 写'先这样'，或直接说先这样"；没有提问工具，就发一个五行的编号列表（含"先这样"），让用户回编号。选项按这个顺序，每项一句话：
 
 1. **给她带感情的声音**（推荐 Fish Audio，软件里叫 Drama 3）：现在她用免费的系统声音，没有感情；Drama 3 按用量收费，用你自己的 Fish Audio 账号。
 2. **用说的和她聊**：语音输入（按住 T 说话、松开发送）和通话。要先下载本机识别组件，约 240～360 MB（软件里会写这次实际要下多少），声音只在这台电脑上识别，不上传。
@@ -330,7 +393,7 @@ Claude Code 登录，不要读取、复制或更改我的登录资料。装的�
   1. **先说清楚会花钱，再往下走**（用户在选项里点了这一项，就是说要）：按字节收费（一个汉字约 3 字节），朗读的文字会发给 Fish Audio，用的是用户自己的账号。**不要写价格和最低充值的数字**：以 Fish Audio 的页面和控制窗口这一页写的为准，让用户自己看。要说清一点：**API 余额和网站上的会员套餐是分开的**，会员不含 API 额度，要在账单页单独充。
   2. **带用户去。** 有浏览器工具，就你自己在用户的浏览器里打开这两个页面，每打开一个，用一句话说它是做什么的：账单和余额 `https://fish.audio/app/developers/billing/`，API 密钥 `https://fish.audio/app/api-keys/`（也是控制窗口里「API 账单」「API 密钥」两个按钮打开的页面）。没有浏览器工具，就把这两个地址和下面的点击顺序做成编号列表给用户。注册、登录都在 Fish Audio 自己的网站上，由用户自己输入账号信息，你不替他输、不代填。
   3. **一步一句，教点击顺序：** ① 注册，或登录 Fish Audio；② 在账单页给 API 充值；③ 在密钥页新建一个 API Key；④ 复制它。
-  4. **同时替他做不碰密钥的部分。** 新登记的内部通道往往要等 Claude Code 下次启动才出现在工具里：你的工具列表里没有 soft hearts 的工具，就当通道没接上，不等它，也不为这个请用户重启，按第 5 点没接通时的做法一步步带用户在控制窗口里点，并说一次"下次启动 Claude Code 以后，这些点击我可以替你做"。通道接上以后，用 `open_control_page`（page: `fish-key`）把控制窗口打开到「连接与声音」的 Drama 3 语音那一页，让用户把 Key 粘进那一栏。朗读回复默认就开着；没开才用 `set_read_aloud` 打开。
+  4. **同时替他做不碰密钥的部分。** 你的工具列表里没有 soft hearts 的工具，就当通道没接上，不等它，也不为这个请用户重启，按第 5 点没接通时的做法一步步带用户在控制窗口里点，并说一次"通道出现在我的工具里以后，这些点击我可以替你做"。通道接上以后，用 `open_control_page`（page: `fish-key`）把控制窗口打开到「连接与声音」的 Drama 3 语音那一页，让用户把 Key 粘进那一栏。朗读回复默认就开着；没开才用 `set_read_aloud` 打开。
   5. **密钥这一步不动：** 密钥由用户自己粘进应用的那一栏（应用用系统的安全存储加密保存）。你不在聊天里要它，不从网页、剪贴板或任何文件里读它，也不把它写到任何地方。对用户说这一句：**"密钥你自己贴进这一栏，我不看也不经手。"** 内部通道没有接上时，带用户在控制窗口「连接与声音」→「语音输出」打开"朗读回复"，语音方案选「Drama 3（Fish Audio，付费）」，页面里的「API 密钥」「API 账单」按钮也能打开上面两个页面。
   6. **用户说贴好了以后，你来核对：** 用 `read_handbook`（category: `providers`）看 Drama 3 每月上限和「她的声音」这两项：通道只会告诉你**密钥有没有存好**，不会给你密钥。存好了，预装的三个角色（中文、英文各一张）本来就各带一个 Drama 3 声音，所以她直接用 Drama 3 读，不用另外挑；用户自己做的卡、没带声音的，才用 `set_setting`（`voice_provider`: `fish`）或 `set_character_voice` 改（要用户原话，软件里还会弹窗让用户点允许）。试听用 `voice_preview`：**会花一次钱，用户说"试一下"才做**，用用户自己的话。
   7. **告诉用户每月上限在哪：** 控制窗口「连接与声音」的 Drama 3 语音那一页有「每月上限」一栏，默认不设上限（0 = 不限，可填 1～500 美元），建议定一个数；用户要你代设，用 `set_setting`（`drama3_monthly_limit`），要用户原话，软件里会弹窗。这个月额度用完，她会自动改用系统声音，并提示一句。
@@ -353,17 +416,17 @@ Claude Code 登录，不要读取、复制或更改我的登录资料。装的�
 
 再用几句话告诉用户（用户不想听就跳过，写在这里是让你知道真实的做法）：
 
-- **更新**：以后对你的 Claude 说"更新 soft hearts"。你按下面做，**每一步先告诉用户要做什么**：
+- **更新**：以后对你的 DeepSeek Harness 说"更新 soft hearts deep"。你按下面做，**每一步先告诉用户要做什么**：
   1. 请用户从托盘退出应用（别替他退出），再按上面「保护」一节备份配置目录。
-  2. 文件夹里有 `.git`（用 `git clone` 装的）：先 `git status`，有用户自己改过的文件就先问他，不覆盖；然后 `git pull`；有冲突就停下报告，不用 `git reset --hard`。没有 `.git`（解压 ZIP 装的）：下载新的源码 ZIP，解压到**另一个**短路径新文件夹（不要盖在旧文件夹上），旧文件夹先留着。
-  3. 在新的（或拉新过的）文件夹里再运行一遍第 4 步的 `setup.ps1`：它会沿用 `.local\` 里已有的运行环境和缓存，按锁定的依赖补装、重新构建、启动；配置目录在文件夹外面，不会被动，新旧文件夹用的是同一份。内部通道登记的是旧文件夹里的程序时，应用启动后会自己把它改指到当前这个文件夹（代码里是这么写的；换文件夹的情形没有在真实电脑上验证过）。`setup.ps1` 只更新源码版；桌面的"最新开发版"和"稳定版"快捷方式要另外更新，而且开发版的标记和打包缓存在各自文件夹里，不会跟到新文件夹。用户原来用着桌面的"最新开发版"快捷方式的话，在新文件夹里运行 `.\start-soft-hearts.cmd desktop`（要打包，十分钟以上），它只更新开发版。只有用户想把这一版换成稳定版时，才再运行 `.\promote-to-stable.cmd`：它会改动这台电脑的稳定版，所以先问用户；只启动过源码版的文件夹，直接晋升会说"还没有开发版"。
-  4. 她能回话后，在新文件夹里再运行一次第 5 步的 `setup.ps1 -DesktopShortcut`：桌面上那个「soft hearts next」快捷方式是这个脚本放的，会直接改指到新文件夹；是用户自己放的同名快捷方式，脚本不动它（退出码 2，按第 5 步问用户）。
+  2. 文件夹里有 `.git`（用 `git clone` 装的）：先 `git status`，有用户自己改过的文件就先问他，不覆盖；然后在 `deep` 分支上 `git pull`；有冲突就停下报告，不用 `git reset --hard`。没有 `.git`（解压 ZIP 装的）：下载新的源码 ZIP，解压到**另一个**短路径新文件夹（不要盖在旧文件夹上），旧文件夹先留着。
+  3. 在新的（或拉新过的）文件夹里再运行一遍第 4 步的 `setup.ps1`：它会沿用 `.local\` 里已有的运行环境和缓存，按锁定的依赖补装、重新构建、启动；配置目录在文件夹外面，不会被动，新旧文件夹用的是同一份。Harness 补丁文件里的内部通道条目写的是旧文件夹时，用新文件夹的 `agent-channel-setup.json` 里的新条目替换它（问用户一次）：应用从不写 Harness 的配置，所以不会自己改指。这种情形没有在真实电脑上验证过。`setup.ps1` 只更新源码版；桌面的"最新开发版"和"稳定版"快捷方式要另外更新，而且开发版的标记和打包缓存在各自文件夹里，不会跟到新文件夹。用户原来用着桌面的"最新开发版"快捷方式的话，在新文件夹里运行 `.\start-soft-hearts.cmd desktop`（要打包，十分钟以上），它只更新开发版。只有用户想把这一版换成稳定版时，才再运行 `.\promote-to-stable.cmd`：它会改动这台电脑的稳定版，所以先问用户；只启动过源码版的文件夹，直接晋升会说"还没有开发版"。
+  4. 她能回话后，在新文件夹里再运行一次第 5 步的 `setup.ps1 -DesktopShortcut`：桌面上那个「soft hearts deep」快捷方式是这个脚本放的，会直接改指到新文件夹；是用户自己放的同名快捷方式，脚本不动它（退出码 2，按第 5 步问用户）。
   5. 确认她能回话后，再问用户要不要删旧文件夹（删之前先说清楚里面有什么，等用户明确说"删"）。删掉旧文件夹是安全的：预装的角色会用新文件夹自带的模型；只有用户自己放在旧文件夹里的模型文件会跟着没了，那样的话先把它挪到别处再删。
 - **移除**：先告诉用户各处放着什么，再问要移除哪些：
   - 源码文件夹（比如 `C:\Users\<用户>\soft-hearts`）：程序和下载的运行环境，没有用户的数据；
-  - `%APPDATA%\soft-hearts-claude-dev`：她的角色卡、记忆、日记、对用户的了解、设置。**这是用户的东西，先提议备份一份，只有用户明确说"删"才删**；
-  - Claude Code 里的内部通道条目：运行 `claude mcp remove soft-hearts-next-dev -s user`；
-  - 桌面快捷方式「soft hearts next」：在删源码文件夹之前，在那个文件夹里运行 `powershell -NoProfile -ExecutionPolicy RemoteSigned -File .\scripts\setup.ps1 -RemoveDesktopShortcut`，它只删自己放的那一个，别的快捷方式不动；文件夹已经删了的话，让用户把桌面上这个快捷方式直接删掉就行；
+  - `%APPDATA%\soft-hearts-deep-dev`：她的角色卡、记忆、日记、对用户的了解、设置。**这是用户的东西，先提议备份一份，只有用户明确说"删"才删**；
+  - 内部通道条目：把你加进 `%USERPROFILE%\.dsh\profiles\desktop\cordis.patch.yml` 的那一段 `- insert:` 删掉（只删那一段）；
+  - 桌面快捷方式「soft hearts deep」：在删源码文件夹之前，在那个文件夹里运行 `powershell -NoProfile -ExecutionPolicy RemoteSigned -File .\scripts\setup.ps1 -RemoveDesktopShortcut`，它只删自己放的那一个，别的快捷方式不动；文件夹已经删了的话，让用户把桌面上这个快捷方式直接删掉就行；
   - 如果装过桌面"最新开发版"快捷方式，也一并说一下。
   先请用户从托盘退出应用。
 - **反馈**：有问题到仓库的 GitHub Issues（`https://github.com/LexZeon/soft-hearts/issues`）说。**不要把私人聊天、日记贴进去**；报错文字可以贴。
@@ -371,37 +434,25 @@ Claude Code 登录，不要读取、复制或更改我的登录资料。装的�
 ### 用户问起时（不用主动讲） 💬
 
 - 「让她出来」：她可以走出小窗、站到整个屏幕上生活。托盘菜单、控制窗口里的按钮和 Ctrl+Alt+U 都能进。进去之前软件会先弹一页，列出她在全屏里要用的每一项（摄像头的姿势识别和发图片、麦克风、屏幕、电脑的声音，认脸组件已装好时还有「认出是不是你（Beta）」），**用户自己在这一页点了「让她出来」确认，这些才会一起打开**；回到小窗时恢复成进去前的样子。这一页必须由用户本人点，你不要替他确认，也不要替他勾「以后直接进，不再问」。
-- 「三人同框（Beta）」：在「让她出来」的全屏里最多请三位角色同时在场，还是试用；三位都在时，用户说一句话最多会用三次用户自己的 Claude 和三份朗读。「她们都能接话」（其他几位自己判断要不要接话，也多用 Claude 用量）和「碰了才软」（碰到她的身体时，被碰的地方陷下去再弹回来）也默认开着。这几项都在控制窗口「隐私与设置」→「还在试用的功能」里，嫌费额度或不想要，随时可以关。
-- 任务执行：陪伴聊天本身不带任何工具。需要授权的任务执行（读写所选文件夹里的文件、运行命令）已经接入，但默认关闭：要用户在「Claude 任务」里自己打开并选一个文件夹；读文件自动放行，写文件和运行命令每次都要用户批准。
+- 「三人同框（Beta）」：在「让她出来」的全屏里最多请三位角色同时在场，还是试用；三位都在时，用户说一句话最多会用三次用户自己的 DeepSeek 和三份朗读。「她们都能接话」（其他几位自己判断要不要接话，也多用 DeepSeek 余额）和「碰了才软」（碰到她的身体时，被碰的地方陷下去再弹回来）也默认开着。这几项都在控制窗口「隐私与设置」→「还在试用的功能」里，嫌费额度或不想要，随时可以关。
+- 任务执行不在这一版里；陪伴聊天本身不带任何工具，她不能操作电脑。
 - 她能做的更多（闹钟、档案页、通话、全屏）见 [docs/release-notes/v0.2.0.md](docs/release-notes/v0.2.0.md)。
 
 屏幕、摄像头、麦克风默认关；付费服务只在用户明确说要时才配；偏好不等于允许使用设备、付费服务或执行任务。
 
-## 聊天怎样用 Claude Code ⚙️
+## 聊天怎样用 DeepSeek Harness ⚙️
+应用常驻一个用户自己 Harness 的 `dsh --profile acp` 进程，带着自己的只聊天补丁：工具全关、遥测关、不随请求附带会话日志，她的会话存在应用自己的文件夹里、每段聊天结束就删，不进用户的 Harness 历史。她的人设由应用给。她收到的东西里没有用户名和路径（会话开在系统盘根）。应用从 Harness 进程的环境里去掉 `DEEPSEEK_API_KEY`，也从不读 Harness 的登录文件、不往 `~/.dsh` 里写任何东西。
+- 用户在「设置 → 聊天连接」里填了 DeepSeek API 密钥的话，聊天改为用这把密钥直接走 DeepSeek 的接口；清掉密钥就回到 Harness。密钥用系统的安全存储保存，只显示已填或未填，也从不经过内部通道。
+- 不管哪种，她的聊天都不带工具；截图或摄像头画面只在用户明确开启时随消息发送。
+- 用的是用户自己的 DeepSeek 余额，和你自己用 Harness 或直接用接口一样。
 
-聊天用长驻的 `claude -p --input-format stream-json` 进程，运行在一个空的临时目录里。现在的做法是**每个角色一段长对话、一个热着的进程**：
+DeepSeek 登录**不等于语音转录服务**。语音输入默认用本机识别：第一次在「连接与声音」→「语音输入」里点下载识别组件，之后声音只在这台电脑上识别，不上传；也可以改成接兼容的转录接口。语音输入打开后要**按住 T 说话、松开发送**（桌宠窗口在最前面时），不按 T 时不收音。朗读可以用系统声音。
 
-- 每个角色各有自己的进程，同时最多热着 3 个；切到别的角色再切回来，不用重新"醒一次"。
-- 软件打开、切换角色时，会在后台预热一次（进程起好后发一次看不见的请求，把开场缓存热好，让第一句快；同一角色 5 分钟内最多一次，会占一点用户的 Claude 用量）。
-- 她看到的聊天，是软件从本机记录里拼出来的一段：今天（从凌晨 4 点算起）的全部，加上今天以前最近 60 条，跨天的地方标上日期；总量太大时先丢最早的。聊天记录只在本机。
-- 换新进程：一个进程里累计送进去约 12 万字，就换一个干净的；换之前先在后台备好，等她回完一句再换，新进程用同一段聊天接上，聊天内容不丢。通话里最多连续 40 轮才换。空闲时关掉：她在屏幕上 10 分钟，窗口被收起 3 分钟；下次说话再起一个，同样用本机记录接上。换角色设定、换模型、开新对话也会换新进程。
-- 设 `SOFT_HEARTS_CLAUDE_PERSISTENT=0` 可以退回每条回复一次调用。
+关闭控制窗口后，应用可能还留在托盘里，可以用托盘菜单退出。下次直接双击桌面上的「soft hearts deep」快捷方式（或文件夹里的 `start-soft-hearts.cmd`，一样的），或在同一目录再运行 `powershell -NoProfile -ExecutionPolicy RemoteSigned -File .\scripts\setup.ps1`：已准备好的依赖会被复用，个人配置不会被重置。
 
-每个进程都一样：
-
-- 关掉全部内置工具、MCP（包括内部通道自己的那个）、斜杠命令、技能、插件、钩子、CLAUDE.md 和设置文件，也不保存会话。
-- 启动时会核对 Claude Code 报告的工具列表，只要有任何工具或 MCP 可用，这一轮就停止。
-- 不接收别的 Claude 会话发来的消息（`crossSessionInbound: "refuse"`，也不能给别的会话发消息或列出它们）；软件起的每个 Claude Code 进程都这样，包括 Claude 助手和任务进程。
-- 截图或摄像头画面只在用户明确开启时随消息发送。
-- 用的是用户自己的订阅额度。
-
-Claude Code 登录**不等于语音转录服务**。语音输入默认用本机识别：第一次在「连接与声音」→「语音输入」里点下载识别组件，之后声音只在这台电脑上识别，不上传；也可以改成接兼容的转录接口。语音输入打开后要**按住 T 说话、松开发送**（桌宠窗口在最前面时），不按 T 时不收音。朗读可以用系统声音。
-
-关闭控制窗口后，应用可能还留在托盘里，可以用托盘菜单退出。下次直接双击桌面上的「soft hearts next」快捷方式（或文件夹里的 `start-soft-hearts.cmd`，一样的），或在同一目录再运行 `powershell -NoProfile -ExecutionPolicy RemoteSigned -File .\scripts\setup.ps1`：已准备好的依赖会被复用，个人配置不会被重置。
-
-配置目录：用户的设置、角色、聊天记录、日记都在 `%APPDATA%\soft-hearts-claude-dev` 里（`start-soft-hearts.cmd`、`setup.ps1`、`pnpm dev`、`pnpm start` 用的都是这一个文件夹）。更新源码、重新运行安装脚本、重装依赖，都沿用它，不会重置；删掉源码文件夹也不会删它。第一次启动时，只有这台电脑上已经有 soft hearts 稳定版的配置，才会只读复制一份过来；新用户的电脑上没有，所以什么都不复制，从空白开始（预装 Gene 加默认设置）。如果还装了桌面上的"最新开发版"快捷方式，它用的也是这同一个文件夹。
+配置目录：用户的设置、角色、聊天记录、日记都在 `%APPDATA%\soft-hearts-deep-dev` 里（`start-soft-hearts.cmd`、`setup.ps1`、`pnpm dev`、`pnpm start` 用的都是这一个文件夹）。更新源码、重新运行安装脚本、重装依赖，都沿用它，不会重置；删掉源码文件夹也不会删它。第一次启动时，只有这台电脑上已经有 soft hearts 稳定版的配置，才会只读复制一份过来；新用户的电脑上没有，所以什么都不复制，从空白开始（预装 Gene 加默认设置）。如果还装了桌面上的"最新开发版"快捷方式，它用的也是这同一个文件夹。
 
 ## 想自己改、接着开发 🛠️
 
 装好以后想改她的性格、换模型、调行为，或接着开发，看 [装好以后：自己改她、接着开发](docs/developing.md)。
-项目根目录的 `CLAUDE.md` 会告诉你的 Claude Code 这个项目的约定，直接用大白话让它帮你改就行。
+项目根目录的 `CLAUDE.md` 记着这个项目的约定（是写给 Claude Code 的，任何 agent 都读得懂），直接用大白话让你的 agent 帮你改就行。

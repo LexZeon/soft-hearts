@@ -1,0 +1,64 @@
+{
+  "about": "What this edition is: the names the user sees and the user's data lives under, and which agent is plugged into each slot of the brain interface, with its model names; and the features this edition does not have at all (lacks: words from a closed list that only take a feature away). Names only: no switch, default or limit can be written here (shared/foundation/edition.mjs refuses any other field). An edition of soft hearts replaces the values; nothing that reads them changes.",
+  "schema": 1,
+  "id": "deep",
+  "product": {
+    "name": "soft hearts deep",
+    "packageName": "soft-hearts-deep",
+    "appId": "io.softhearts.deep",
+    "profileFolders": {
+      "stable": "soft-hearts-deep",
+      "development": "soft-hearts-deep-dev"
+    },
+    "shortcuts": {
+      "stable": "soft hearts deep - 稳定版.lnk",
+      "development": "soft hearts deep - 最新开发版.lnk",
+      "source": "soft hearts deep.lnk"
+    },
+    "channelServers": {
+      "stable": "soft-hearts-deep",
+      "development": "soft-hearts-deep-dev"
+    }
+  },
+  "agents": {
+    "deepseek-harness": {
+      "name": "DeepSeek",
+      "program": "DeepSeek Harness",
+      "command": "dsh",
+      "signIn": "program",
+      "models": {
+        "chat": "deepseek-flash",
+        "chatLabel": "DeepSeek Flash",
+        "small": "deepseek-flash",
+        "picture": "deepseek-flash",
+        "choices": {
+          "deepseek-v4-pro": "DeepSeek V4 Pro"
+        },
+        "pictures": ["deepseek-flash"]
+      }
+    },
+    "deepseek": {
+      "name": "DeepSeek",
+      "program": "DeepSeek API",
+      "command": "deepseek",
+      "signIn": "api-key",
+      "models": {
+        "chat": "deepseek-flash",
+        "chatLabel": "DeepSeek Flash",
+        "small": "deepseek-flash",
+        "picture": "deepseek-flash",
+        "choices": {
+          "deepseek-v4-pro": "DeepSeek V4 Pro"
+        },
+        "pictures": ["deepseek-flash"]
+      }
+    }
+  },
+  "slots": {
+    "chat": "deepseek-harness",
+    "smallCalls": "deepseek-harness",
+    "channel": "deepseek-harness",
+    "tasks": "deepseek"
+  },
+  "lacks": ["tasks", "assistant"]
+}

@@ -30,6 +30,8 @@ import { INNER_LOOP_SYSTEM_PROMPT } from '../shared/initiative/inner-loop';
 import type { TestCommandNote } from '../shared/safety/test-command';
 import { readConversation } from '../scripts/lib/claude-smoke-fixture.mjs';
 import { CLAUDE_LAUNCH_HOOK, type ClaudeLaunchHook } from '../electron/brain/claude-launch';
+import { EDITION } from '../shared/foundation/edition.mjs';
+import { skipUnlessClaudeCode } from './helpers/edition-skips';
 
 /** The exact texts of the P1b trial card (Codex T-205 round 002). */
 const COMMANDS = ['测试：我冲你挥手', '测试：我打了个哈欠', '测试：我伸了个懒腰'] as const;
@@ -228,7 +230,8 @@ async function assemble(t: TestContext) {
   return { service, calls, notes, guard, send, advance, close, diagnostics, sinceFirst: () => (Date.now() - (firstMessageAt ?? START)) / 1000 };
 }
 
-test('the spawn guard sees a Claude Code launch that bypasses every seam (so "no launch" below means something)', async t => {
+test('the spawn guard sees a Claude Code launch that bypasses every seam (so "no launch" below means something)',
+  { skip: skipUnlessClaudeCode('chat') }, async t => {
   const h = await assemble(t);
   try {
     await assert.rejects(streamClaude({ kind: 'chat', model: 'haiku', workingDirectory: os.tmpdir(), writable: false, prompt: '.', imageDataUrls: [] },
