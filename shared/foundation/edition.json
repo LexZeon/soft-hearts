@@ -1,0 +1,53 @@
+{
+  "about": "What this edition is: the names the user sees and the user's data lives under, and which agent is plugged into each slot of the brain interface, with its model names; and the features this edition does not have at all (lacks: words from a closed list that only take a feature away). Names only: no switch, default or limit can be written here (shared/foundation/edition.mjs refuses any other field). An edition of soft hearts replaces the values; nothing that reads them changes.",
+  "schema": 1,
+  "id": "open",
+  "product": {
+    "name": "soft hearts open",
+    "packageName": "soft-hearts-open",
+    "appId": "io.softhearts.open",
+    "profileFolders": {
+      "stable": "soft-hearts-open",
+      "development": "soft-hearts-open-dev"
+    },
+    "shortcuts": {
+      "stable": "soft hearts open - 稳定版.lnk",
+      "development": "soft hearts open - 最新开发版.lnk",
+      "source": "soft hearts open.lnk"
+    },
+    "channelServers": {
+      "stable": "soft-hearts-open",
+      "development": "soft-hearts-open-dev"
+    }
+  },
+  "agents": {
+    "codex": {
+      "name": "Codex",
+      "program": "Codex",
+      "command": "codex",
+      "models": {
+        "chat": "gpt-6.2-sol",
+        "chatLabel": "GPT-6.2 Sol",
+        "small": "gpt-5.6-luna",
+        "picture": "gpt-5.6-luna",
+        "choices": {
+          "gpt-6.2-astra": "GPT-6.2 Astra（效果最好，Plus 每 5 小时条数最少）",
+          "gpt-6.1-terra": "GPT-6.1 Terra",
+          "gpt-6-luna": "GPT-6 Luna",
+          "gpt-5.6-luna": "GPT-5.6 Luna"
+        },
+        "pictures": ["gpt-6.2-sol", "gpt-6.2-astra", "gpt-6.1-terra", "gpt-6-luna", "gpt-5.6-luna"]
+      }
+    }
+  },
+  "slots": {
+    "chat": "codex",
+    "smallCalls": "codex",
+    "channel": "codex",
+    "tasks": "codex"
+  },
+  "lacks": [
+    "tasks",
+    "assistant"
+  ]
+}

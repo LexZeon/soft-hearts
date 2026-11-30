@@ -1,0 +1,47 @@
+{
+  "about": "A made-up edition used only by tests (I-246 step 1, proof 3): every name differs from the Claude edition's.",
+  "schema": 1,
+  "id": "lantern",
+  "product": {
+    "name": "paper lantern",
+    "packageName": "paper-lantern",
+    "appId": "io.example.lantern",
+    "profileFolders": {
+      "stable": "paper-lantern-home",
+      "development": "paper-lantern-home-dev"
+    },
+    "shortcuts": {
+      "stable": "paper lantern - steady.lnk",
+      "development": "paper lantern - newest.lnk",
+      "source": "paper lantern.lnk"
+    },
+    "channelServers": {
+      "stable": "paper-lantern",
+      "development": "paper-lantern-dev"
+    }
+  },
+  "agents": {
+    "aria-shell": {
+      "name": "Aria",
+      "program": "Aria Shell",
+      "command": "aria",
+      "models": {
+        "chat": "aria-large",
+        "chatLabel": "Aria Large",
+        "small": "aria-mini",
+        "picture": "aria-eye",
+        "choices": {
+          "aria-mid": "Aria Mid"
+        },
+        "pictures": ["aria-large", "aria-eye"]
+      }
+    }
+  },
+  "slots": {
+    "chat": "aria-shell",
+    "smallCalls": "aria-shell",
+    "channel": "aria-shell",
+    "tasks": "aria-shell"
+  },
+  "lacks": ["tasks", "assistant"]
+}

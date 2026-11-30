@@ -22,6 +22,7 @@ export const NOT_NAVIGABLE_LEAVES: Readonly<Record<string, string>> = Object.fre
   'memory-detail': '和「查找记忆」同一页（memory-search）', 'memory-config': '和「查找记忆」同一页（memory-search）',
   'agent-list': '和「Claude 任务」同一页（claude-tasks）', 'agent-prompt': '和「Claude 任务」同一页（claude-tasks）',
   'agent-transcript': '和「Claude 任务」同一页（claude-tasks）', 'agent-approvals': '和「Claude 任务」同一页（claude-tasks）',
+  'memory-her-own-time': '和「她的文件夹」同一页，就在它下面（her-folder）', // I-247 step 2
 });
 
 /**
@@ -58,7 +59,7 @@ export const CAPABILITY_PLACES: Readonly<Record<string, PlaceCover>> = table(
   to('natural-motion', 'follow_mouse', 'breath', 'music_strength', 'music_always_dance', 'fps'),
   to('memory-search', 'memory_browse', 'memory_edit', 'memory_parameters', 'listen_delete', 'ambient_delete', 'clear_song_memory'),
   to('delete-memory', 'memory_delete_one', 'delete_memories'),
-  to('her-folder', 'her_folder', 'her_folder_open'),
+  to('her-folder', 'her_folder', 'her_folder_open', 'her_own_folder', 'her_own_time_page', 'her_own_time_quota'), // I-247 step 2: 她自己的时间 sits right under her folder on the same page (no place of its own yet)
   to('moving-memory', 'moving_memory'),
   to('chat-model', 'chat_model'),
   to('voice-input', 'asr_engine', 'asr_key', 'local_asr', 'local_asr_later', 'component_import'),
@@ -104,10 +105,13 @@ export const PANEL_PLACES: Readonly<Record<string, PlaceCover>> = table(
   to('user-activity', 'UserActivityPanel'),
   to('journal', 'JournalPanel'),
   to('her-folder', 'HerFolderPanel'),
+  to('her-folder', 'OwnTimePanel'), // I-247 step 2
   to('our-things', 'OurThingsPanel'),
   to('moving-memory', 'MovingMemoryPanel'),
   to('people-things', 'PeopleThingsPanel'),
   to('agent-channel', 'AgentChannelPanel'),
+  to('chat-model', 'ChatFallbackPanel'), // I-246 deep: the default program and the key fallback sit right above the chat connection
+  to('chat-model', 'AgentKeyPanel'), // I-246 shared pieces: the API key of an edition that talks to its agent directly sits right above the chat connection
   to('voice-input', 'LocalAsrPanel'),
   to('voiceprint', 'VoiceprintPanel'),
   to('pose-sensing', 'PoseSensingPanel'),
@@ -124,6 +128,7 @@ export const PANEL_PLACES: Readonly<Record<string, PlaceCover>> = table(
   to('screen', 'ScreenSharingOptions'),
   no('聊天框里的「给她看看」按钮，不是一页', 'LookButton'),
   no('只在开发版里有的内部测试开关，稳定版里隐藏，不是给用户的一页（2026-11-24 保存她念出来的声音）', 'VoiceKeepPanel'),
+  no('只在开发版里有的内部测试开关，稳定版里隐藏，不是给用户的一页（2026-11-28 小窗新界面的四个开关）', 'WindowUiPanel'),
   // The developer panel (only shows in developer mode): opening it never turns developer mode on.
   to('developer-mode', 'ProceduralLifeToggle', 'MoodPanel', 'PetWindowDiagnosticsPanel'), // no-pet-ok: the class name of the developer panel tool
   to('unbound-lab', 'UnboundSwitch'),

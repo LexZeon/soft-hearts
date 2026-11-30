@@ -115,8 +115,8 @@ test('the agent channel recorder still wraps every part\'s register: all of them
   assert.deepEqual(body.slice(stop + 1).map(text => text.slice(0, 40)), ["perceptionSwitches = safetyPart.startAge", "registerQuit(partIpc('shell'));"]);
   assert.match(body[stop + 1], /^perceptionSwitches = safetyPart\.startAgentChannel\(agentOperationsRecorded, partIpc\('safety'\), \{/);
   // The golden's count: every operation the agent channel may reuse is recorded (56 since I-173: deleteCharacter, saveCharacterVoice; 57 since
-  // 2026-11-24: getTtsBudget, read only), none missed.
-  assert.equal(golden.agentChannel.recorded.length, 57);
+  // 2026-11-24: getTtsBudget, read only; 58 since 2026-11-27 T-651: getAudioCaptureState, read only), none missed.
+  assert.equal(golden.agentChannel.recorded.length, 58);
   assert.deepEqual(golden.agentChannel.notRecorded, []);
 });
 

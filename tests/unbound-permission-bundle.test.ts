@@ -13,6 +13,7 @@ import { createPerceptionSwitches, type IpcHandler } from '../electron/safety/ag
 import type { UnboundState } from '../shared/unbound/scene';
 import { setUiLanguage, t } from '../shared/foundation/ui-language';
 import { unboundEntryLabel } from '../src/unbound/unbound-entry-button';
+import { ASSISTANT_NAME } from '../shared/foundation/assistant-name';
 
 const tick = () => new Promise(resolve => setTimeout(resolve, 0));
 const settle = async () => { for (let i = 0; i < 8; i++) await tick(); };
@@ -54,7 +55,7 @@ test('the page: one line per sense with what she uses it for, 已经开着 marke
   assert.match(lines[2], /^· 麦克风：.*（已经开着）$/);
   assert.ok(!lines[0].includes('已经开着') && !lines[1].includes('已经开着') && !lines[3].includes('已经开着'));
   assert.match(page.detail, /她在外面时，这些一直开着（暂时不能单独关）；回到小窗时，会恢复成你进来前的设置，任何一项随时都能在设置里自己关掉。/);
-  assert.match(page.detail, /百炼.*Claude 任务执行和密钥不会因为这里打开/);
+  assert.match(page.detail, new RegExp(`百炼.*${ASSISTANT_NAME} 任务执行和密钥不会因为这里打开`));
   assert.equal(page.checkbox, '以后直接进，不再问');
   assert.ok(!/窗口位置/.test(page.detail), 'reading window positions is not in this bundle (not built yet)');
   assert.match(bundleDialog(OFF, { supported: true, installed: true, enrolled: 0 }).detail, /认出是不是你（Beta）：.*（你还没登记自己的脸，登记之前它什么都不做）/);

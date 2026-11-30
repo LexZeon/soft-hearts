@@ -4,6 +4,8 @@ import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { CodexApprovalDecision, CodexTaskCapabilities } from '../../../shared/safety/codex-tasks';
 import { TASK_OFF, type ClaudeTaskService } from './service';
+import { editionLacksText } from '../../../shared/foundation/edition.mjs';
+import { answeredWithout, lackingTaskAnswers } from '../edition-lacks';
 
 export const TASK_SWITCH_FILE = 'claude-tasks.json';
 
@@ -12,11 +14,13 @@ export class ClaudeTaskSwitch {
   private value = false;
   private loading: Promise<boolean> | null = null;
   private readonly file: string;
-  constructor(profileDirectory: string) { this.file = path.join(profileDirectory, TASK_SWITCH_FILE); }
+  /** I-246 step 3: `lacking` (this edition has no task execution): the switch is off and stays off, whatever a file says. */
+  constructor(profileDirectory: string, private readonly lacking: string | null = editionLacksText('tasks')) { this.file = path.join(profileDirectory, TASK_SWITCH_FILE); }
   /** Synchronous view; false until the saved choice has been read (fails closed). */
   get enabled(): boolean { return this.value; }
   load(): Promise<boolean> {
     this.loading = (async () => {
+      if (this.lacking !== null) { this.value = false; return false; }
       try {
         const raw = JSON.parse(await readFile(this.file, 'utf8'));
         this.value = raw?.version === 1 && raw.enabled === true;
@@ -29,6 +33,7 @@ export class ClaudeTaskSwitch {
   async loaded(): Promise<boolean> { if (this.loading) await this.loading; return this.value; }
   async set(enabled: boolean): Promise<void> {
     if (!enabled) { this.value = false; await rm(this.file, { force: true }); return; }
+    if (this.lacking !== null) throw new Error(this.lacking);
     await mkdir(path.dirname(this.file), { recursive: true });
     const temporary = `${this.file}.tmp`;
     await writeFile(temporary, JSON.stringify({ version: 1, enabled: true }), { encoding: 'utf8', mode: 0o600 });
@@ -55,7 +60,10 @@ const record = (value: unknown): Record<string, unknown> => {
   return value as Record<string, unknown>;
 };
 
-export function registerClaudeTaskIpc(host: Registrar, options: ClaudeTaskIpcOptions): void {
+export function registerClaudeTaskIpc(host: Registrar, options: ClaudeTaskIpcOptions, lacking: string | null = editionLacksText('tasks')): void {
+  // I-246 step 3: an edition without task execution registers every handler below with its answer instead (edition-lacks.ts): the
+  // list is empty, the switch off, the rest refused; the service is never asked for anything.
+  if (lacking !== null) host = answeredWithout(host, lacking, lackingTaskAnswers(lacking));
   const { service, toggle } = options;
   let switching: Promise<CodexTaskCapabilities> | null = null;
   host('listCodexTasks', () => service.list());

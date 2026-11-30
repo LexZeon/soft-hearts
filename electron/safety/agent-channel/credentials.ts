@@ -2,10 +2,10 @@ import { randomBytes } from 'node:crypto';
 import { chmod, mkdir, readFile, rm, writeFile, rename } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { AGENT_PIPE_PREFIX as WIRE_PIPE_PREFIX, agentPipeName } from '../../../scripts/agent-channel-wire.mjs';
+import { AGENT_PIPE_PREFIX as WIRE_PIPE_PREFIX, WIRE_APP, agentPipeName } from '../../../scripts/agent-channel-wire.mjs';
 
-/** This edition only. The Codex edition ("soft hearts") never uses this prefix. */
-export const AGENT_EDITION = 'soft-hearts-next';
+/** This edition only (its package name, from the edition file). The Codex edition ("soft hearts") never uses this prefix. */
+export const AGENT_EDITION: string = WIRE_APP;
 export const AGENT_PIPE_PREFIX: string = WIRE_PIPE_PREFIX;
 export const AGENT_CREDENTIALS_FILE = 'agent-channel.json';
 export const AGENT_SOCKET_DIRECTORY = 'agent-channel';

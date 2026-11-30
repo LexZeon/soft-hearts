@@ -11,7 +11,8 @@ import { cleanName, joinNames, keepApart, pruneDecisions, removeNames, renameEnt
 import { gatherPeopleThings, type Gathered, type PeopleNoteInput } from '../../../shared/memory/people-things/gather';
 import { aliasMatches, buildAliasIndex, type AliasIndex } from '../../../shared/memory/people-things/recall';
 import { EMPTY_PEOPLE_THINGS_VIEW, peopleThingsView, readPeopleThingsOp, type PeopleThingsView } from '../../../shared/memory/people-things/view';
-import { PEOPLE_THINGS_FOLDER, PeopleThingsStore } from './store';
+import { PEOPLE_THINGS_FOLDER, PeopleThingsStore, readPeopleThingsDecisions } from './store';
+import { allJoined, joinedClearedWith, withJoinedBack, type JoinedPair } from './withdrawn';
 
 export interface PeopleThingsDeps {
   readonly store: PeopleThingsStore;
@@ -141,4 +142,28 @@ export class PeopleThings {
   }
 
   async dispose(): Promise<void> { this.disposed = true; await this.deps.store.idle(); }
+
+  /**
+   * 2026-11-26: the "merged names" decisions that deleting these chats clears (what `prune` would drop), for the chat's recycle entry
+   * (recycle/items-wiring.ts). Nothing changes; [] when there are none or the notes cannot be told.
+   */
+  async joinedClearedWith(characterId: string, recordIds: readonly string[]): Promise<JoinedPair[]> {
+    return joinedClearedWith(this.deps.notesOf(characterId), new Set(recordIds), await this.deps.store.load(characterId));
+  }
+
+  /**
+   * Finding that chat back: the pairs are joined again unless the user decided otherwise since (his newer decision stays; `newer` counts them).
+   * The file is read back and compared before this resolves; it rejects, leaving the recycle entry in the bin, when it cannot be written or does not read as kept.
+   */
+  async restoreJoined(characterId: string, pairs: readonly JoinedPair[]): Promise<{ back: number; newer: number }> {
+    const { next, back, newer } = withJoinedBack(await this.deps.store.load(characterId), pairs);
+    if (back.length) {
+      const directory = this.deps.directory();
+      if (!directory) throw new Error('现在还不能保存。');
+      await this.deps.store.save(characterId, next);
+      if (!allJoined(await readPeopleThingsDecisions(directory, characterId), back)) throw new Error('合并过的叫法没有写进文件。');
+    }
+    this.reloaded(characterId);
+    return { back: back.length, newer: newer.length };
+  }
 }

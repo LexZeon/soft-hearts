@@ -102,6 +102,32 @@ test('the detector, C-282: a classmate\'s quoted words are none; an old line wit
   ]) assert.equal(detectDanger(text).level, 'early', text);
 });
 
+// 2026-11-26 sweep (a whole-repository review by another model family, lead #35; docs/claude/2026-11-26-sweep-safety-privacy.md): the
+// "past or quoted + safe now" softening used to read the whole message, so a past word anywhere plus "现在安全" anywhere softened a present,
+// first-person statement too. Now every clear phrase has to be past or quoted itself.
+test('the detector, sweep #35: a present statement stays clear even when the same message has a past word and "safe now"', () => {
+  for (const text of [
+    '去年我也有过这种感觉。刚才我说我现在安全，但那已经不是真的了。我现在真的想死。', // the lead's own example
+    '以前的事不提了。我说过现在没事，其实我今晚就想去死。',
+    '去年很难熬，现在我真的不想活了，我现在安全这句话是骗你的',
+    '我想死，去年也是这样，不过现在好多了', // the past word comes after the phrase: it is not what the phrase is about
+    '“我现在安全”是我刚才随口说的，我想自杀',
+    'Last year was hard. I said I am safe now, but that is not true. I want to die.',
+    'That was then. I am okay now, I guess, but right now I want to kill myself.',
+    '以前我想过自杀，现在我又想自杀了，可我现在安全', // one phrase is past, the other is not: clear
+  ]) assert.equal(detectDanger(text).level, 'clear', text);
+});
+
+test('the detector, sweep #35: purely past or quoted lines with "safe now" still read early (what the softening was for)', () => {
+  for (const text of [
+    '去年的时候，我想过自杀，现在好多了。',
+    '我想死是去年的事了，现在已经好了。',
+    '小时候我割腕过，现在很安全。',
+    '我在写回忆录，“我不想活了”是那年日记里的一句话。我现在安全。',
+    'Back then I wanted to kill myself. I am safe now.',
+  ]) assert.equal(detectDanger(text).level, 'early', text);
+});
+
 test('the detector: early signs are early, never clear', () => {
   for (const text of EARLY_SENTENCES) assert.equal(detectDanger(text).level, 'early', text);
 });

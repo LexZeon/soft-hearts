@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { skipUnlessClaudeEdition } from './helpers/edition-skips';
 
 /**
  * I-232: every public page is the complete English first, then the complete Chinese, with a button at the very top
@@ -72,7 +73,8 @@ for (const { file, images } of PAGES) {
   });
 }
 
-test('START-HERE: both halves carry the same-steps note, both creator lines, and the key sentence', () => {
+// I-246 deep: the steps and lines below are the Claude edition's install (step 5's creator line, step 6's choices); another edition writes its own.
+test('START-HERE: both halves carry the same-steps note, both creator lines, and the key sentence', { skip: skipUnlessClaudeEdition() }, () => {
   const text = readFileSync(path.join(ROOT, 'START-HERE.md'), 'utf8').replace(/\r\n/g, '\n');
   const [english, chinese] = text.split(ANCHOR);
   assert.match(english, /two halves with the same steps/);

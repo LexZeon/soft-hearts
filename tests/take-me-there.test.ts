@@ -2,7 +2,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { TAKE_ME_THERE, TAKE_ME_THERE_IDS, isTakeMeThereId, matchTakeMeThere, type TakeMeThereId, type TakeMeThereView } from '../shared/initiative/take-me-there';
+import { TAKE_ME_THERE, TAKE_ME_THERE_IDS, isTakeMeThereId, matchTakeMeThere, takeMeThereLacking, type TakeMeThereId, type TakeMeThereView } from '../shared/initiative/take-me-there';
+import { SLOT_AGENTS } from '../shared/foundation/edition.mjs';
 import { TakeMeThere } from '../electron/initiative/take-me-there';
 import { TakeMeThereOffers, flashTarget, readTakeMeThere, takeMeThereLeaf } from '../src/initiative/TakeMeThere';
 import { CONTROL_NAVIGATION, ControlNavigationState } from '../src/settings/control-navigation-state';
@@ -14,6 +15,8 @@ setUiLanguage('zh-CN');
 test('the map only points at pages that exist in the control window', () => {
   for (const id of TAKE_ME_THERE_IDS) {
     const leaf = takeMeThereLeaf(id);
+    // A destination of a feature this edition lacks is never offered (matchTakeMeThere, below); its page may be gone with the feature.
+    if (takeMeThereLacking(id) !== null) continue;
     assert.ok(leaf, `${id} -> ${TAKE_ME_THERE[id].leafId} must be a leaf of the control navigation`);
     const state = new ControlNavigationState();
     assert.equal(state.navigate(leaf.page, leaf.target)?.leafId, leaf.id, `${id} navigates to its own leaf`);
@@ -42,7 +45,8 @@ test('the user asking for something on the map gets its page', () => {
     ['导入一个新角色', 'import-character'],
     ['想换模型', 'import-model'],
   ];
-  for (const [text, id] of cases) assert.equal(matchTakeMeThere(text), id, text);
+  // A destination of a feature this edition lacks is never matched (she offers no button to a page that is not there).
+  for (const [text, id] of cases) assert.equal(matchTakeMeThere(text), takeMeThereLacking(id) === null ? id : null, text);
 });
 
 test('chit-chat that only mentions the thing, things a card can do, and refusals give no button', () => {
@@ -67,11 +71,13 @@ function host(options: { ttlMs?: number } = {}) {
 
 test('host: a matched message without a setting card gets one button for the owning window', () => {
   const h = host();
-  const turn = h.go.beginTurn('帮我访问一下桌面上的文件');
-  assert.equal(turn.destination, 'task-folder');
+  // The task folder where this edition has task execution, the screen switch where it does not.
+  const [text, destination] = takeMeThereLacking('task-folder') === null ? ['帮我访问一下桌面上的文件', 'task-folder' as const] : ['开一下屏幕共享', 'screen' as const];
+  const turn = h.go.beginTurn(text);
+  assert.equal(turn.destination, destination);
   const offer = h.go.offer(turn, 7, false);
-  assert.deepEqual(offer, view());
-  assert.deepEqual(h.sent, [{ owner: 7, view: view() }]);
+  assert.deepEqual(offer, view({ destination }));
+  assert.deepEqual(h.sent, [{ owner: 7, view: view({ destination }) }]);
 });
 
 test('host: no button when her reply carried a setting card, when nothing matched, or after a new turn began', () => {
@@ -136,7 +142,7 @@ test('renderer: the button reads 「带我去：页面」, taps send the offer, 
   const offers = new TakeMeThereOffers({ go: async request => { taps.push(request); return true; }, container: () => container as unknown as HTMLElement }, doc);
   offers.present({ ...view(), extra: 'ignored' });
   const [button] = buttons(container);
-  assert.equal(button.textContent, '带我去：Claude 任务 · 工作目录');
+  assert.equal(button.textContent, `带我去：${SLOT_AGENTS.tasks.name} 任务 · 工作目录`);
   button.onclick!();
   await new Promise(resolve => setImmediate(resolve));
   assert.deepEqual(taps, [{ offerId: 'o1', destination: 'task-folder' }]);

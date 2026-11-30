@@ -35,6 +35,14 @@ export const ENGLISH_SETTINGS_UI_COPY: Readonly<Record<string, string>> = {
   '当前角色 / 当前模型的语音风格': 'Voice style for the current character / model',
   '已加密保存；留空保留，下面可清除': 'Saved encrypted; leave blank to keep it, or clear below',
   '填写此地域的 API Key': 'Enter an API key for this region',
+  // I-246 deep: the chat connection's default and fallback (src/settings/ChatFallbackPanel.ts).
+  '聊天方式': 'How she chats',
+  '{0}（推荐，不用填密钥）': '{0} (recommended, no key to paste)',
+  '她借你电脑上已经登录好的 {0} 聊天，用的是你自己的 {1} 账号；工具全部关掉，只聊天。': 'She chats through the {0} already signed in on your computer, on your own {1} account; every tool is off, chat only.',
+  '现在用：{0} API 密钥直连。要换回 {1}，在下面点「清除」把 Key 删掉。': 'Now using: the direct {0} API key. To go back to {1}, press Clear below to remove the key.',
+  '现在用：{0}。': 'Now using: {0}.',
+  '改用 API 密钥直连': 'Use a direct API key instead',
+  '收起 API 密钥直连': 'Hide the direct API key',
   '首个音频包未实测': 'First audio packet not measured', '播放延迟未实测': 'Playback latency not measured',
   '就绪': 'Ready', '正在合成…': 'Synthesizing…', '流式播放中': 'Streaming playback', '试听未完成': 'Preview did not finish',
   '语音输出方案': 'Speech provider',
@@ -207,4 +215,12 @@ export const ENGLISH_SETTINGS_UI_COPY: Readonly<Record<string, string>> = {
     'When the limit is reached she switches to the system voice for the rest of the month, tells you once, and no words are lost.',
   '打开「API 密钥」页': 'Open the “API Keys” page', '打开「API 账单」页': 'Open the “API Billing” page',
   '本月 Drama 3 额度用完了，先用系统声音': 'This month’s Drama 3 budget is used up; the system voice reads for now',
+  // L-02 #2: a settings.json that could not be read (electron/settings/unreadable-settings.ts)
+  '设置文件读不出来': 'The settings file could not be read',
+  'settings.json 可能在上次断电或强制关机时没写完，这次读不出来。原文件没有删，已改名为 {file} 留在配置文件夹里（{folder}）；这次先用默认设置启动，之后保存会写一份新的设置。\n\n她会照当前的角色卡带着她关联的模型出现（模型文件还在的话）；聊天记忆、日记和角色卡都还在原处。回到默认的是镜头、大小、朗读这些设置；已存的 API Key（语音输入、百炼、Drama 3）要重新填。如果她好像想不起以前的聊天，多半是设置里记忆所在的连接回到了默认；那份旧文件留着，原来的设置可以从里面找回来。':
+    'settings.json was probably left half written by a power cut or a forced shutdown and could not be read this time. It was not deleted: it is kept as {file} in the profile folder ({folder}). This start uses the default settings, and the next save writes new ones.\n\nShe appears with the model her current character card goes with (if that model file is still there); chat memory, diaries and character cards are where they were. What went back to the defaults are settings such as the camera, her size and reading aloud; saved API Keys (voice input, Bailian, Drama 3) need to be entered again. If she seems not to remember earlier chats, the connection her memory is filed under has most likely gone back to the default; the old file is kept, and your settings can be brought back from it.',
+  'settings.json 现在打不开（可能正被别的程序占用）。原文件没有动，在配置文件夹里（{folder}）；这次先用默认设置启动，她照当前的角色卡带着她关联的模型出现，但这次不保存设置，以免覆盖它。关掉占用它的程序后重新启动 soft hearts 就好。':
+    'settings.json cannot be opened right now (another program may be holding it). It was left untouched, in the profile folder ({folder}). This start uses the default settings and she appears with the model her current character card goes with, but nothing is saved this time, so it is not overwritten. Close the program holding it and start soft hearts again.',
+  '设置文件现在读不出来，原文件已保留；这次不保存设置，以免覆盖它。请重新启动 soft hearts 后再试。':
+    'The settings file cannot be read right now and was kept as it is; nothing is saved this time so it is not overwritten. Please restart soft hearts and try again.',
 };

@@ -7,9 +7,9 @@
 //   file changes inside the folder and every shell command -> ask the user, one at a time
 //   network and every other tool  -> deny
 import path from 'node:path';
-import { readFile, realpath, stat } from 'node:fs/promises';
+import { readFile, readlink, realpath, stat } from 'node:fs/promises';
 import type { CodexTaskApproval, CodexTaskMode } from '../../../shared/safety/codex-tasks';
-import { ASSISTANT_NAME, ASSISTANT_CLI_NAME } from '../../../shared/foundation/assistant-name';
+import { SLOT_AGENTS } from '../../../shared/foundation/edition.mjs';
 
 export interface PermissionRequest { tool_name: string; input: Record<string, unknown>; tool_use_id?: string }
 export type ApprovalDraft = Pick<CodexTaskApproval, 'kind' | 'reason' | 'command' | 'workingDirectory' | 'files' | 'permissionWarning'>;
@@ -39,11 +39,14 @@ const MAX_COMMAND = 16_000;
 
 export interface PolicyFs {
   realpath(file: string): Promise<string>;
+  /** The target written in a link (symlink or junction), not followed; rejects (EINVAL / ENOENT) when `file` is not a link. */
+  readlink(file: string): Promise<string>;
   /** Text of an existing regular file up to `limit` bytes, or null when it does not exist. */
   readText(file: string, limit: number): Promise<string | null>;
 }
 export const nodePolicyFs: PolicyFs = {
   realpath: file => realpath(file),
+  readlink: file => readlink(file),
   async readText(file, limit) {
     let info;
     try { info = await stat(file); } catch { return null; }
@@ -80,11 +83,16 @@ export function unsafePathShape(value: string, platform: NodeJS.Platform = proce
   return value.slice(/^[a-zA-Z]:/.test(value) ? 2 : 0).includes(':');
 }
 
-/** Canonical form of a path that may not exist yet: realpath of the deepest existing ancestor. */
+/**
+ * Canonical form of a path that may not exist yet: realpath of the deepest existing ancestor. A link on the way whose target does not
+ * exist yet (realpath says ENOENT, but the link itself is there) is followed by hand to where a write would land (2026-11-26 sweep, lead #20:
+ * it used to count as "a new file in the folder"); a loop of links gives null.
+ */
 export async function canonicalPath(candidate: string, platform: NodeJS.Platform, fs: PolicyFs): Promise<string | null> {
   const api = pathApi(platform);
   let current = candidate;
   const rest: string[] = [];
+  let hops = 0;
   for (let depth = 0; depth < 128; depth++) {
     try {
       const real = await fs.realpath(current);
@@ -92,6 +100,12 @@ export async function canonicalPath(candidate: string, platform: NodeJS.Platform
     } catch (error) {
       const code = (error as NodeJS.ErrnoException)?.code;
       if (code !== 'ENOENT' && code !== 'ENOTDIR') return null;
+      const target = await fs.readlink(current).then(value => value, () => null);
+      if (target !== null) {
+        if (++hops > 40) return null;
+        current = api.resolve(api.dirname(current), target); // again from the target; the parts below the link (`rest`) still follow
+        continue;
+      }
       const parent = api.dirname(current);
       if (parent === current) return null;
       rest.push(api.basename(current));
@@ -101,14 +115,17 @@ export async function canonicalPath(candidate: string, platform: NodeJS.Platform
   return null;
 }
 
-/** Resolves a tool path against the folder and proves it stays inside, following symlinks. */
+/**
+ * Resolves a tool path against the folder and proves it stays inside, following symlinks. Returns where it really is (links followed), so an
+ * approval names the file a write lands in, not a link's name (2026-11-26 sweep, lead #20).
+ */
 export async function resolveInside(raw: unknown, context: PolicyContext): Promise<string | null> {
   const platform = context.platform ?? process.platform, fs = context.fs ?? nodePolicyFs, api = pathApi(platform);
   if (typeof raw !== 'string' || unsafePathShape(raw, platform)) return null;
   const absolute = api.resolve(context.folder, raw);
   if (!isWithin(context.folder, absolute, platform)) return null;
   const canonical = await canonicalPath(absolute, platform, fs);
-  return canonical && isWithin(context.folder, canonical, platform) ? absolute : null;
+  return canonical && isWithin(context.folder, canonical, platform) ? canonical : null;
 }
 
 /** The static directory part of a glob pattern (before the first wildcard). */
@@ -154,9 +171,9 @@ export async function classifyPermission(request: PermissionRequest, context: Po
     if (context.mode !== 'workspace-write') return { kind: 'deny', message: DENY_READ_ONLY };
     const file = await describeFileChange(tool, input, paths[0], context);
     return { kind: 'ask', approval: {
-      kind: 'file', reason: `${ASSISTANT_NAME} 想修改文件夹里的文件。`, files: [file],
+      kind: 'file', reason: `${SLOT_AGENTS.tasks.name} 想修改文件夹里的文件。`, files: [file],
       permissionWarning: sensitivePath(paths[0], context.folder, platform)
-        ? `这个文件会影响以后在这个文件夹里运行的工具（例如 Git、编辑器或 ${ASSISTANT_CLI_NAME} 的设置），请仔细核对。`
+        ? `这个文件会影响以后在这个文件夹里运行的工具（例如 Git、编辑器或 ${SLOT_AGENTS.tasks.program} 的设置），请仔细核对。`
         : '只允许这一次修改；下次修改还会再问你。',
     } };
   }
@@ -167,7 +184,7 @@ export async function classifyPermission(request: PermissionRequest, context: Po
     const description = typeof input.description === 'string' ? input.description.slice(0, 400) : '';
     return { kind: 'ask', approval: {
       kind: 'command', command, workingDirectory: context.folder,
-      reason: description ? `${ASSISTANT_NAME} 想运行命令：${description}` : `${ASSISTANT_NAME} 想运行一条命令。`,
+      reason: description ? `${SLOT_AGENTS.tasks.name} 想运行命令：${description}` : `${SLOT_AGENTS.tasks.name} 想运行一条命令。`,
       permissionWarning: commandWarning(platform, context.mode),
     } };
   }
@@ -176,7 +193,7 @@ export async function classifyPermission(request: PermissionRequest, context: Po
 }
 export function commandWarning(platform: NodeJS.Platform, mode: CodexTaskMode): string {
   const base = platform === 'win32'
-    ? `Windows 上 ${ASSISTANT_CLI_NAME} 没有沙箱：这条命令会以你的身份直接运行，可能读写所选文件夹以外的文件，也可能联网。只在看懂命令时允许。`
+    ? `Windows 上 ${SLOT_AGENTS.tasks.program} 没有沙箱：这条命令会以你的身份直接运行，可能读写所选文件夹以外的文件，也可能联网。只在看懂命令时允许。`
     : '这条命令会以你的身份运行，可能访问所选文件夹以外的位置，也可能联网。只在看懂命令时允许。';
   return mode === 'read-only' ? `${base}（只读任务：命令也可能修改文件，请核对。）` : base;
 }

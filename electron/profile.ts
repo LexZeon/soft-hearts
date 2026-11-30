@@ -1,17 +1,19 @@
 import { constants, copyFileSync, mkdirSync } from "node:fs";
 import path from "node:path";
+import { EDITION } from "../shared/foundation/edition.mjs";
 
 /**
  * Claude fork: own profile + temp folder so it never shares data or the single-instance lock with the original soft hearts.
- * %APPDATA%\soft-hearts-claude is the user's real profile. Only the installed stable channel uses it, through
+ * %APPDATA%\<stable profile folder> is the user's real profile (the folder names are in shared/foundation/edition.json and must never
+ * change for an edition that already has users). Only the installed stable channel uses it, through
  * release/desktop-profile.json (electron/desktop-channel.ts). The temp folder keeps this name.
  */
-export const PROFILE_FOLDER = "soft-hearts-claude";
+export const PROFILE_FOLDER: string = EDITION.product.profileFolders.stable;
 /**
  * Everything else: source runs (start-soft-hearts.cmd, pnpm dev, pnpm start) and unmanaged packaged builds. Same folder
  * as the development channel; scripts/source-profile.mjs seeds it once from the stable profile.
  */
-export const DEVELOPMENT_PROFILE_FOLDER = "soft-hearts-claude-dev";
+export const DEVELOPMENT_PROFILE_FOLDER: string = EDITION.product.profileFolders.development;
 
 const samePath = (a: string, b: string) => {
   const left = path.resolve(a), right = path.resolve(b);
@@ -39,7 +41,7 @@ export function profileDirectoryFor(
 ): string {
   // The real profile is reachable only from the verified stable channel, never from a source run or a stray switch.
   if (override && !stableChannel && samePath(override, path.join(appDataDirectory, PROFILE_FOLDER)))
-    throw new Error("Only the installed stable channel uses the stable profile; source and development runs use soft-hearts-claude-dev.");
+    throw new Error(`Only the installed stable channel uses the stable profile; source and development runs use ${DEVELOPMENT_PROFILE_FOLDER}.`);
   return override
     ? path.resolve(override)
     : path.join(appDataDirectory, DEVELOPMENT_PROFILE_FOLDER);

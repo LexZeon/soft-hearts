@@ -10,8 +10,9 @@ import path from 'node:path';
 import { AgentChannelServer } from '../agent-channel/transport';
 import type { AgentCallResult } from '../agent-channel/registry';
 import { TASK_PERMISSION_TOOL_NAME, taskMcpConfig, type ShimLaunch } from './process';
+import { PACKAGE_NAME } from '../../../scripts/lib/app-identity.mjs';
 
-export const TASK_PIPE_PREFIX = '\\\\.\\pipe\\soft-hearts-next-task-';
+export const TASK_PIPE_PREFIX = '\\\\.\\pipe\\' + PACKAGE_NAME + '-task-';
 
 /** What the shim forwards: Claude Code's permission prompt input, unchanged. */
 export type PermissionHandler = (request: unknown) => Promise<Record<string, unknown>>;

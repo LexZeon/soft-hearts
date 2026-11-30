@@ -11,6 +11,7 @@ import { mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promise
 import path from 'node:path';
 import type { MemoryScope } from '../../../shared/memory/memory';
 import type { RecycleId } from '../../foundation/data-map';
+import { flushFile } from '../../foundation/atomic-file';
 export { putKeyed, putListed, takeKeyed, takeListed, type KeyedPart, type ListedPart } from '../../foundation/keyed-part';
 
 /** One store's part of a recycle entry, for a target of type T (a connection scope, or a character id). */
@@ -49,6 +50,7 @@ export async function writeBytesAtomic(file: string, bytes: Buffer): Promise<voi
   await mkdir(path.dirname(file), { recursive: true });
   const temporary = `${file}.${randomUUID()}.tmp`;
   await writeFile(temporary, bytes, { flag: 'wx', mode: 0o600 });
+  await flushFile(temporary); // L-02: what comes back from the bin is on the disk before its name is
   for (let attempt = 0; ; attempt++) {
     try { await rename(temporary, file); return; }
     catch (error) {

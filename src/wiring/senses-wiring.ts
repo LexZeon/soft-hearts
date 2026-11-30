@@ -19,6 +19,7 @@ import { activeChat, activeVisionSpeechId, clearChat, hostVisible, initiativeGen
 import { addMessage, endReplySpeech } from './chat-view-wiring';
 import { characterName } from './cards-wiring';
 import { petUI } from './pet-window-wiring';
+import { windowUiNow } from './window-controls-wiring';
 import { clearAfterReply } from '../brain';
 import { wireSources } from './sources-wiring';
 export let screenSharingOptions: ScreenSharingOptions | null = null;
@@ -52,7 +53,8 @@ export async function wireVision(): Promise<void> {
   const sharingMount = document.createElement('div');
   sharingMount.className = isPet ? 'pet-sharing-options' : 'control-sharing-options';
   sharingMount.dataset.moodUi = 'true';
-  (isPet ? $('pet-toolbar') : $('runtime-screen').closest('.settings-section')!).append(sharingMount);
+  // I-259 step 4: the options are a slim panel of their own (above the talk bar), so they leave the toolbar and no longer stretch the senses strip.
+  (isPet ? (windowUiNow().slimPanels ? document.body : $('pet-toolbar')) : $('runtime-screen').closest('.settings-section')!).append(sharingMount);
   screenSharingOptions = new ScreenSharingOptions(sharingMount, patch => {
     void window.desktop.setVisionOptions(patch).then(applyVisionRuntime, error => {
       notify(String(error), true); screenSharingOptions?.update({ ...visionRuntime, ...runtime });

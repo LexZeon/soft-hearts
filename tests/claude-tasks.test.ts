@@ -15,6 +15,9 @@ import { TASK_SYSTEM_PROMPT } from '../electron/safety/claude-tasks/process';
 import { createTaskMcpServer, readTaskCredentials, TaskConnection, validDecision } from '../scripts/soft-hearts-task-mcp.mjs';
 import { FrameReader, encodeFrame } from '../scripts/agent-channel-wire.mjs';
 
+import { EDITION } from '../shared/foundation/edition.mjs';
+/** I-246 step 4: the product's names come from the edition file (scripts/dev/edition-literals.mjs). */
+const PRODUCT = EDITION.product;
 const here = path.dirname(fileURLToPath(import.meta.url));
 const FAKE = path.join(here, 'fixtures', 'fake-claude-task.mjs');
 const SHIM = path.join(here, '..', 'scripts', 'soft-hearts-task-mcp.mjs');
@@ -345,7 +348,7 @@ test('the permission endpoint requires its per-run token; the shim fails closed'
   // Missing or malformed credentials never reach anything.
   assert.equal(readTaskCredentials({}, 'linux'), null);
   assert.equal(readTaskCredentials({ SOFT_HEARTS_TASK_ENDPOINT: '/tmp/shn-task-x/p.sock', SOFT_HEARTS_TASK_TOKEN: 'short' }, 'linux'), null);
-  assert.equal(readTaskCredentials({ SOFT_HEARTS_TASK_ENDPOINT: '\\\\.\\pipe\\soft-hearts-next-agent-0123456789ab', SOFT_HEARTS_TASK_TOKEN: 'a'.repeat(64) }, 'win32'), null);
+  assert.equal(readTaskCredentials({ SOFT_HEARTS_TASK_ENDPOINT: `\\\\.\\pipe\\${PRODUCT.channelServers.stable}-agent-0123456789ab`, SOFT_HEARTS_TASK_TOKEN: 'a'.repeat(64) }, 'win32'), null);
   const offline = new TaskConnection({ credentials: null });
   assert.deepEqual(await offline.approve({}), { behavior: 'deny', message: '审批通道没有配置，已拒绝。' });
   // Only well-formed decisions pass the shim.
@@ -364,7 +367,7 @@ test('switch IPC: turning on needs the first-run notice, off stops tasks, and th
   const profile = await mkdtemp(path.join(os.tmpdir(), 'r20-ipc-'));
   const h = await harness();
   const handlers = new Map<string, { op: (...args: any[]) => unknown; controlOnly: boolean }>();
-  const toggle = new ClaudeTaskSwitch(profile);
+  const toggle = new ClaudeTaskSwitch(profile, null); // built directly: not through the edition's gate
   let answer = false, notices = 0;
   const opened: unknown[] = [], broadcasts: unknown[] = [];
   h.state.enabled = false;
@@ -372,7 +375,7 @@ test('switch IPC: turning on needs the first-run notice, off stops tasks, and th
   registerClaudeTaskIpc((method, op, controlOnly = true) => handlers.set(method, { op, controlOnly }), {
     service: h.service, toggle, confirmEnable: async () => { notices++; return answer; },
     openTaskConfirmation: prompt => opened.push(prompt), broadcast: state => broadcasts.push(state),
-  });
+  }, null);
   const call = (method: string, ...args: unknown[]) => handlers.get(method)!.op(...args) as Promise<any>;
   try {
     assert.equal(handlers.get('setClaudeTasksEnabled')!.controlOnly, true);
@@ -388,7 +391,7 @@ test('switch IPC: turning on needs the first-run notice, off stops tasks, and th
     assert.equal(on.enabled, true); assert.equal(notices, 2);
     assert.equal(await call('claudeTasksEnabled'), true);
     assert.equal(handlers.get('claudeTasksEnabled')!.controlOnly, false, 'the pet may ask whether to offer');
-    const restarted = new ClaudeTaskSwitch(profile);
+    const restarted = new ClaudeTaskSwitch(profile, null);
     const pending = restarted.load();
     assert.equal(await restarted.loaded(), true, 'persisted for the next start; readers wait for the file');
     await pending;
@@ -400,7 +403,7 @@ test('switch IPC: turning on needs the first-run notice, off stops tasks, and th
     await until(() => h.approvals().length === 1);
     assert.equal((await call('setClaudeTasksEnabled', false)).enabled, false);
     assert.equal((h.done()[0] as any).status, 'interrupted');
-    assert.equal(await new ClaudeTaskSwitch(profile).load(), false);
+    assert.equal(await new ClaudeTaskSwitch(profile, null).load(), false);
     assert.deepEqual(broadcasts, [{ enabled: true }, { enabled: false }], 'a declined notice changes nothing');
   } finally { await h.cleanup(); await rm(profile, { recursive: true, force: true }); }
 });

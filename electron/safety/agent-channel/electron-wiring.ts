@@ -3,13 +3,13 @@
 import { app, dialog, type BrowserWindow, type MessageBoxOptions } from 'electron';
 import os from 'node:os';
 import path from 'node:path';
-import { discoverClaude } from '../../../scripts/claude-discovery.mjs';
-import { CLAUDE_START_GATE, claudeEnvironment, claudeStartGate } from '../../brain';
+import { agentEnvironment, agentRunGate, findAgentProgram } from '../../brain';
+import { agentRunner } from './agent-runner';
 import { MemoryRecycleBin } from '../../memory';
 import { createAppTools, settingExtras } from './app-tools';
 import { createHostBridge, liveWindow, type AgentHostWiring } from './bridge';
-import { autoLinkAllowed, linkClaudeCode, spawnClaudeRunner } from './claude-code-link';
-import { claudeVersionOf } from '../../../shared/safety/claude-link-diag';
+import { channelLinkFor } from './link-slot';
+import { writeChannelSetupIfWanted } from './setup-file';
 import { buildDiagnostics, type DiagnosticFacts } from './diagnostics';
 import { AgentChannelHost, type AgentLinkCheck } from './host';
 import { createMemoryBridge, type RecoverableMemoryWiring } from './memory-bridge';
@@ -17,17 +17,17 @@ import { AgentConfirmLock, type AgentConfirmRequest, type AgentConfirmText, type
 import { chatSettingApplier } from '../../brain/chat-settings';
 import type { ChatSettingApplier, ChatSettingFacts } from '../../brain';
 import { senseCardApplier } from '../../senses';
-import { agentServerName, setupSnippets, type ShimLaunch } from './setup-text';
+import type { ShimLaunch } from './setup-text';
 import type { AgentChannelNotice, AgentToolDescriptor } from '../../../shared/safety/agent-channel';
 import { resolveUiLanguage } from '../../../shared/foundation/ui-language';
 import { createAssistant, handbookDocsRoot } from '../assistant/electron-wiring';
 import { handbookDocsReader } from '../assistant/docs';
 import type { AssistantService } from '../assistant/service';
-import { createConversion, type ConversionWiring } from '../../cards/character-convert/electron-wiring';
+import { conversionOrLacking, createConversion, type ConversionWiring } from '../../cards/character-convert/electron-wiring';
 import { createConversionTools } from '../../cards';
 import type { ConversionService } from '../../cards';
 import { seenWhileHeld } from '../../unbound';
-import { ASSISTANT_NAME } from '../../../shared/foundation/assistant-name';
+import { SLOT_AGENTS, editionLacksText } from '../../../shared/foundation/edition.mjs';
 export { recordAgentOperations } from './bridge';
 export type { RecoverableMemoryWiring } from './memory-bridge';
 
@@ -87,8 +87,8 @@ export function shimLaunch(profileDirectory: string): ShimLaunch {
 
 async function confirmWithDialog(parent: BrowserWindow | null, request: AgentConfirmRequest, signal: AbortSignal): Promise<boolean> {
   const options: MessageBoxOptions = {
-    type: 'question', title: `soft hearts · ${ASSISTANT_NAME} 的请求`, message: request.title,
-    detail: `${request.detail}\n\n来自 ${ASSISTANT_NAME}（内部通道：${request.toolTitle}）。${Math.round(request.timeoutMs / 1000)} 秒内不回应视为拒绝。`,
+    type: 'question', title: `soft hearts · ${SLOT_AGENTS.channel.name} 的请求`, message: request.title,
+    detail: `${request.detail}\n\n来自 ${SLOT_AGENTS.channel.name}（内部通道：${request.toolTitle}）。${Math.round(request.timeoutMs / 1000)} 秒内不回应视为拒绝。`,
     buttons: request.buttons ? [...request.buttons] : ['拒绝', '允许'], defaultId: 0, cancelId: 0, noLink: true, signal,
   };
   const result = parent && !parent.isDestroyed() && parent.isVisible() && !parent.isMinimized()
@@ -98,7 +98,7 @@ async function confirmWithDialog(parent: BrowserWindow | null, request: AgentCon
 
 /** I-014: shown once after a change 三方互通 let through without its dialog; nothing waits for it. */
 function informWithDialog(parent: BrowserWindow | null, text: AgentConfirmText): void {
-  const options: MessageBoxOptions = { type: 'info', title: `soft hearts · 由 ${ASSISTANT_NAME} 操作`, message: text.title, detail: text.detail,
+  const options: MessageBoxOptions = { type: 'info', title: `soft hearts · 由 ${SLOT_AGENTS.channel.name} 操作`, message: text.title, detail: text.detail,
     buttons: ['知道了'], defaultId: 0, cancelId: 0, noLink: true };
   const shown = parent && !parent.isDestroyed() && parent.isVisible() && !parent.isMinimized()
     ? dialog.showMessageBox(parent, options) : dialog.showMessageBox(options);
@@ -117,14 +117,19 @@ export function createAgentChannel(wiring: AgentChannelWiring): AgentChannelHost
   const docs = handbookDocsReader(handbookDocsRoot());
   // I-071 v2 第三步: the conversion's four tools ride on the same registry (prepare, convert with its popup, progress, cancel).
   let conversion: ConversionService | null = null;
-  const tools = [...createAppTools(bridge, { docs }), ...(wiring.conversion ? createConversionTools(() => conversion) : []), ...(wiring.extraTools?.tools ?? [])];
+  const tools = [...createAppTools(bridge, { docs }), ...(wiring.conversion ? createConversionTools(() => conversion, editionLacksText('assistant')) : []), ...(wiring.extraTools?.tools ?? [])];
   // The chat cards use the same tools; only the 体验记录 line says where the change came from.
   const chatTools = createAppTools(bridge, { settingVia: 'chat', docs });
   const confirm = (request: AgentConfirmRequest, signal: AbortSignal) => confirmWithDialog(wiring.controls(), request, signal);
   // One dialog at a time across the external channel and the chat settings cards.
   const confirmLock = new AgentConfirmLock();
   const publishNotice = (notice: AgentChannelNotice) => { for (const win of [wiring.controls(), wiring.pet()]) if (liveWindow(win)) win.webContents.send('desk:agent-channel-notice', notice); };
-  const launch = () => shimLaunch(wiring.profileDirectory), name = agentServerName(wiring.profileDirectory);
+  // I-246 step 3: how this edition links the channel to the user's agent (link-slot.ts): the Claude edition registers by itself (I-014).
+  const linkSlot = channelLinkFor();
+  const launch = () => shimLaunch(wiring.profileDirectory), name = linkSlot.serverName(wiring.profileDirectory);
+  // I-246 shared pieces (item 8): an edition whose agent registered the channel at install time gets agent-channel-setup.json in its own
+  // profile (server name, JSON, YAML, folder, time; no token: setup-file.ts). The Claude edition registers by itself and writes none.
+  void writeChannelSetupIfWanted(linkSlot.mode, { profileDirectory: wiring.profileDirectory, launch: launch(), name });
   channel = new AgentChannelHost({
     profileDirectory: wiring.profileDirectory,
     tools, extraDescriptors: wiring.extraTools?.descriptors,
@@ -135,23 +140,18 @@ export function createAgentChannel(wiring: AgentChannelWiring): AgentChannelHost
     publishNotice,
     // I-025 体验记录: a user-words call names the item, the value and how long the words were (never the words).
     wordsUsed: use => { try { wiring.wordsUsed?.(use); } catch { /* A record never undoes a change. */ } },
-    setup: () => setupSnippets(launch(), name),
+    setup: () => linkSlot.setup(launch(), name),
     linkChecked: check => wiring.linkChecked?.(check),
     recycle: () => ({ days: bin?.retentionDays ?? 7, entries: bin?.summaries() ?? [] }),
-    // I-014: the user's own Claude Code, found the same way the chat finds it; only the two real desktop profiles.
+    // I-014: the user's own agent, found by the channel slot's agent (I-246 shared pieces, item 2: electron/brain/agent-program/; for
+    // Claude Code that is the chat's own discovery, its environment and the start gate with the short hold, I-202, as before); only the
+    // two real desktop profiles (the slot checks).
     linkClaudeCode: async (force, autoRegistered, repoint) => {
-      const found = await discoverClaude().catch(() => ({ status: 'missing', path: null }));
-      // I-202: through the start gate like every Claude Code process, with the short hold (`claude mcp` / `--version` ask no model).
-      const runner = found.status === 'found' && found.path ? spawnClaudeRunner(found.path, claudeEnvironment(), [], undefined,
-        () => claudeStartGate.enter({ holdMs: CLAUDE_START_GATE.idleHoldMs })) : null;
-      const allowed = autoLinkAllowed(wiring.profileDirectory, app.getPath('appData'));
-      const link = await linkClaudeCode({ name, launch: launch(), force, runner, allowed,
-        // An update installs into a new folder: this profile's own registration is pointed at this version.
-        registeredBefore: autoRegistered.includes(name), repointPending: repoint.pending.includes(name),
-        journal: pending => repoint.mark(name, pending) });
-      // I-061: the version, learned with the same safe runner this check already used (`claude --version`, no shell, ten seconds at most).
-      const version = runner && allowed ? claudeVersionOf((await runner(['--version'], 10_000).catch(() => null))?.stdout) : null;
-      return version ? { ...link, claudeVersion: version } : link;
+      const agent = SLOT_AGENTS.channel;
+      const found = await findAgentProgram(agent).catch(() => ({ status: 'missing', path: null }));
+      const runner = found.status === 'found' && found.path ? agentRunner(found.path, agentEnvironment(agent.id), agentRunGate(agent.id)) : null;
+      return linkSlot.link({ name, launch: launch(), force, runner, profileDirectory: wiring.profileDirectory, appDataDirectory: app.getPath('appData'),
+        registeredBefore: autoRegistered.includes(name), repointPending: repoint.pending.includes(name), journal: pending => repoint.mark(name, pending) });
     },
   });
   current = channel;
@@ -187,12 +187,16 @@ export function createAgentChannel(wiring: AgentChannelWiring): AgentChannelHost
   });
   // I-071 v2 第二步: the in-app Claude 助手 on the same tools, tiers and undo slot (electron/safety/assistant/).
   const uiLanguage = (): 'en' | 'zh-CN' => { const preference = bridge.hostSettings?.()?.uiLanguage; return preference ? resolveUiLanguage(preference, app.getLocale()) : 'zh-CN'; };
+  // I-246 step 3: an edition without the assistant answers its handlers with the sentence (edition-lacks.ts) and has no conversion,
+  // which rides on it; the conversion tools then say this edition does not have it.
   const assistant = createAssistant({ host, profileDirectory: wiring.profileDirectory, controls: wiring.controls, register: wiring.register, uiLanguage,
-    conversion: { view: () => conversion?.view() ?? null }, clearThroughBin: service => wiring.assistantRecycle?.(service) ?? null });
+    conversion: { view: () => conversion?.view() ?? null }, clearThroughBin: service => wiring.assistantRecycle?.(service) ?? null }, editionLacksText('assistant'));
   // I-071 v2 第三步 转换: uses the Claude 助手's model and thinking effort; its progress shows on the assistant's line for it.
-  if (wiring.conversion) conversion = createConversion({ profileDirectory: wiring.profileDirectory, wiring: wiring.conversion, settings: () => bridge.settings(),
-    saveSettings: (next, guard) => bridge.saveSettings(next, guard), modelChoice: () => assistant.currentPrefs, emit: view => assistant.conversionChanged(view),
-    register: wiring.register, send: text => assistant.send(text), uiLanguage });
+  // I-246 shared pieces (item 4): without the assistant there is no conversion, and its two window handlers answer with the sentence.
+  const conversionWiring = wiring.conversion;
+  conversion = conversionOrLacking(!!conversionWiring, !!assistant, editionLacksText('assistant'), wiring.register, () => createConversion({ profileDirectory: wiring.profileDirectory, wiring: conversionWiring!, settings: () => bridge.settings(),
+    saveSettings: (next, guard) => bridge.saveSettings(next, guard), modelChoice: () => assistant!.currentPrefs, emit: view => assistant!.conversionChanged(view),
+    register: wiring.register, send: text => assistant!.send(text), uiLanguage }));
   currentConversion = conversion;
   app.once('before-quit', () => { void host.dispose(); });
   void (async () => {

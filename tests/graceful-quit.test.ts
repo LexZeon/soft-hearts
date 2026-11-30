@@ -12,13 +12,16 @@ import { resolveInstalledDesktopChannel } from '../electron/desktop-channel';
 import { QUIT_EXIT, QUIT_REQUEST, QUIT_SWITCH, onSecondInstance, quitTargetProfile, runQuitProcess, secondInstanceAction } from '../electron/graceful-quit';
 import { prepareProfileDirectory, startupProfileOverride } from '../electron/profile';
 
+import { EDITION } from '../shared/foundation/edition.mjs';
+/** I-246 step 4: the product's names come from the edition file (scripts/dev/edition-literals.mjs). */
+const PRODUCT = EDITION.product;
 const key = (directory: string) => path.resolve(directory).toLowerCase();
 /** One instance per profile, like app.requestSingleInstanceLock(); the holder reacts as main.ts's second-instance does. */
 class FakeLocks {
   readonly holders = new Map<string, { quits: number; shows: number; owner: string }>();
   run(profile: string, owner = '') { const instance = { quits: 0, shows: 0, owner }; this.holders.set(key(profile), instance); return instance; }
   /** The asking process: argv as the program was started, additionalData as it passed it. */
-  asker(profile: string, argv = ['soft hearts next.exe', `--${QUIT_SWITCH}`]) {
+  asker(profile: string, argv = [`${PRODUCT.name}.exe`, `--${QUIT_SWITCH}`]) {
     const calls: string[] = [];
     return { calls, steps: {
       profile: () => profile,
@@ -39,7 +42,7 @@ class FakeLocks {
 
 async function temporary() {
   const root = await mkdtemp(path.join(os.tmpdir(), 'soft-graceful-quit-'));
-  const stable = path.join(root, 'appdata', 'soft-hearts-claude'), development = path.join(root, 'appdata', 'soft-hearts-claude-dev');
+  const stable = path.join(root, 'appdata', `${PRODUCT.profileFolders.stable}`), development = path.join(root, 'appdata', `${PRODUCT.profileFolders.development}`);
   await mkdir(stable, { recursive: true }); await mkdir(development, { recursive: true });
   return { root, appData: path.join(root, 'appdata'), stable, development, close: () => rm(root, { recursive: true, force: true }) };
 }
@@ -128,7 +131,7 @@ async function installs(root: string, profiles: { stable: string; development: s
   const install = async (channel: 'stable' | 'development', versionId: string) => {
     const bundle = path.join(workspace, 'release', channel, versionId, 'win-arm64-unpacked');
     await mkdir(path.join(bundle, 'resources'), { recursive: true });
-    const executable = path.join(bundle, 'soft hearts next.exe'), asar = path.join(bundle, 'resources', 'app.asar');
+    const executable = path.join(bundle, `${PRODUCT.name}.exe`), asar = path.join(bundle, 'resources', 'app.asar');
     await writeFile(executable, 'synthetic executable bytes, never run'); await writeFile(asar, 'synthetic raw archive bytes');
     await writeFile(path.join(workspace, 'release', channel, versionId, channel + '-manifest.json'), JSON.stringify({ version: 1, entryKind: 'native-product-v1',
       channel, versionId, platform: 'win32', arch: 'arm64', executable: path.relative(workspace, executable).replaceAll('\\', '/'),
@@ -146,7 +149,7 @@ test('each installed program asks only on its own channel profile, and cannot be
       channel: resolveInstalledDesktopChannel({ executable, packaged: true, platform: 'win32', defaultProfile: t.stable, explicitProfile: userDataSwitch }) });
     assert.equal(target(programs.stable), t.stable);
     assert.equal(target(programs.development), t.development);
-    // `"…development…\soft hearts next.exe" --soft-hearts-quit --user-data-dir=<stable>` is refused before any lock.
+    // `"…development…\<product>.exe" --soft-hearts-quit --user-data-dir=<stable>` is refused before any lock.
     assert.throws(() => target(programs.development, t.stable), /conflicts/);
     const locks = new FakeLocks(), stable = locks.run(t.stable);
     const pointed = locks.asker(t.stable); pointed.steps.profile = () => target(programs.development, t.stable);

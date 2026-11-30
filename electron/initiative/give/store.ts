@@ -8,7 +8,7 @@
 import { randomBytes } from 'node:crypto';
 import { mkdir, readFile, rename, rm, stat, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { atomicWriteFile, type AtomicFileWriter } from '../../foundation/atomic-file';
+import { atomicWriteFile, flushFile, type AtomicFileWriter } from '../../foundation/atomic-file';
 import { MutationQueue } from '../../foundation/mutation-queue';
 import { EMPTY_GIVE_LEDGER, readGiveLedger, type GiveLedger } from '../../../shared/behaviors/give/choose';
 import {
@@ -101,7 +101,7 @@ export class OurThingsStore {
         const file = `${thing.id}.${isPicture ? 'png' : 'jpg'}`;
         await mkdir(dir, { recursive: true });
         const target = path.join(dir, file), temporary = `${target}.${randomBytes(6).toString('hex')}.tmp`;
-        try { await writeFile(temporary, picture, { flag: 'wx', mode: 0o600 }); await rename(temporary, target); }
+        try { await writeFile(temporary, picture, { flag: 'wx', mode: 0o600 }); await flushFile(temporary); await rename(temporary, target); }
         catch { await rm(temporary, { force: true }).catch(() => {}); return null; }
         stored = { ...thing, file, bytes: picture.byteLength };
       }
@@ -178,7 +178,7 @@ export class OurThingsStore {
         if (!dir || !isOurThingFile(thing.file)) throw new Error('回收站里这一项的数据不完整，原文件已保留。');
         await mkdir(dir, { recursive: true });
         const target = path.join(dir, thing.file), temporary = `${target}.${randomBytes(6).toString('hex')}.tmp`;
-        try { await writeFile(temporary, Buffer.from(part.picture, 'base64'), { flag: 'wx', mode: 0o600 }); await rename(temporary, target); }
+        try { await writeFile(temporary, Buffer.from(part.picture, 'base64'), { flag: 'wx', mode: 0o600 }); await flushFile(temporary); await rename(temporary, target); }
         catch (error) { await rm(temporary, { force: true }).catch(() => {}); throw error; }
       }
       const before = row.items;

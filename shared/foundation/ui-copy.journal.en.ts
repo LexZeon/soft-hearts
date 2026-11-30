@@ -2,6 +2,7 @@
 import { ENGLISH_JOURNAL_SENSES_UI_COPY } from './ui-copy.journal-senses.en';
 import { ENGLISH_JOURNAL_MOMENTS_UI_COPY } from './ui-copy.journal-moments.en';
 import { ENGLISH_JOURNAL_CLAUDE_UI_COPY } from './ui-copy.journal-claude.en';
+import { ENGLISH_JOURNAL_USAGE_UI_COPY } from './ui-copy.journal-usage.en';
 import { RPS_JOURNAL_EN } from './ui-copy.journal-rps.en';
 export const ENGLISH_JOURNAL_UI_COPY: Readonly<Record<string, string>> = {
   // The panel
@@ -207,6 +208,13 @@ export const ENGLISH_JOURNAL_UI_COPY: Readonly<Record<string, string>> = {
   '做了': 'played', '这个模型做不了': 'this model cannot', '舞台正忙': 'the stage was busy', '等她说完': 'waited for her to finish', '心情不让做': 'her mood did not allow it',
   '没等到时机，丢掉了': 'never got its moment; dropped', '没能交给舞台': 'could not be handed to the stage', '刚做过小表情，隔开': 'a face shape just played; spaced out', '（等她说完）': ' (waited for her to finish)',
   '{0}：{1} 秒': '{0}: {1} s',
+  // 2026-11-26 her-gesture busy: why (shared/brain/gesture-busy.ts)
+  '（{0}）': ' ({0})', '她不在画面里': 'she was not on screen', '你正在摸她或喂她': 'you were touching or feeding her', '正在调整窗口或镜头': 'the window or camera was being adjusted',
+  '她正在和你猜拳': 'she was playing rock-paper-scissors with you', '她正在听音乐': 'she was listening to music', '手选的动作或表情优先': 'a hand-picked motion or expression came first',
+  '她正在做一段演出（害羞、惊喜）': 'she was in the middle of a show (shy, surprised)', '她还在做上一个动作': 'she was still doing the previous motion',
+  '（{0}{1}）': ' ({0}{1})', '，{0} 毫秒': ', {0} ms', '和演出同时做的': 'done together with the show', '等演出结束后做的': 'done after the show ended',
+  '等了最久也没轮到，没做': 'waited as long as allowed and never got its turn; not done', '等的时候被顶替或作废了，没做': 'replaced or cancelled while waiting; not done',
+  '她的脸正被别的表情占着': 'her face was held by another expression', '别的原因': 'another reason',
   // 2026-11-22 嘴型记录 (mouth-reading)
   '她念这条回复时嘴张开了多少': 'How far her lips parted as she read this reply aloud', '{0} {1}（托底）': '{0} {1} (floor held)', '{0} {1}（封顶）': '{0} {1} (ceiling held)',
   // 2026-11-22 显卡重置 (gpu-reset)
@@ -281,6 +289,7 @@ export const ENGLISH_JOURNAL_UI_COPY: Readonly<Record<string, string>> = {
   '看不出来': 'could not tell', '没看成': 'the look did not work',
   '{0}（{1}，{2}）': '{0} ({1}, {2})', '生日': 'birthday', '纪念日': 'anniversary', '她先提起的': 'she brought it up first', '你先提起的': 'you brought it up first', '还没人提起': 'nobody has brought it up yet',
   ...ENGLISH_JOURNAL_CLAUDE_UI_COPY, // shared/foundation/ui-copy.journal-claude.en.ts (I-061, I-202, stream kinds; size split 2026-11-25)
+  ...ENGLISH_JOURNAL_USAGE_UI_COPY, // shared/foundation/ui-copy.journal-usage.en.ts (I-246 step 4: each turn's usage)
   '整条都没了，她另说了一句':'nothing was left; she said a short line instead', '整条都没了': 'nothing was left',
   ...ENGLISH_JOURNAL_SENSES_UI_COPY, // shared/foundation/ui-copy.journal-senses.en.ts (I-187 split)
   ...ENGLISH_JOURNAL_MOMENTS_UI_COPY, // shared/foundation/ui-copy.journal-moments.en.ts (I-188)

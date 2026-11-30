@@ -10,7 +10,7 @@
 import { LINK_FAILURES, LINK_RECORD_STATES, linkExplanation, plainVersion, type LinkFailure, type LinkRecordState } from './claude-link-diag';
 import { INTERNAL_WORD_RULES } from '../brain';
 import { SPEECH_FAILURES, VOICE_INPUT_FAILURES } from '../voice';
-import { ASSISTANT_CLI_NAME } from '../foundation/assistant-name';
+import { SLOT_AGENTS } from '../foundation/edition.mjs';
 
 export const DIAGNOSTIC_CHANNELS = ['stable', 'dev', 'source'] as const;
 export type DiagnosticChannel = (typeof DIAGNOSTIC_CHANNELS)[number];
@@ -117,7 +117,7 @@ export function formatDiagnostics(input: DiagnosticsInput): string {
     'soft hearts diagnostics',
     `app: ${version} (commit ${commit}), channel ${channel}`,
     `system: ${osLine(record(input.os) as DiagnosticsInput['os'])}`,
-    `${ASSISTANT_CLI_NAME}: ${claude}`,
+    `${SLOT_AGENTS.channel.program}: ${claude}`,
     `internal channel: 三方互通 ${input.interconnect === true ? 'on' : 'off'}, channel ${input.channelOpen === true ? 'open' : 'closed'}`,
   ];
   if (link && has(LINK_RECORD_STATES, link.state)) {

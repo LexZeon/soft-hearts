@@ -1,6 +1,7 @@
 // The two desktop channel profiles. Stable is the user's existing %APPDATA%\soft-hearts-claude;
 // development is a separate %APPDATA%\soft-hearts-claude-dev, seeded once from stable when it is
-// first created. Nothing is ever copied from development back to stable. No app is started here.
+// first created. Nothing here ever copies development back to stable (I-255's one-way carry of her data at a same-build stable
+// upgrade is a separate maintainer step, scripts/experience/carry-her-over.mjs). No app is started here.
 import { randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
 import { copyFile, lstat, mkdir, readFile, readdir, realpath, rename, rm, writeFile } from 'node:fs/promises';
@@ -24,7 +25,8 @@ const SKIPPED = new Set(['chat', 'dev', 'databases', 'codex-tasks.json', 'claude
  * can only be decrypted with that key, so it is copied together with them. Same user, same machine: DPAPI unwraps it.
  */
 const LOCAL_STATE = 'Local State';
-const ENCRYPTED_SETTINGS = ['apiKeyEncrypted', 'voiceInputApiKeyEncrypted', 'ttsApiKeyEncrypted'];
+// T-654: Drama 3's key has its own ciphertext (I-070); a profile with only Drama 3 set up needs the "fill it in again" hint too.
+const ENCRYPTED_SETTINGS = ['apiKeyEncrypted', 'voiceInputApiKeyEncrypted', 'ttsApiKeyEncrypted', 'ttsFishApiKeyEncrypted'];
 const SEEDING_PREFIX = '.seeding-';
 
 const inside = (parent, child) => { const rel = path.relative(parent, child); return !!rel && rel !== '..' && !rel.startsWith('..' + path.sep) && !path.isAbsolute(rel); };

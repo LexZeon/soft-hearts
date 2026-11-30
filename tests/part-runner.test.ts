@@ -13,6 +13,9 @@ import { transformSync } from 'esbuild';
 import { PART_FAILURES_TO_OFF, PART_OFF, createPartRunner, failPartRequest, failureName, stepAs, stepUnitOf, unitSteps, useRunner, type PartDeclaration, type PartOffEntry } from '../electron/wiring/parts-wiring';
 import { clockTick, type ClockScope } from '../electron/wiring/clock-wiring';
 
+import { EDITION } from '../shared/foundation/edition.mjs';
+/** I-246 step 4: the product's names come from the edition file (scripts/dev/edition-literals.mjs). */
+const PRODUCT = EDITION.product;
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SENSES: PartDeclaration = { id: 'senses', units: ['face-check', 'pose-sensing', 'user-activity'], ipc: { 'face-check': ['getFaceCheck', 'setFaceCheck'] } };
 const STAGE: PartDeclaration = { id: 'stage', units: ['pet-window', 'single-emoji'], core: ['pet-window'] };
@@ -134,7 +137,7 @@ test('SOFT_HEARTS_FAIL_PART: honoured only unpackaged, in a profile inside the t
   const inTemp = path.join(temp, 'soft-hearts-test', 'profile');
   assert.deepEqual(failPartRequest({ SOFT_HEARTS_FAIL_PART: 'senses:face-check' }, { packaged: false, profile: inTemp, temp }), { part: 'senses', unit: 'face-check' });
   assert.equal(failPartRequest({ SOFT_HEARTS_FAIL_PART: 'senses:face-check' }, { packaged: true, profile: inTemp, temp }), null);
-  assert.equal(failPartRequest({ SOFT_HEARTS_FAIL_PART: 'senses:face-check' }, { packaged: false, profile: path.join(os.homedir(), 'AppData', 'Roaming', 'soft-hearts-claude-dev'), temp }), null);
+  assert.equal(failPartRequest({ SOFT_HEARTS_FAIL_PART: 'senses:face-check' }, { packaged: false, profile: path.join(os.homedir(), 'AppData', 'Roaming', `${PRODUCT.profileFolders.development}`), temp }), null);
   assert.equal(failPartRequest({ SOFT_HEARTS_FAIL_PART: 'senses:face-check' }, { packaged: false, profile: temp, temp }), null, 'the temporary folder itself is not a profile in it');
   assert.equal(failPartRequest({ SOFT_HEARTS_FAIL_PART: 'senses face-check' }, { packaged: false, profile: inTemp, temp }), null);
   assert.equal(failPartRequest({}, { packaged: false, profile: inTemp, temp }), null);

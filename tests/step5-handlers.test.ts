@@ -119,7 +119,7 @@ test('the settings page save: a change of click-through leaves one journal row (
   const rows: unknown[][] = [];
   for (const [before, after, expected] of [[true, false, [['click_through', true, false, 'settings', 'gene']]], [false, false, []]] as const) {
     rows.length = 0;
-    const env = { mutate: (op: () => Promise<unknown>) => op(), validateSettings: () => ({ pet: { clickThrough: after } }), savePrepare: [], saveApplied: [], fitSettingsScale: (s: unknown) => s, // no-pet-ok: the settings field is named pet
+    const env = { mutate: (op: () => Promise<unknown>) => op(), validateSettingsSave: () => ({ pet: { clickThrough: after } }), savePrepare: [], saveApplied: [], fitSettingsScale: (s: unknown) => s, // no-pet-ok: the settings field is named pet
       store: { current: { pet: { clickThrough: before } } as unknown, persist: async function (this: { current: unknown }, next: unknown) { this.current = next; return 'saved'; } }, // no-pet-ok: the settings field is named pet
       noteClickThrough, appJournal: { setting: (...args: unknown[]) => { rows.push(args); } }, journalCharacterId: () => 'gene', activateUserProfile: async () => {} };
     assert.equal(await expression<(value: unknown, baseline: unknown) => Promise<unknown>>(wiringHandler('saveSettings'), env)({}, {}), 'saved');

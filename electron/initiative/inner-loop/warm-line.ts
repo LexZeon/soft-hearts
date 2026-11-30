@@ -1,4 +1,4 @@
-import { claudeInput, findClaude, noteClaudeCall } from '../../brain';
+import { chatLaunchOr, launchEnvOption, chatUsageFromClaude, claudeInput, leadingArguments, noteClaudeCall, reportTurnUsage, type ChatUsage, type ClaudeUsage } from '../../brain';
 import { ClaudeChatProcess, type ClaudeProcessOptions, type ClaudeTurnResult } from '../../brain';
 import type { StreamEvent } from '../../../shared/brain';
 import { INNER_LOOP_MODEL } from './model';
@@ -28,6 +28,8 @@ export interface WarmProcess {
   settled(): Promise<void>;
   runTurn(input: string, signal: AbortSignal, emit: (type: StreamEvent['type'], text: string) => void): Promise<ClaudeTurnResult>;
   close(kind?: 'closed'): void;
+  /** I-246 step 4: the numbers of the last turn that finished (ClaudeChatProcess.lastUsage); a stand-in may leave it out. */
+  readonly lastUsage?: ClaudeUsage | null;
 }
 
 export interface WarmLineTimers { set(callback: () => void, ms: number): unknown; clear(handle: unknown): void }
@@ -139,6 +141,7 @@ export class WarmLine {
     held.calling = true;
     held.lastUsed = this.clock();
     const callEnded = noteClaudeCall(); // other background model calls (I-021 notes) wait while this one runs
+    let usage: ChatUsage | null = null; // I-246 step 4: a small call's usage goes to the one outlet, null unless it finished cleanly
     try {
       // A call the caller stopped may still be draining: the next one waits for it (bounded by the process's interrupt grace).
       await held.process.settled();
@@ -156,6 +159,7 @@ export class WarmLine {
       });
       held.chars += result.output.length;
       this.failures = 0;
+      usage = result.superseded ? null : chatUsageFromClaude(held.process.lastUsage);
       return overflow ? '' : text;
     } catch (error) {
       if (!signal.aborted) {
@@ -167,6 +171,7 @@ export class WarmLine {
       throw error;
     } finally {
       callEnded();
+      reportTurnUsage('small', usage);
       held.calling = false;
       held.lastUsed = this.clock();
       if (this.held === held && (held.turns >= this.limits.maxTurns || held.chars >= this.limits.maxChars)) held.retiring = true;
@@ -216,9 +221,10 @@ export class WarmLine {
     const system = this.safe(() => this.options.systemPrompt(), '');
     if (!system) return;
     const starting = (async () => {
-      const binary = await (this.options.binary ?? findClaude)();
-      const processOptions: ClaudeProcessOptions = { binary, model: this.options.model ?? INNER_LOOP_MODEL, systemPrompt: system,
-        turnTimeoutMs: this.limits.turnTimeoutMs, ...(this.options.binaryArgs ? { binaryArgs: this.options.binaryArgs } : {}),
+      // The chat slot's program (electron/brain/chat-slot/launch.ts), or the test seam's.
+      const launch = await chatLaunchOr(this.options.binary), binaryArgs = leadingArguments(launch, this.options.binaryArgs);
+      const processOptions: ClaudeProcessOptions = { binary: launch.program, model: this.options.model ?? INNER_LOOP_MODEL, systemPrompt: system,
+        turnTimeoutMs: this.limits.turnTimeoutMs, ...(binaryArgs ? { binaryArgs } : {}), ...launchEnvOption(launch),
         ...(this.options.timers ? { timers: this.options.timers } : {}) };
       return (this.options.startProcess ?? ClaudeChatProcess.start)(processOptions);
     })().then(process => {

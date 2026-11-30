@@ -17,6 +17,7 @@ import { CLAUDE_SESSION_SYSTEM_PROMPT, sessionText } from '../electron/brain/cla
 import { createAppTools, settingViews, type AgentAppBridge } from '../electron/safety/agent-channel/app-tools';
 import type { AgentAuditEntry, AgentConfirmRequest, AgentToolDefinition } from '../electron/safety/agent-channel/registry';
 import { setUiLanguage } from '../shared/foundation/ui-language';
+import { SLOT_AGENTS } from '../shared/foundation/edition.mjs';
 
 setUiLanguage('zh-CN');
 const settings = (patch: (value: AppSettings) => void = () => {}) => { const value = structuredClone(DEFAULT_SETTINGS); patch(value); return value; };
@@ -239,7 +240,7 @@ test('a tap on a reversible setting applies once through the registry with the "
   assert.equal(await h.proposals.choose(7, { proposalId: card.proposalId, choiceId: 'c9' }), null, 'only the card\'s own choices');
   const [first, second] = await Promise.all([h.proposals.choose(7, { proposalId: card.proposalId, choiceId: 'c1' }),
     h.proposals.choose(7, { proposalId: card.proposalId, choiceId: 'c0' })]);
-  assert.equal(first!.state, 'applied'); assert.match(first!.message!, /由 Claude 操作：已把「朗读音量」改为 适中 60%/);
+  assert.equal(first!.state, 'applied'); assert.match(first!.message!, new RegExp(`由 ${SLOT_AGENTS.channel.name} 操作：已把「朗读音量」改为 适中 60%`));
   assert.equal(second!.state, 'busy', 'a second tap while applying changes nothing');
   assert.deepEqual(h.calls, [['volume', 60]], 'applied exactly once, with the tapped value');
   assert.equal(h.state.voice.volume, 0.6);

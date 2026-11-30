@@ -1,0 +1,7 @@
+{
+  "probe-home": "the empty CODEX_HOME of the zero-tool check, inside that temp folder",
+  "sh-open-acl-*-*.txt": "OS temp file: her Codex folder's permissions read back (folder-guard.ts), removed at once",
+  "System32": "Windows system tools (her Codex folder's place is made private with them)",
+  "whoami.exe": "Windows system tools (her Codex folder's place is made private with them)",
+  "icacls.exe": "Windows system tools (her Codex folder's place is made private with them)"
+}

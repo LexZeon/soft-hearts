@@ -26,6 +26,9 @@ export interface GreetingArchiveDeps {
   journal?(characterId: string, why: GreetingWhy): void;
 }
 
+/** 2026-11-28: the host's side of the rule in src/brain/greeting-presenter.ts: a chat-page request is skipped while the companion window is alive. Unknown modes archive. */
+export function greetingArchiveWanted(mode: unknown, companionWindowAlive: boolean): boolean { return mode !== 'only-if-no-companion' || !companionWindowAlive; }
+
 export class GreetingArchive {
   private chain: Promise<unknown> = Promise.resolve();
   constructor(private readonly deps: GreetingArchiveDeps) {}

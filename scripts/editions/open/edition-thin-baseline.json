@@ -1,0 +1,4 @@
+{
+ "count": 1,
+ "reason": "tests/readme-homepage.test.mjs pins the Claude edition's README heading pair (Let Claude Code install the repository); open's README heading says Codex. A job for main: let the test read the agent name from the edition file, then this goes back to 0."
+}

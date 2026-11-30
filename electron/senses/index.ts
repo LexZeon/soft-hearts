@@ -77,7 +77,7 @@ export { deliverSenseLine, senseLineFree, type SenseFreeFacts, type SenseLineRou
 export { SongMemoryHost } from './song-memory';
 export { SystemAudioRuntime } from './system-audio';
 export { UserGazeHost } from './user-gaze';
-export { WatchContinuity, WatchFactsTurn, type WatchContinuityPorts, type WatchFactsOutcome, type WatchFactsTurnPorts } from './watch-continuity'; // 2026-11-24: 一起看 paused and resumed with her window, her turn after a lost share
+export { WatchContinuity, WatchFactsTurn, handleSourceGone, type WatchContinuityPorts, type WatchFactsOutcome, type WatchFactsTurnPorts } from './watch-continuity'; // 2026-11-24: 一起看 paused and resumed with her window, her turn after a lost share
 export { PoseUsesHost } from './pose-uses/host'; // I-189: what the local pose signals are used for
 export type { PoseMomentFacts, PoseUseRow, PoseUsesPorts } from './pose-uses/host';
 export { UserStateDiagnostics, UserStateStore } from './user-state';

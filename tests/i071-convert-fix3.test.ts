@@ -14,6 +14,7 @@ import { createConversionTools } from '../electron/cards/character-convert/tools
 import type { ConversionService } from '../electron/cards/character-convert/service';
 import { checkConversionExtra, validateConversionRequest, type ConversionPreview } from '../shared/cards/character-convert';
 import type { CharacterCard } from '../shared/foundation/character-card';
+import { ASSISTANT_NAME } from '../shared/foundation/assistant-name';
 import { ALL_KEPT, FIXTURE_TERMS, fakeEnglish as E, filesOf, makeFixture, makeTranslator, providerScope, withDirectory, type Fixture } from './helpers/convert-fixture';
 
 const HAN = /\p{Script=Han}/u;
@@ -234,7 +235,7 @@ test('"ignore" on a proper noun is explained as "an ordinary word" and the popup
   assert.match(detail, /「小队长」不是专有名词，按普通词翻译/);
   assert.doesNotMatch(detail, /「小队长」不是称呼/);
   assert.match(detail, /「阿福」不是称呼，忽略/);
-  assert.match(detail, /（Claude 在人设里找到的）：「星火」换成「Ember」/);
+  assert.match(detail, new RegExp(`（${ASSISTANT_NAME} 在人设里找到的）：「星火」换成「Ember」`));
 });
 
 test('the tool catalog lets the model send alias, term, ignore and extra (the schema used to allow only the three nicknames)', () => {

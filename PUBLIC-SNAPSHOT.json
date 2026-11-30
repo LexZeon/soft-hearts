@@ -1,12 +1,12 @@
 {
-  "sourceCommit": "7757a694b29c9b342780ed462a6f8f189c70cac9",
+  "sourceCommit": "5ef5042e4636c903668f9488216edfa7ef6b5a84",
   "publicClaudeMd": true,
   "publicUrl": "https://github.com/LexZeon/soft-hearts",
   "urlRewrittenFiles": 8,
-  "linksTurnedIntoText": 82,
+  "linksTurnedIntoText": 83,
   "ownerAttributionRemoved": {
-    "commentsRewritten": 1154,
-    "filesChanged": 828,
+    "commentsRewritten": 1172,
+    "filesChanged": 842,
     "commentsLeft": 0,
     "stampsRemaining": 0
   },
@@ -14,7 +14,7 @@
     "lines": 0,
     "files": 0
   },
-  "fileCount": 3998,
+  "fileCount": 4286,
   "excluded": [
     "docs/claude/",
     "handbook/",
@@ -55,6 +55,8 @@
     "tests/relay-retire-hook.test.mjs",
     "tests/real-disk.test.mjs",
     "scripts/dev/english-ui-audit.mjs",
+    "scripts/dev/control-layout-check.mjs",
+    "tests/layout-visibility-probe.test.mjs",
     "scripts/dev/english-ui-audit-live.mjs",
     "scripts/dev/english-ui-audit-static.mjs",
     "tests/english-ui-audit.test.ts",
@@ -65,6 +67,7 @@
     "scripts/dev/topmost-probe/",
     "scripts/unbound/step6-probe.mjs",
     "tests/chat-acceptance.test.mjs",
+    "tests/chat-acceptance-edition.test.mjs",
     "tests/chat-acceptance-model.test.mjs",
     "tests/chat-acceptance-senses.test.mjs",
     "tests/chat-acceptance-warm.test.mjs",
@@ -75,6 +78,7 @@
     "tests/i066-daily-check.test.mjs",
     "tests/mood-batch2-daily-check.test.mjs",
     "tests/i179-mood-timeline-script.test.mjs",
+    "tests/k14-pull-host-reading.test.mjs",
     "tests/k14-unbound-day.test.mjs",
     "tests/pretrial-expression-reel.test.mjs",
     "tests/pretrial-functional.test.mjs",
@@ -82,10 +86,16 @@
     "tests/pretrial-unbound.test.mjs",
     "tests/experience-backup-data-map.test.ts",
     "tests/experience-backup-voice-keep.test.ts",
+    "tests/experience-carry-her-over.test.mjs",
     "tests/pretrial-claude-counter.test.ts",
+    "tests/smoke-pretrial-editions.test.ts",
+    "tests/edition-real-chat.test.ts",
     "docs/images/README.md",
     "scripts/dev/capture-showcase.mjs",
-    "tests/readme-homepage.test.mjs"
+    "tests/readme-homepage.test.mjs",
+    "tests/find-index.test.mjs",
+    "tests/research-index-check.test.mjs",
+    "scripts/dev/research-index-check.mjs"
   ],
   "docsKept": [
     "docs/character-card-guide.md",

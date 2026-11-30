@@ -372,7 +372,7 @@ declareParts(stagePart, cards, memory, voice, brainPart, initiative, safetyPart,
 const chatActions = new ChatActionHost({ modelPath: () => store.current.model?.path ?? null, play: action => herActions.play(action),
   read: async () => { const view = modelCapabilities ? await modelCapabilities.view() : null; return view ? { view, fits: motionFits?.get(view.modelKey) ?? null } : null; },
   speaking: () => replySpeechBusy() || speechPlaybackActivity.busy, mood: () => companion?.mood.get() ?? null, developerMode: () => !!companion?.mood.isDeveloperMode(), log: line => console.info(line),
-  journal: (word, answer, waited) => { appJournal.record(herGestureInput(journalCharacterId(), word, answer, waited)); } });
+  journal: (...input) => { appJournal.record(herGestureInput(journalCharacterId(), ...input)); } });
 // 设置: sync and the whole-settings save fan a settings change out to every part, step by step in the order below (electron/wiring/
 // settings-wiring.ts wireSettingsSync / wireSaveSettings; the wiring golden pins both). The steps are each part's old lines, unchanged.
 /** Save step (记忆): another provider scope suspends her profile scope; another persona drops what is pending. */

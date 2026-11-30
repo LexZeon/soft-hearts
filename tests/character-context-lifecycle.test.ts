@@ -26,6 +26,8 @@ const { activateCardCommitted } = await import(pathToFileURL(path.join(sourceRoo
 const { settledScope } = await import(pathToFileURL(path.join(sourceRoot, 'electron/foundation/settled-scope.ts')).href);
 // I-209 step 2: a context change of the desktop companion stops only her own chat task (the real rule, from the current source).
 const { companionChangeStops } = await import(pathToFileURL(path.join(sourceRoot, 'electron/brain/turn-owner/owners.ts')).href);
+// L-02 follow-up (2026-11-27): syncCharacter finds a card's model through the one lookup (electron/cards/card-model-asset.ts); the real one, from the current source.
+const { linkedCardModel, cardModelAsset } = await import(pathToFileURL(path.join(sourceRoot, 'electron/cards/card-model-asset.ts')).href);
 // Wiring rewrite step 4: the card handlers are in electron/wiring/cards-wiring.ts; the wiring is read across main.ts and electron/wiring/*.ts.
 const updatedText = wiringSource();
 const originalText = baseline ? readFileSync(path.join(dependencyRoot, 'electron/main.ts'), 'utf8') : null;
@@ -93,7 +95,7 @@ function factory(text: string) {
   const code = ts.transpileModule(`function create(deps: any) {
     const {characterCards,characterResponseService,store,companion,pending,media,screenSnapshots,screenGlance,
       stopSystemAudio,ambientComments,proactiveSpeechGate,cancelProactiveVision,speechRuntime,
-      replySpeechStyles,broadcast,refreshVisionContext,publishVisionState,bundledAssets,assets,bundledReferenceForPath,resolveBundledCharacterModel,isBundledModelKey,canonicalModelReference,
+      replySpeechStyles,broadcast,refreshVisionContext,publishVisionState,bundledAssets,assets,bundledReferenceForPath,resolveBundledCharacterModel,isBundledModelKey,canonicalModelReference,linkedCardModel,cardModelAsset,
       motionLibrary,sync,compileCharacterPersona,effectiveCharacterMood,memoryProviderScope,
       dialog,controls,stat,readFile,CompletedReplySpeech,VisualSelfRuntime,VoiceChatHost,suspendAmbientSpeech,windows,bodyAuthoring,voiceCall,CallOffers,voiceSegmentSenses,takeMeThere,chatSettings,agentInterconnected} = deps;
     // Optional profile management is outside this legacy character/media fixture.
@@ -116,6 +118,8 @@ function factory(text: string) {
     // Wiring rewrite step 5: syncCharacter (now in electron/wiring/cards-wiring.ts) notes a model change through needs; electron/main.ts's
     // part table gives the same increment (noteModelSelection: () => { motionSelectionGeneration++; }).
     const noteModelSelection = () => { motionSelectionGeneration++; };
+    // The lookup's ports as electron/wiring/cards-ready-wiring.ts cardModelPorts gives them (the factory Gene as the first start loads it).
+    const cardModelPorts = () => ({ geneModel: async () => (await bundledAssets.getDefaultAssets()).model, bundledDirectory: bundledAssets.directory, registry: assets });
     let mutationQueue = Promise.resolve();
     const mutate = operation => { const result = mutationQueue.then(operation, operation); mutationQueue = result.catch(() => {}); return result; };
     const registrations = new Map();
@@ -193,7 +197,7 @@ function fixture(make = makeUpdated) {
     refreshVisionContext() { effects.refreshed++; }, publishVisionState() { effects.published++; }, voiceCall: { check() {} }, // I-091
     bundledAssets: { directory: '/synthetic/bundled', async getDefaultAssets() { return effects.load ? await effects.load : { model: { path: '/synthetic/gene.pmx' } }; } },
     bundledReferenceForPath: (_directory: string, modelPath: string) => modelPath, resolveBundledCharacterModel: async () => ({ path: '/synthetic/bundled.pmx' }), isBundledModelKey: (value: unknown) => value === 'bundled:gene', canonicalModelReference: (value: unknown) => value, // 0.2.0; 2026-11-26: synthetic paths are never bundled
-    assets: { async register(modelPath: string) { return { path: modelPath }; } }, motionLibrary: { cancel() {} },
+    assets: { async register(modelPath: string) { return { path: modelPath }; } }, motionLibrary: { cancel() {} }, linkedCardModel, cardModelAsset,
     compileCharacterPersona: cardsApi.compileCharacterPersona, effectiveCharacterMood: cardsApi.effectiveCharacterMood, memoryProviderScope,
     dialog: { async showOpenDialog() { return { canceled: false, filePaths: ['/synthetic/import.json'] }; } }, controls: {},
     async stat() { return { size: 256 }; }, async readFile() { return JSON.stringify(draft(card('imported'))); },

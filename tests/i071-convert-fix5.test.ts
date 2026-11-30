@@ -19,6 +19,7 @@ import { ASSISTANT_SYSTEM_PROMPT } from '../electron/safety/assistant/prompt';
 import { conversionLine } from '../shared/safety/assistant';
 import { conversionCopiedLines, validateConversionRequest, type ConversionPreview } from '../shared/cards/character-convert';
 import type { CharacterCard } from '../shared/foundation/character-card';
+import { ASSISTANT_NAME } from '../shared/foundation/assistant-name';
 import { ALL_KEPT, DAY, FIXTURE_TERMS, daysAgoKey, filesOf, makeFixture, makeTranslator, providerScope, withDirectory, type Fixture } from './helpers/convert-fixture';
 
 const convert = async (fixture: Fixture, names: unknown[], extra?: unknown[]) => {
@@ -166,7 +167,7 @@ test('the popup says who added an extra name; "by" is checked; the redundant nic
     extra: [{ kind: 'alias', from: '老公', to: '', by: 'user' }, { kind: 'term', from: '星火', to: 'Ember', by: 'assistant' }, { kind: 'term', from: '月影', to: 'Moonshade' }] });
   const detail = convertTool!.confirmation!(await convertTool!.prepare!(request)).detail;
   assert.match(detail, /她的记忆里常出现的称呼或名字（你补的）：「老公」先不带/);
-  assert.match(detail, /（Claude 在人设里找到的）：「星火」换成「Ember」/);
+  assert.match(detail, new RegExp(`（${ASSISTANT_NAME} 在人设里找到的）：「星火」换成「Ember」`));
   assert.match(detail, /（另外补的）：「月影」换成「Moonshade」/);
   assert.throws(() => validateConversionRequest({ characterId: 'a', language: 'en', names: [], extra: [{ kind: 'term', from: 'x', to: 'X', by: 'someone' }] }), /by 只能是 user/);
   const lines = conversionCopiedLines({ notes: 1, notesCarried: 1, profileEntries: 0, diaryDays: 0, memes: 0, knownDays: 1, qualityDays: 0, metDate: null }, 'en');

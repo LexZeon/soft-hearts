@@ -24,7 +24,7 @@ import type { MediaOwner, RuntimeState } from '../../shared/foundation/runtime-s
 import type { JournalInput, PauseStuckKind } from '../../shared/memory';
 import type { FatiguePhase } from '../../shared/mood';
 import { BUBBLE_FOLLOW_KNOBS, bubbleFollowMode, characterTtsConfig, settingsSaveCutsReading, type ReadingCancelBy } from '../../shared/voice';
-import { CallDeviceJudge, FrozenReadingVoices, fishVoiceSynthesizer, ReadNotes, readingScope, readingVoice, speechFailureEntry, cancelReplySpeechTransport, CallStreamingSpeech, CallVadBridge, characterSpeechPersona, CompletedReplySpeech,
+import { CallDeviceJudge, FrozenReadingVoices, fishVoiceSynthesizer, ReadNotes, readingScope, readingVoice, speechFailureEntry, cancelReplySpeechTransport, windowCancelCause, CallStreamingSpeech, CallVadBridge, characterSpeechPersona, CompletedReplySpeech,
   FishBudget, registerFishVoiceIpc, resolveTtsKey, SpeechDiagnosticsLog, SpeechPlaybackActivity, SpeechRuntime, speechSynthesizer } from '../voice';
 import { VoiceCallHost } from '../voice/voice-call/host';
 import { callSurfaceShown } from '../voice/voice-call/surface';
@@ -167,11 +167,11 @@ export function wireVoice(needs: VoiceNeeds): PartHandle<VoiceProvides> & { regi
   /** Who cancels a reading, for the journal's reading-time line (closed words; electron/voice/read-cancel-cause.ts). Never blocks a cancel. */
   function noteReadCancel(by: ReadingCancelBy): void { try { needs.journalExtras.readCancel.note(by); } catch { /* journal only */ } }
   function cancelCompletedReply(id?: string, by?: ReadingCancelBy): boolean {
-    const current = completedReplySpeech.identity();
+    const current = completedReplySpeech.cancelTarget(id); // L-03: also a reply whose last sentence is still sounding (its plan is already "finished")
     // I-221: noted only when a reading is cancelled here; a note with nothing to cancel stayed and named a later, unrelated cut ('window' at start-up, 'superseded' at each new message).
-    if (by && ((current && (id === undefined || current.id === id)) || id !== undefined)) { try { noteReadCancel(by); } catch { /* journal only */ } }
+    if (by && (current || id !== undefined)) { try { noteReadCancel(by); } catch { /* journal only */ } }
     let delivered = false;
-    if (current && (id === undefined || current.id === id)) {
+    if (current) {
       delivered = true;
       completedReplySpeech.cancel(current.owner, current.id);
       speechRuntime.cancelReply(current.owner, current.id);
@@ -360,9 +360,10 @@ export function wireVoice(needs: VoiceNeeds): PartHandle<VoiceProvides> & { regi
       scopedHost('prepareVoiceCallFillers', (sender, voiceKey) => voiceCall.prepare(ownerFor(sender), voiceKey), false);
       scopedHost('voiceCallVad', (sender, pcm, reset) => callVad.probe(ownerFor(sender), pcm, reset), false); // I-099
       scopedHost('voiceCallTurn', (sender, pcm) => callVad.probeTurn(ownerFor(sender), pcm), false); // I-099/I-100: does the turn sound finished (Smart Turn)
-      scopedHost('cancelReplySpeech', (sender, id) => {
+      scopedHost('cancelReplySpeech', (sender, id, by) => {
         if (typeof id !== 'string' || !/^[A-Za-z0-9_-]{1,100}$/.test(id)) throw new Error('回复语音身份无效。');
-        if (completedReplySpeech.isOrdinary(sender, id, speechScope(id))) cancelReplyStyle(id, 'error'); // the window gave up on this reply's reading (its bubble would not show)
+        // L-03: the window's own reason (stop, a newer reading, a switch) rides along as a closed word; null = no host cause; an older window sends none = 'error'.
+        if (completedReplySpeech.isOrdinary(sender, id, speechScope(id))) cancelReplyStyle(id, windowCancelCause(by));
       }, false);
       // I-165: the reading window's facts about the sentence being heard; her full-screen bubble shows it then (electron/unbound/bubble-hold.ts).
       // Display timing only: it can only show her own reply's held text sooner (never read, synthesize or prove anything); another id changes nothing.
@@ -370,6 +371,7 @@ export function wireVoice(needs: VoiceNeeds): PartHandle<VoiceProvides> & { regi
       scopedHost('noteReplySpeechHeard', (sender, id, index, phase) => {
         if (!windows().some(win => win.webContents.id === sender) || typeof id !== 'string' || !/^[A-Za-z0-9_-]{1,100}$/.test(id)
           || !Number.isInteger(index) || index < -1 || index > 127 || (phase !== 'start' && phase !== 'end' && phase !== 'skip' && phase !== 'over')) return;
+        completedReplySpeech.noteHeard(id, index, phase); // L-03: once the last sentence ended, a cut by id has nothing left to reach
         const hold = needs.unbound?.bubbleHold;
         if (phase === 'over') hold?.release(id, 'over'); else if (index >= 0) hold?.heard(id, index, phase);
         if (phase === 'start' && index >= 0) voiceCall.addOn.voiced(id); // I-197: her voice started: a line now is talking over her again

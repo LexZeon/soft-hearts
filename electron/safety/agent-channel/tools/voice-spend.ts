@@ -12,11 +12,28 @@ import {
   DEFAULT_TTS_CONFIG, FISH_LIST_USD_PER_MILLION_BYTES, FISH_NO_MONTHLY_CAP, FISH_PROMO_END_MS, characterTtsConfig, fishBudgetExhausted, fishMonthKey,
   fishUsdPerMillionBytes, ttsProviderReady, validFishMonthlyCap, voiceLabel, type FishBudgetView, type TtsConfig, type VoiceSubject,
 } from '../../../../shared/voice';
-import { PROVIDER_LABEL, paidVoice } from './setting-values';
-import { ASSISTANT_NAME } from '../../../../shared/foundation/assistant-name';
+import { PROVIDER_LABEL, paidVoice, type PaidVoice } from './setting-values';
+import { SLOT_AGENTS } from '../../../../shared/foundation/edition.mjs';
 
 const ttsOf = (settings: AppSettings): TtsConfig => (settings.tts ?? DEFAULT_TTS_CONFIG) as TtsConfig;
 export const isPaidProvider = (provider: TtsProvider): boolean => provider === 'bailian' || provider === 'fish';
+
+/**
+ * T-653 (2026-11-27): the voice voice_preview's click plays. The control window's 「试听」 reads the character she is now, resolved as her
+ * reading voice is (src/wiring/settings-wiring.ts currentTtsConfig: her own 「她的声音」 first, then the default, then the system voice), not
+ * the default for new characters; the tool's tier and dialog follow the same voice, so a paid preview always asks in the app. A card the
+ * resolver cannot read: her own paid choice if she has one, else the default (never "free" by mistake).
+ */
+export function previewVoice(settings: AppSettings, cards: Pick<CharacterCardState, 'cards' | 'activeId'>): PaidVoice {
+  const card = cards.cards.find(item => item.id === cards.activeId) ?? null;
+  try {
+    const used = characterTtsConfig(settings, card as unknown as VoiceSubject | null, settings.model?.path ?? '').provider;
+    return isPaidProvider(used) ? used as PaidVoice : 'system';
+  } catch {
+    const own = normalizeCharacterVoice((card as { voice?: unknown } | null)?.voice)?.provider;
+    return own && isPaidProvider(own) ? own as PaidVoice : paidVoice(settings);
+  }
+}
 
 /** What each paid voice costs, in the control window's words (「Drama 3 语音」's introduction, the voice_provider choice). */
 export function voiceCostLine(provider: TtsProvider, at: Date): string {
@@ -60,7 +77,7 @@ export function monthlyLimitConfirmation(from: number | null, to: number, view: 
   const effect = to === FISH_NO_MONTHLY_CAP ? '不设上限：她每读一句都照常用 Drama 3，花多少只由你 Fish Audio 账号里预充的余额决定。'
     : view.spentUsd !== null && view.spentUsd >= to ? `本月已经花到 ${to} 美元以上：改完后她这个月先用系统声音（免费）读，下个月或调高上限后再用 Drama 3。`
       : `到了 ${to} 美元，她这个月剩下的朗读自动换回系统声音（免费），下个月重新计。`;
-  return { title: `${ASSISTANT_NAME} 请求把 Drama 3 的每月上限改为${to === FISH_NO_MONTHLY_CAP ? '“不设上限”' : ` ${to} 美元`}`,
+  return { title: `${SLOT_AGENTS.channel.name} 请求把 Drama 3 的每月上限改为${to === FISH_NO_MONTHLY_CAP ? '“不设上限”' : ` ${to} 美元`}`,
     detail: [`从：${limitText(from)}`, `改为：${limitText(to)}`, `${spentText(view)}。`, effect, voiceCostLine('fish', at), '不碰 Key；改回去也要你的同意。'].join('\n') };
 }
 
@@ -104,7 +121,7 @@ export function characterVoiceConfirmation(request: CharacterVoiceRequest, drama
   const missing = request.ready ? '' : request.provider === 'fish' ? 'Drama 3 的 Key 还没有填：填好之前她先用别的声音读（不花钱）。'
     : '百炼的连接和 Key 还没有填：填好之前她先用别的声音读（不花钱）。';
   return {
-    title: request.next ? `${ASSISTANT_NAME} 请求把「${request.name}」的声音换成${label}` : `${ASSISTANT_NAME} 请求让「${request.name}」跟随新角色的默认声音（现在是${label}）`,
+    title: request.next ? `${SLOT_AGENTS.channel.name} 请求把「${request.name}」的声音换成${label}` : `${SLOT_AGENTS.channel.name} 请求让「${request.name}」跟随新角色的默认声音（现在是${label}）`,
     detail: [`从：${voiceWords(request.before, request.previousProvider)}`, `改为：${voiceWords(request.next, request.provider)}`, voiceCostLine(request.provider, at),
       request.provider === 'fish' ? drama3LimitLine(drama3) : '', missing,
       '只改她的声音选择，不马上读，不碰任何 Key；你随时可以在「角色」页「她的声音」里改回系统声音。'].filter(Boolean).join('\n'),

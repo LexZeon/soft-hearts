@@ -740,7 +740,8 @@ export class CompanionService {
                   void appendBounded(this.draftFilterLog, draftFilterLine(drops, whole, Date.now())).catch(() => {});
                 }
                 await archival;
-                await this.memory.finishTurn(scope, id, valid ? (emptied ? 'error' : status) : 'stopped', Date.now());
+                // 2026-11-26 sweep: text not all archived is no complete reply (finished once, as an error).
+                await this.memory.finishTurn(scope, id, valid ? (emptied || archiveFailure ? 'error' : status) : 'stopped', Date.now());
                 // A context can change during the archive await.
                 if (status === 'complete' && current() && !emptied) {
                   if (appraisal) {

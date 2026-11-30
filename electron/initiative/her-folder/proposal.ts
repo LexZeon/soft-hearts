@@ -41,6 +41,8 @@ export interface HerFolderTurnData {
   files: readonly { name: string; bytes: number; hers: boolean }[];
   /** A file the user's message names, with its text (cut), so she can change it. */
   named?: { name: string; text: string } | null;
+  /** I-247: this is the folder she asked for and the app made for her (hers alone), not the one the user chose for every character. */
+  own?: boolean;
 }
 
 /** This turn's instruction; `start`/`end` carry the turn's nonce. */
@@ -49,7 +51,7 @@ export function herFolderInstruction(start: string, end: string, data: HerFolder
     ? data.files.map(file => `${file.name}（${Math.max(1, Math.round(file.bytes / 1024))} KB，${file.hers ? '你写的' : '用户放的'}）`).join('；')
     : '（还是空的）';
   const named = data.named ? `\n用户提到的文件「${data.named.name}」现在的内容：\n${data.named.text}` : '';
-  return '【她的文件夹】用户给了你一个只属于你的文件夹。你自己没有工具，由应用替你放文件。'
+  return (data.own ? '【她的文件夹】这是你开口要、用户点了「好」以后应用给你新建的文件夹，只归你。你自己没有工具，由应用替你放文件。' : '【她的文件夹】用户给了你一个只属于你的文件夹。你自己没有工具，由应用替你放文件。')
     + '用户让你写、记、留点什么，或你自己想留下点什么时：正文里自然地告诉用户你放了什么（只说一次，不要说路径）；'
     + `然后紧接在状态尾注之后附加且仅附加一次：${start}{"op":"write","name":"给你的信.md"}\n文件全文${end}。`
     + 'op 只能是 write（新建，或整篇换成新的全文）、append（接在文件末尾）、delete（挪进你的回收站，不写正文）。'

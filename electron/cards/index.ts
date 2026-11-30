@@ -16,6 +16,7 @@ export { CharacterSwitchGate, activateCardCommitted, type CardActivationPorts } 
 export { planCardForModel, readModelIdentity, splitCardFromModelAtStartup, stageModelIdentity } from './character-model-link';
 export { inspectGeneProfile } from './gene-preinstalled-card';
 export { bundledReferenceForPath, relocateBundledModel, resolveBundledCharacterModel } from './bundled-character-models'; // 0.2.0: One and Mumi come with the app
+export { activeCardModel, cardModelAsset, linkedCardModel, type CardModelPorts } from './card-model-asset'; // the model a card brings (switch, start after unreadable settings)
 // Forgetting one character's memories (used by the recoverable-forget flow and the privacy wiring).
 export { characterProviderScopes, forgetCharacterMemories, forgettableProviderScopes } from './character-forget';
 export type { CharacterForgetRegistry, ForgetClear } from './character-forget';

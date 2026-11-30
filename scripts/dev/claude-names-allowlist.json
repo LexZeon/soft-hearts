@@ -56,11 +56,6 @@
    "class": "prompt",
    "why": "text she or the connected agent is told (about Claude, or that she must not say she is Claude); rewording, not substitution"
   },
-  "shared/foundation/assistant-name.ts": {
-   "count": 4,
-   "class": "name-source",
-   "why": "the one place the name is written"
-  },
   "shared/foundation/i139-texts.ts": {
    "count": 10,
    "class": "prompt",
@@ -272,9 +267,14 @@
    "why": "window text that reaches the screen through uiText()/t()/uiHtml(), which swap the name"
   },
   "src/safety/AgentChannelPanel.ts": {
-   "count": 13,
+   "count": 10,
    "class": "t-window",
    "why": "window text that reaches the screen through uiText()/t()/uiHtml(), which swap the name"
+  },
+  "src/safety/agent-channel-hints.ts": {
+   "count": 3,
+   "class": "t-window",
+   "why": "the Claude edition's own two setup hints and heading, shown only when the channel slot's agent is the written one (Claude Code registers by itself and has a desktop app); another edition gets its own sentences built from the edition file"
   },
   "src/safety/AssistantPanel.ts": {
    "count": 5,

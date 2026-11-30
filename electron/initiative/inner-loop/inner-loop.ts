@@ -68,7 +68,7 @@ export interface InnerLoopDependencies {
    * ends, whether her line was delivered. `quietOk` lets her speak in her quiet hours (never asleep); `night` is the rest reminder's night it
    * spends (shared with the old rest reminder: one a night). Omitted: the focus is refused.
    */
-  moment?: { current(characterId: string): { quietOk: boolean; night?: string } | null; done(claimId: string, delivered: boolean): void };
+  moment?: { current(characterId: string): { quietOk: boolean; night?: string } | null; done(claimId: string, delivered: boolean, said?: string): void };
   /** Present the decided look/motion as a new cue with id `eventId` (MoodHost attention, claimed). */
   realize(claim: Readonly<InnerLoopClaim>, kind: 'look' | 'motion', eventId: string): void;
   /** A speech claim that produced no visible line returns its hourly/unanswered quota. */
@@ -484,13 +484,14 @@ export class InnerLoop {
     if (pending.message && !delivered) {
       try { this.deps.cancelOffer?.(pending.message.id); } catch { /* A closed window already lost the offer. */ }
     }
+    const said = delivered ? pending.message?.text : undefined; // I-247: a moment hears the line that was shown (her folder ask)
     pending.message = null;
     if (!delivered) {
       if (pending.claim.kind === 'speech') this.release(pending.claim);
       pending.lease.cancel();
     }
     try { this.deps.settled?.(pending.claim); } catch { /* Lease bookkeeping never changes the result. */ }
-    if (pending.focus === 'moment') { try { this.deps.moment?.done(pending.claim.id, delivered); } catch { /* The moment ends on its own clock. */ } }
+    if (pending.focus === 'moment') { try { this.deps.moment?.done(pending.claim.id, delivered, said); } catch { /* The moment ends on its own clock. */ } }
     this.record({ at: pending.claim.at, cue: pending.claim.kind, called: pending.called, decision: pending.decision, result,
       quiet: pending.claim.kind === 'speech' && pending.quiet.quiet, restReminder: pending.reminderNight !== null, ms: pending.ms, ...(pending.usage ?? NO_USAGE) }, pending.claim.characterId);
   }

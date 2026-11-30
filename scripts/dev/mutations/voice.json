@@ -1698,6 +1698,17 @@
   ]
  },
  {
+  "id": "VK5-no-answer-when-absent",
+  "part": "voice",
+  "file": "electron/voice/voice-keep/handler.ts",
+  "find": "if (!here()) return NOT_HERE;",
+  "replace": "if (!here()) return null;",
+  "what": "没有保存声音工具的版本（稳定版、打包版）不回答「这一版没有」，窗口收到空答复",
+  "tests": [
+   "tests/voice-keep.test.ts"
+  ]
+ },
+ {
   "id": "VK2-keeps-microphone",
   "part": "voice",
   "file": "electron/voice/voice-keep/recorder.ts",
@@ -2005,11 +2016,224 @@
   "id": "NI16-stale-read-cancel-cause",
   "part": "voice",
   "file": "electron/wiring/voice-wiring.ts",
-  "find": "if (by && ((current && (id === undefined || current.id === id)) || id !== undefined)) { try { noteReadCancel(by); } catch { /* journal only */ } }",
+  "find": "if (by && (current || id !== undefined)) { try { noteReadCancel(by); } catch { /* journal only */ } }",
   "replace": "if (by) { try { noteReadCancel(by); } catch { /* journal only */ } }",
   "what": "体验记录：没有可取消的朗读也记下取消原因，之后不相干的一次打断被写成 window 或 superseded（走查里两种不同的痕迹）",
   "tests": [
    "tests/off-switch-interrupts.test.ts"
+  ]
+ },
+ {
+  "id": "L03-1-cut-reaches-last-sentence",
+  "part": "voice",
+  "file": "electron/wiring/voice-wiring.ts",
+  "find": "const current = completedReplySpeech.cancelTarget(id);",
+  "replace": "const current = completedReplySpeech.identity();",
+  "what": "L-03：通话里打断她时，若她正念着这条回复的最后一句（计划已标完成），取消只清了计划，窗口收不到取消、云端没停，这一句念完",
+  "tests": [
+   "tests/voice-wiring-gaps.test.ts",
+   "tests/l03-read-once.test.ts"
+  ]
+ },
+ {
+  "id": "L03-2-last-sentence-ended-not-noted",
+  "part": "voice",
+  "file": "electron/voice/completed-reply-speech.ts",
+  "find": "s.soundedOut = true;",
+  "replace": "void s;",
+  "what": "L-03：窗口说最后一句念完或朗读结束后，计划仍当它在响，之后任何一次取消（新消息、隐藏）都给早就念完的回复发取消、写成被打断",
+  "tests": [
+   "tests/l03-read-once.test.ts",
+   "tests/voice-wiring-gaps.test.ts"
+  ]
+ },
+ {
+  "id": "L03-3-heard-fact-not-passed-on",
+  "part": "voice",
+  "file": "electron/wiring/voice-wiring.ts",
+  "find": "completedReplySpeech.noteHeard(id, index, phase);",
+  "replace": "",
+  "what": "L-03：读的窗口报告的“最后一句念完/朗读结束”没传给计划，念完的回复一直被当成还在响",
+  "tests": [
+   "tests/voice-wiring-gaps.test.ts"
+  ]
+ },
+ {
+  "id": "L03-4-window-cause-always-error",
+  "part": "voice",
+  "file": "electron/wiring/voice-wiring.ts",
+  "find": "cancelReplyStyle(id, windowCancelCause(by));",
+  "replace": "cancelReplyStyle(id, 'error');",
+  "what": "L-03：窗口放弃朗读时宿主一律记 error（用户按停止也被记成“气泡没显示”），真正的取消原因丢了",
+  "tests": [
+   "tests/voice-wiring-gaps.test.ts"
+  ]
+ },
+ {
+  "id": "L03-5-null-cause-still-error",
+  "part": "voice",
+  "file": "electron/voice/read-cancel-cause.ts",
+  "find": "if (by === null) return undefined;",
+  "replace": "",
+  "what": "L-03：窗口说“不带宿主原因”（null）时宿主仍记 error，盖掉窗口自己记录里的真实原因",
+  "tests": [
+   "tests/l03-read-once.test.ts",
+   "tests/voice-wiring-gaps.test.ts"
+  ]
+ },
+ {
+  "id": "L03-6-queue-drops-cause",
+  "part": "voice",
+  "file": "src/voice/completed-reply-speech-queue.ts",
+  "find": "this.api.cancelReplySpeech(id, by)",
+  "replace": "this.api.cancelReplySpeech(id)",
+  "what": "L-03：朗读队列取消时不把原因交给宿主，宿主按旧窗口记 error",
+  "tests": [
+   "tests/l03-read-once.test.ts"
+  ]
+ },
+ {
+  "id": "L03-7-stop-command-misses-last-sentence",
+  "part": "voice",
+  "file": "electron/voice/completed-reply-speech.ts",
+  "find": "return (this.busy || this.sounding()) && this.latest?.scope === scope",
+  "replace": "return this.busy && this.latest?.scope === scope",
+  "what": "L-03：“别读了”命令在最后一句还在响时说没有正在念的",
+  "tests": [
+   "tests/l03-read-once.test.ts",
+   "tests/voice-wiring-gaps.test.ts"
+  ]
+ },
+ {
+  "id": "I258-1-one-at-a-time",
+  "part": "voice",
+  "file": "src/voice/voice-call/call-bar-queue.ts",
+  "find": "    if (this.shown) return;\n",
+  "replace": "",
+  "what": "通话提示：同时只出一条（有一条在屏幕上还接着出下一条）",
+  "tests": [
+   "tests/i258-call-bar-queue.test.ts"
+  ]
+ },
+ {
+  "id": "I258-2-question-first",
+  "part": "voice",
+  "file": "src/voice/voice-call/call-bar-queue.ts",
+  "find": "else this.waiting.unshift(item);",
+  "replace": "else this.waiting.push(item);",
+  "what": "通话提示：换麦克风的问题不再排在最前",
+  "tests": [
+   "tests/i258-call-bar-queue.test.ts"
+  ]
+ },
+ {
+  "id": "I258-3-settle",
+  "part": "voice",
+  "file": "src/voice/voice-call/call-bar-queue.ts",
+  "find": "    if (!this.ready) return;\n    if (this.shown?.kind",
+  "replace": "    if (this.shown?.kind",
+  "what": "通话提示：刚接通不等第一轮就出提示",
+  "tests": [
+   "tests/i258-call-bar-queue.test.ts"
+  ]
+ },
+ {
+  "id": "I258-4-hangup-empties",
+  "part": "voice",
+  "file": "src/voice/voice-call/call-bar-queue.ts",
+  "find": "this.waiting = []; this.dismiss(); this.ready = false;",
+  "replace": "this.dismiss(); this.ready = false;",
+  "what": "通话提示：挂断不清空队列",
+  "tests": [
+   "tests/i258-call-bar-queue.test.ts"
+  ]
+ },
+ {
+  "id": "I258-5-notice-folds",
+  "part": "voice",
+  "file": "src/voice/voice-call/call-bar-queue.ts",
+  "find": "this.dismiss(); this.pump(); }, this.options.noticeMs);",
+  "replace": "}, this.options.noticeMs);",
+  "what": "通话提示：只是提示的那几条不自己收起",
+  "tests": [
+   "tests/i258-call-bar-queue.test.ts"
+  ]
+ },
+ {
+  "id": "I258-6-card-replaces",
+  "part": "voice",
+  "file": "src/voice/voice-call/call-bar-queue.ts",
+  "find": "    if (this.shown?.kind === 'card') { this.shown = item; this.draw(); return; }\n",
+  "replace": "",
+  "what": "通话提示：Claude 的建议不替换已显示的关键词问题（会出两个问题）",
+  "tests": [
+   "tests/i258-call-bar-queue.test.ts"
+  ]
+ },
+ {
+  "id": "I258-7-first-turn-needs-user",
+  "part": "voice",
+  "file": "src/voice/voice-call/call-controls.ts",
+  "find": "if (this.userSpoke) this.bar?.firstTurnDone();",
+  "replace": "this.bar?.firstTurnDone();",
+  "what": "通话提示：她自己说话（用户没说话）也算第一轮",
+  "tests": [
+   "tests/i258-call-bar-queue.test.ts"
+  ]
+ },
+ {
+  "id": "I258-8-hangup-wired",
+  "part": "voice",
+  "file": "src/voice/voice-call/call-controls.ts",
+  "find": "this.bar?.hangUp(); this.herTurn = false;",
+  "replace": "this.herTurn = false;",
+  "what": "通话提示：挂断时控制器不清空提示队列",
+  "tests": [
+   "tests/i258-call-bar-queue.test.ts"
+  ]
+ },
+ {
+  "id": "I258-9-connected-wired",
+  "part": "voice",
+  "file": "src/voice/voice-call/call-controls.ts",
+  "find": "this.herTurn = false; this.bar?.connected(); }",
+  "replace": "this.herTurn = false; }",
+  "what": "通话提示：接通时控制器不让提示等一等",
+  "tests": [
+   "tests/i258-call-bar-queue.test.ts"
+  ]
+ },
+ {
+  "id": "I258-10-one-status",
+  "part": "voice",
+  "file": "src/voice/voice-call/call-status-line.ts",
+  "find": "return { show: herTurn || waiting || input.message === input.listeningText ? '' : input.message, herTurn, ...(waiting ? { waiting } : {}) };",
+  "replace": "return { show: input.message, herTurn };",
+  "what": "通话状态：下面那条“她在说话”不让位给按钮旁的一条",
+  "tests": [
+   "tests/i258-call-bar-queue.test.ts"
+  ]
+ },
+ {
+  "id": "I258-11-small-window-only",
+  "part": "voice",
+  "file": "src/voice/voice-call/call-controls.ts",
+  "find": "merge: this.inCall && this.options.windowKind ===",
+  "replace": "merge: this.inCall && this.options.windowKind !==",
+  "what": "通话状态：控制窗口也被合并了",
+  "tests": [
+   "tests/i258-call-bar-queue.test.ts"
+  ]
+ },
+ {
+  "id": "I259-19-waiting-line-stays",
+  "part": "voice",
+  "file": "src/voice/voice-call/call-status-line.ts",
+  "find": "const waiting = input.foldWaiting === true && input.waitingText !== undefined && input.message === input.waitingText;",
+  "replace": "const waiting = false;",
+  "what": "小窗新底栏：接通那一刻“等待麦克风就绪…”仍单独占一条（应并进说话框那一处状态）",
+  "tests": [
+   "tests/i259-window-talk-bar.test.ts"
   ]
  }
 ]

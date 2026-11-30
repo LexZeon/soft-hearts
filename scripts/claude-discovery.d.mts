@@ -9,3 +9,5 @@ export function discoverClaude(options?: {
   home?: string;
   io?: unknown;
 }): Promise<ClaudeDiscovery>;
+/** The newest existing claude.exe of the Microsoft Store version of the desktop app (LOCALAPPDATA\Claude-Data\<package>\claude-code\<version>\...), or null. Metadata only; never to be run. */
+export function findStoreDesktopClaude(options?: { env?: NodeJS.ProcessEnv; io?: unknown }): Promise<string | null>;

@@ -180,7 +180,7 @@ test('keep: the same name, size and type checks as a chat block (traversal, wron
 
 // ---------------------------------------------------------------- special days
 
-interface RigOptions { recording?: string[] | null; on?: boolean; answer?: (prompt: string) => string | Promise<string>; now?: number;
+interface RigOptions { recording?: string[] | null; on?: boolean; answer?: (prompt: string) => string | Promise<string>; now?: number; seen?: () => number | null;
   moment?: (kind: 'keepsake' | 'special-day', characterId: string, key: string) => void }
 async function rig(label: string, options: RigOptions = {}) {
   const folder = await folderIn(label, options.on !== false);
@@ -190,7 +190,7 @@ async function rig(label: string, options: RigOptions = {}) {
   const keep = new KeepsakeHost({ folder: folder.host, file: () => path.join(folder.profile, 'her-keepsakes.json'), characterId: () => state.character,
     recordingTexts: () => state.recording, persona: () => '你是 Gene。', moodWords: () => '平静', personality: () => ({ playful: 1, close: 1, comfortable: 1, cautious: 1 }),
     calm: () => state.calm, ask: async prompt => { asks.push(prompt); return state.answer(prompt); }, now: () => state.now, random: rng(5),
-    ...(options.moment ? { moment: options.moment } : {}) });
+    ...(options.moment ? { moment: options.moment } : {}), ...(options.seen ? { userSeenAt: options.seen } : {}) });
   await keep.load();
   return { ...folder, keep, state, asks };
 }
@@ -280,7 +280,7 @@ test('asleep or the user busy (the calm gate): no call, nothing written, and the
   r.state.calm = false;
   await r.keep.tick();
   assert.equal(r.asks.length, 0);
-  assert.equal(r.keep.write('gene', { id: 'c', at: 1 }), false);
+  assert.equal(r.keep.peek('gene'), null, 'I-247: nothing starts a keepsake from the opening choice');
   r.state.calm = true;
   await r.keep.tick();
   assert.equal(r.asks.length, 1, 'later, when she is free, she prepares it');
@@ -361,69 +361,45 @@ async function opening(label: string, options: RigOptions & { order?: ('keepsake
   return { ...r, loop, chooser, oh: host, refunds };
 }
 
-test('now and then: she leaves one thing on a speech cue of the usual kind; the cue stays spent (no refund), nothing is shown, no extra cue is made', async () => {
+// I-247 step 2 (偶尔留一份归进额度): the opening choice no longer starts one; her own time does, inside the
+// quota (tests/i247-own-time.test.ts). What stays here: the candidate is only ever the light line about one she holds.
+test('I-247: the opening choice never starts a keepsake any more (her own time does, inside the quota): no candidate, no call, the cue is not taken', async () => {
   const o = await opening('occ', { answer: () => GIFT('随手记.md', '') });
-  const cue = speech();
-  assert.equal(o.oh.claim(cue, {}, VIEW), 'keepsake');
-  assert.equal(o.chooser.asked[0].now.available.keepsake, true);
-  assert.deepEqual(o.refunds, [], 'it counts against the same limits as a line would');
-  assert.deepEqual(o.loop.calls, [], 'nothing is said or shown');
+  assert.notEqual(o.oh.claim(speech(), {}, VIEW), 'keepsake');
+  assert.equal(o.chooser.asked[0]?.now.available.keepsake, undefined);
   await flush(); await o.keep.idle();
-  assert.equal(o.asks.length, 1);
-  assert.deepEqual(visible(o.folder), ['随手记.md']);
-  // The next cue right after: the candidate is gone until the next time is due (one in flight / the gap), so the pick falls to "这次不说".
-  assert.equal(o.oh.claim(speech(), {}, VIEW), 'quiet');
-  assert.equal(o.chooser.asked.at(-1)!.now.available.keepsake, undefined);
-  assert.equal(o.refunds.length, 1);
-  assert.equal(o.asks.length, 1);
-  assert.match(o.oh.recent('gene').map(line => line.why.join('')).join(''), /给你留点东西：特别的日子 0 份，平时 0 份/);
+  assert.equal(o.asks.length, 0);
+  assert.deepEqual(visible(o.folder), []);
+  assert.equal(o.keep.port(() => true).write('gene', { id: 'x', at: 1 }), false, 'the port never starts one');
 });
 
-test('at most one keepsake in flight, and the gap is drawn at the start (a slow call does not make a second one)', async () => {
+test('I-247: writeOwn (her own time) writes one, at most one in flight; a stale guard writes nothing', async () => {
   let release: (() => void) | null = null;
-  const o = await opening('inflight', { answer: () => new Promise<string>(resolve => { release = () => resolve(GIFT('慢慢写.md', '')); }) });
-  assert.equal(o.oh.claim(speech(), {}, VIEW), 'keepsake');
-  // The call starts after real disk reads, so a fixed number of turns is not enough on a slow disk:
-  // wait until it has started (bounded, so a bug fails here instead of hanging the whole run).
+  const r = await rig('own-inflight', { recording: [], answer: () => new Promise<string>(resolve => { release = () => resolve(GIFT('慢慢写.md', '')); }) });
+  const guard = { current: () => true, signal: new AbortController().signal, maxChars: 12_000 };
+  const first = r.keep.writeOwn('gene', guard);
   for (const until = Date.now() + 5_000; release === null && Date.now() < until;) await new Promise(resolve => setTimeout(resolve, 5));
   assert.ok(release, 'the slow call started');
-  o.state.now += 100 * 3_600_000;
-  assert.equal(o.keep.peek('gene'), null, 'one at a time');
-  (release as () => void)(); await flush(); await o.keep.idle();
-  assert.deepEqual(visible(o.folder), ['慢慢写.md']);
-  assert.equal(o.asks.length, 1);
+  assert.deepEqual(await r.keep.writeOwn('gene', guard), { ok: false, why: 'stale', usage: null, asked: false }, 'one at a time (nothing asked, nothing charged)');
+  (release as () => void)();
+  const done = await first;
+  assert.equal(done.ok, true);
+  assert.deepEqual(visible(r.folder), ['慢慢写.md']);
+  let meant = true;
+  const stale = await rig('own-stale', { recording: [], answer: () => { meant = false; return GIFT('x.md', ''); } });
+  const result = await stale.keep.writeOwn('gene', { current: () => meant, signal: new AbortController().signal, maxChars: 12_000 });
+  assert.equal(result.ok, false); assert.equal(!result.ok && result.why, 'stale');
+  assert.deepEqual(visible(stale.folder), [], 'switched character / paused / turned down while she wrote: nothing lands');
 });
 
-test('the folder off, the quiet hours, asleep, or the user busy: no keepsake candidate, no call', async () => {
-  const off = await opening('occ-off', { on: false });
-  assert.equal(off.oh.claim(speech(), {}, VIEW), 'quiet'); assert.equal(off.asks.length, 0);
-  assert.equal(off.chooser.asked[0].now.available.keepsake, undefined);
-
-  const night = fakeLoop(); night.quiet = { asleep: false, drowsy: false, night: true, quiet: true };
-  const n = await opening('occ-night', { loop: night });
-  assert.equal(n.oh.claim(speech(), {}, VIEW), 'quiet'); assert.equal(n.asks.length, 0);
-
-  const sleeping = fakeLoop(); sleeping.sleeping = true;
-  const s = await opening('occ-asleep', { loop: sleeping });
-  assert.equal(s.oh.claim(speech(), {}, VIEW), 'asleep'); assert.equal(s.chooser.asked.length, 0); assert.equal(s.asks.length, 0);
-
-  const busy = await opening('occ-busy');
-  busy.state.calm = false;
-  assert.notEqual(busy.oh.claim(speech(), {}, VIEW), 'keepsake', 'the user is busy: she cannot start writing');
-  await flush();
-  assert.equal(busy.asks.length, 0);
-  assert.deepEqual(visible(busy.folder), []);
-});
-
-test('the folder switched off between the pick and the writing: the cue is spent but nothing is written', async () => {
+test('I-247: the folder switched off while she wrote her own one: nothing is written', async () => {
   let switchOff: () => Promise<unknown> = async () => {};
-  const o = await opening('occ-stale', { answer: async () => { await switchOff(); return GIFT('x.md', ''); } });
-  switchOff = () => o.host.turnOff();
-  assert.equal(o.oh.claim(speech(), {}, VIEW), 'keepsake');
-  await flush(); await o.keep.idle();
-  assert.equal(o.asks.length, 1);
-  assert.deepEqual(visible(o.folder), []);
-  assert.equal(o.journal.at(-1)?.action, 'refused');
+  const r = await rig('own-folder-off', { recording: [], answer: async () => { await switchOff(); return GIFT('x.md', ''); } });
+  switchOff = () => r.host.turnOff();
+  const result = await r.keep.writeOwn('gene', { current: () => true, signal: new AbortController().signal, maxChars: 12_000 });
+  assert.equal(result.ok, false);
+  assert.deepEqual(visible(r.folder), []);
+  assert.equal(r.journal.at(-1)?.action, 'refused');
 });
 
 test('her light line: held after a keepsake she wants to mention, spoken through the inner loop with no model call, told once', async () => {
@@ -432,7 +408,8 @@ test('her light line: held after a keepsake she wants to mention, spoken through
   const gate = new ProactiveSpeechGate(() => clock.now); gate.setScope('scope');
   const offered: { id: string; text: string }[] = [], archived: string[] = [], prompts: string[] = [];
   let decides = 0;
-  const r = await rig('line', { recording: [], answer: () => GIFT('随手记.md', '给你留了点东西') });
+  let seen: number | null = null;
+  const r = await rig('line', { recording: [], answer: () => GIFT('随手记.md', '给你留了点东西').replace('}\n', ',"keep":"for-you"}\n'), seen: () => seen });
   const deps: InnerLoopDependencies = {
     gate, clock: () => clock.now, enabled: () => true, canStart: () => true, current: () => true,
     scope: () => ({ characterId: 'gene', gateScope: 'scope' }), parameters: () => DEFAULT_MOOD_PARAMETERS, quiet: () => ({ ...AWAKE }),
@@ -445,8 +422,10 @@ test('her light line: held after a keepsake she wants to mention, spoken through
   r.state.now = NOV8;
   assert.equal(r.keep.peek('gene'), null);
   r.state.now += 3 * 24 * 3_600_000;
-  assert.equal(r.keep.write('gene', { id: 'w', at: 1 }), true);
+  assert.equal((await r.keep.writeOwn('gene', { current: () => true, signal: new AbortController().signal, maxChars: 12_000 })).ok, true);
   await flush(); await r.keep.idle();
+  assert.equal(r.keep.peek('gene'), null, 'I-247: a for-you line waits until the user comes back');
+  r.state.now += 120_000; seen = r.state.now - 60_000; // the user came back after it was made
   assert.equal(r.keep.peek('gene'), 'tell');
   const chooser = new FixedOpeningChoice(['keepsake', 'quiet']);
   const host = new OpeningHost({ loop: { ...loopPort(loop), }, chooser, innerOn: () => true, developerMode: () => false, clock: () => clock.now, releaseSpeech: () => {},
@@ -485,7 +464,7 @@ test('the inner loop refuses the keepsake focus in the quiet hours or without a 
   gate.dispose();
 });
 
-test('with the real chooser: the candidate is weighed by her mood and character, and is sometimes picked and sometimes not (never forced)', async () => {
+test('with the real chooser and no line held: the keepsake candidate is never picked and no call is made (I-247: the choice only says lines)', async () => {
   const picked: Record<string, number> = {};
   for (let i = 0; i < 40; i++) {
     const r = await rig(`weigh${i}`, { recording: [] });
@@ -496,9 +475,9 @@ test('with the real chooser: the candidate is weighed by her mood and character,
     const owner = host.claim(speech(), {}, { ...VIEW, snapshot: { ...REST, primary: 'longing', boredom: 80 } });
     picked[String(owner)] = (picked[String(owner)] ?? 0) + 1;
     await flush(); await r.keep.idle();
-    assert.equal(r.asks.length, owner === 'keepsake' ? 1 : 0, `#${i} ${owner}`);
+    assert.equal(r.asks.length, 0, `#${i} ${owner}`);
   }
-  assert.ok((picked.keepsake ?? 0) > 0 && (picked.keepsake ?? 0) < 40, JSON.stringify(picked));
+  assert.equal(picked.keepsake ?? 0, 0, JSON.stringify(picked));
 });
 
 test('no real work is hidden in the clock: ledger reads and the first look make no call', async () => {

@@ -28,7 +28,8 @@ const IDS = Object.freeze({
   edit: 'pet-camera-edit', // no-pet-ok: an existing element id
   developer: 'pet-developer-mode', // no-pet-ok: an existing element id
 });
-const BUTTONS = '#pet-toolbar > button, .pet-resize-handle'; // no-pet-ok: existing element ids
+// I-259: with the new interface switches on, the senses strip and the 「更多」 panel hold buttons the toolbar used to hold (same ids, same tooltips).
+const BUTTONS = '#pet-toolbar > button, #ub-sense-bar > button, #ub-more-panel button, .pet-resize-handle'; // no-pet-ok: existing element ids
 const SHARING_OPTIONS = ':scope > .pet-sharing-options'; // no-pet-ok: an existing class name
 export type ToolbarSwitch = 'voiceInput' | 'screenSharing';
 interface ToolbarState {

@@ -179,8 +179,8 @@ export class MemoryStore {
           try { event = JSON.parse(line); }
           catch (error) {
             // A process/power loss can leave only the last append incomplete. Never
-            // skip corruption inside the archive or overwrite the source silently.
-            if (this.journal === 'conversation' && index === rows.length - 1 && !source.endsWith("\n")) { incompleteTail = true; break; }
+            // skip corruption inside the archive or overwrite the source silently. L-02 #4: invitations too, after a readable header.
+            if ((this.journal === 'conversation' || index > 0) && index === rows.length - 1 && !source.endsWith("\n")) { incompleteTail = true; break; }
             throw error;
           }
           if (index === 0 && (event.type !== "header" || event.version !== 1)) throw new Error("Missing memory header");
@@ -189,7 +189,7 @@ export class MemoryStore {
         if (!rows[0]?.trim()) throw new Error("Empty memory archive");
       } catch {
         this.records.clear(); this.turns.clear(); this.active.clear(); this.tombstones.clear(); this.recalls.clear(); this.noteIds.clear();
-        throw new Error("聊天记忆格式不正确，原文件已保留，请检查 memories.jsonl。");
+        throw new Error(`聊天记忆格式不正确，原文件已保留，请检查 ${path.basename(this.file)}。`);
       }
       this.loaded = true;
       const interrupted: JournalEvent[] = [];
@@ -204,7 +204,8 @@ export class MemoryStore {
         // Only complete journal operations were acknowledged. An incomplete last
         // operation cannot be replayed; retain all preceding originals without a
         // second hidden archive which could undermine individual deletion.
-        this.recoveryNotice = "检测到异常退出留下的未完成写入，已恢复此前完整写入的聊天文字；最后未完成的片段可能缺失。";
+        this.recoveryNotice = this.journal === 'conversation' ? "检测到异常退出留下的未完成写入，已恢复此前完整写入的聊天文字；最后未完成的片段可能缺失。"
+          : "主动邀请记录里有一条在异常退出时没写完，已恢复此前完整的记录；最后那一条可能缺失。";
         await this.compact();
       }
       for (const event of interrupted) await this.commit(event);

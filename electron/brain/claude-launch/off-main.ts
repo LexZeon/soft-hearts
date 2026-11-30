@@ -210,8 +210,8 @@ export class OffMainClaudeLauncher {
     const id = this.next++;
     const child = new OffMainChild(this, id);
     this.children.set(id, child);
-    const { cwd, shell, windowsHide, env } = options;
-    if (!this.post({ type: 'spawn', id, file: String(file), args: args.map(String), options: { cwd, shell, windowsHide, env: { ...env } } })) {
+    const { cwd, shell, windowsHide, windowsVerbatimArguments, env } = options;
+    if (!this.post({ type: 'spawn', id, file: String(file), args: args.map(String), options: { cwd, shell, windowsHide, windowsVerbatimArguments, env: { ...env } } })) {
       // No worker at all: the same events a ChildProcess gives when it cannot start.
       queueMicrotask(() => { child.receive({ type: 'error', message: 'Claude Code could not be started (no worker thread).' }); this.end(id); });
     }

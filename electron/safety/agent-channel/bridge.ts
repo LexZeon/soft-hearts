@@ -34,6 +34,8 @@ export const AGENT_HOST_OPERATIONS: readonly string[] = Object.freeze([
   'setCharacterSlowWarmUp', 'setCharacterRealerEmotions', 'setExperienceJournal',
   // I-014 感知 (interconnect-only set_perception): read from either window, switched as the companion's own switches are.
   'getRuntimeState', 'getAudioReadingView', 'setRuntimeState', 'setAudioReadingIntent',
+  // T-651: read only, no arguments: whether the computer's sound is on for the rhythm alone (its capture's dance), for the facts.
+  'getAudioCaptureState',
   // I-135 认出是不是你: the control window's own switch (set_perception face_check; on needs the user's words and the dialog).
   'getFaceCheck', 'setFaceCheck',
   // I-025 本机语音识别: the control window's own 「下载」「取消」「删除识别组件」 (electron/senses/asr/electron-wiring.ts).
@@ -146,6 +148,8 @@ export interface AgentHostWiring {
    * safety wiring gives it. `isSet` null: unknown; `setHere` false: she is not out (nothing to keep); `clear` forgets the default place.
    */
   unboundPlace?: { isSet(): boolean | null; setHere(): boolean; clear(): void };
+  /** I-247 step 2: her own time (electron/initiative/own-time/host.ts) as the safety wiring gives it: its quota, a change after the channel's consent, the page's view. */
+  ownTime?: { quota(): 'off' | 'small' | 'medium' | 'large'; setQuota(level: 'off' | 'small' | 'medium' | 'large'): Promise<boolean>; view(): import('../../../shared/initiative').OwnTimeView };
 }
 
 /** A frame token only this module holds; the host's sender check compares it with itself. */
@@ -193,13 +197,18 @@ export function createPerceptionSwitches(wiring: OperationWiring): PerceptionSwi
     let system: { music?: { intent?: unknown }; movie?: { intent?: unknown } } | undefined;
     try { system = (op('getAudioReadingView', null) as { sources?: Record<string, typeof system> } | undefined)?.sources?.['system-audio']; }
     catch { system = undefined; }
+    const music = system?.music?.intent === true, movie = system?.movie?.intent === true;
+    // T-651: 「和她一起听」 without words keeps the computer's sound on for the rhythm (I-016); the cards and the channel must not read it as off.
+    let dance = false;
+    try { dance = wiring.operations.has('getAudioCaptureState') && (op('getAudioCaptureState', null) as { slots?: Record<string, { dance?: unknown } | null> } | null)?.slots?.['system-audio']?.dance === true; }
+    catch { dance = false; }
     let faceCheck = false; // I-135
     try { faceCheck = wiring.operations.has('getFaceCheck') && (op('getFaceCheck', null) as { enabled?: unknown } | null)?.enabled === true; }
     catch { faceCheck = false; }
     // I-036: the camera's two switches as well as "either is on".
     return { camera: runtime.cameraSharing === true, cameraImages: runtime.cameraImages === true, cameraPose: runtime.cameraLocal === true, faceCheck,
       microphone: runtime.voiceInput === true, screen: runtime.screenSharing === true,
-      systemAudio: { music: system?.music?.intent === true, movie: system?.movie?.intent === true } };
+      systemAudio: { music, movie }, ...(dance && !music && !movie ? { systemAudioRhythmOnly: true } : {}) };
   };
   const set = async (kind: PerceptionKind, enabled: boolean, purposes: readonly SystemAudioPurpose[], guard: AgentCommitGuard): Promise<void> => {
     if (kind === 'system_audio') {
@@ -314,6 +323,7 @@ export function createHostBridge(wiring: AgentHostWiring): AgentAppBridge {
         userActivity: read('getUserActivity', view => typeof view?.enabled === 'boolean' ? view.enabled : null),
         unboundDefaultPlace: (() => { try { const set = wiring.unboundPlace?.isSet(); return typeof set === 'boolean' ? (set ? 'default' as const : 'none' as const) : null; } catch { return null; } })(),
         reactions: read('getReactions', view => typeof view?.enabled === 'boolean' ? view.enabled : null),
+        ownTimeQuota: (() => { try { return wiring.ownTime?.quota() ?? null; } catch { return null; } })(),
       };
     },
     ...(wiring.operations.has('setUiLanguage') ? { setUiLanguage: async (preference: string, guard: AgentCommitGuard) => { await op('setUiLanguage', guard, preference); } } : {}),
@@ -328,6 +338,8 @@ export function createHostBridge(wiring: AgentHostWiring): AgentAppBridge {
       guard();
       return wiring.admit(guard, () => { const place = wiring.unboundPlace!; if (!keepHere) { place.clear(); return true; } return place.setHere(); });
     } } : {}),
+    ...(wiring.ownTime ? { setOwnTimeQuota: async (level: 'off' | 'small' | 'medium' | 'large', guard: AgentCommitGuard) => { guard(); return wiring.admit(guard, () => wiring.ownTime!.setQuota(level)); },
+      ownTimeView: () => { try { return wiring.ownTime!.view(); } catch { return null; } } } : {}),
     ...(wiring.operations.has('downloadPoseComponents') ? {
       downloadPose: async (guard: AgentCommitGuard) => {
         const running = Promise.resolve(op('downloadPoseComponents', guard));

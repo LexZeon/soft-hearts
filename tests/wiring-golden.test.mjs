@@ -76,7 +76,8 @@ test('the privacy order comes from the data map: forgetting, finding back, recor
 test('a swapped data-map row or order rule changes the privacy golden (not the order the parts register in)', () => {
   const copy = (edit) => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'wiring-golden-privacy-'));
-    for (const file of ['electron/foundation/data-map.ts', ...DATA_MAP_ROW_FILES, 'electron/memory/recycle/character.ts', 'electron/memory/privacy-wiring.ts', 'shared/foundation/assistant-name.ts']) {
+    for (const file of ['electron/foundation/data-map.ts', ...DATA_MAP_ROW_FILES, 'electron/memory/recycle/character.ts', 'electron/memory/recycle/safe-steps.ts', 'electron/memory/privacy-wiring.ts', 'shared/foundation/assistant-name.ts',
+      'shared/foundation/edition.mjs', 'shared/foundation/edition-features.mjs', 'shared/foundation/edition.json', 'scripts/lib/app-identity.mjs']) {
       fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
       fs.copyFileSync(path.join(ROOT, file), path.join(root, file));
     }

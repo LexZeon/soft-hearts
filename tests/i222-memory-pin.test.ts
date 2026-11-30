@@ -24,6 +24,8 @@ import { DEFAULT_SETTINGS } from '../shared/foundation/defaults';
 import { memoryConnectionChanged } from '../shared/foundation/memory-connection';
 import type { AppSettings, ProviderConfig } from '../shared/foundation/settings';
 import { chatModelOptions, chosenChatModel } from '../src/settings/chat-model-select';
+import { SLOT_AGENTS } from '../shared/foundation/edition.mjs';
+import { skipUnlessClaudeCode } from './helpers/edition-skips';
 
 const BASE = DEFAULT_SETTINGS.provider.baseUrl;
 /** The scope exactly as every version before 0.2.0 computed it: [kind, base URL, chat model]. */
@@ -203,7 +205,7 @@ test('deleting a character after the pin still reaches every scope she has memor
   } finally { await service.flush().catch(() => {}); profiles.dispose(); }
 }));
 
-test('vision: "", opus, the follow choice and a Codex-era name (which now runs on Opus) can see images, cache key included (row 4)', async () => {
+test('vision: "", opus, the follow choice and a Codex-era name (which now runs on Opus) can see images, cache key included (row 4)', { skip: skipUnlessClaudeCode('chat') }, async () => {
   for (const model of ['', 'opus', 'follow-default', 'sonnet']) assert.equal(claudeModelSupportsVision(model), true, model);
   const support = new VisionProviderSupport();
   const signal = new AbortController().signal;
@@ -227,9 +229,9 @@ test('the windows: a chat model change does not clear the page or reset the memo
   assert.equal(saveResetsVision(before, { ...before, provider: { ...before.provider, baseUrl: 'http://127.0.0.1:9/v1' } }), true);
   assert.equal(saveResetsVision(before, { ...before, persona: 'Q' }), true);
   // The settings page's choice.
-  assert.deepEqual(chatModelOptions('').options.map(option => option.value), ['', 'sonnet', 'haiku', 'follow-default']);
-  assert.equal(chatModelOptions('opus').selected, '', 'a saved opus shows as Opus（默认）');
-  assert.equal(chosenChatModel('', 'opus'), 'opus', 'and is not rewritten unasked');
+  assert.deepEqual(chatModelOptions('').options.map(option => option.value), ['', ...Object.keys(SLOT_AGENTS.chat.models.choices), 'follow-default']); // sonnet, haiku on the Claude edition
+  assert.equal(chatModelOptions(SLOT_AGENTS.chat.models.chat).selected, '', 'a saved default model (opus on the Claude edition) shows as the default choice');
+  assert.equal(chosenChatModel('', SLOT_AGENTS.chat.models.chat), SLOT_AGENTS.chat.models.chat, 'and is not rewritten unasked');
   assert.equal(chatModelOptions('gpt-5-codex').selected, '', 'a Codex-era name answers with Opus');
   const fable = chatModelOptions('fable');
   assert.equal(fable.selected, 'fable'); assert.ok(fable.options.some(option => option.value === 'fable'), 'kept as an extra choice');

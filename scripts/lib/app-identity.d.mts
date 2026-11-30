@@ -1,10 +1,10 @@
 export type DesktopChannel = 'stable' | 'development';
-export declare const PACKAGE_NAME: 'soft-hearts-next';
-export declare const PRODUCT_NAME: 'soft hearts next';
-export declare const APP_ID: 'io.softhearts.next';
-export declare const EXECUTABLE_NAME: 'soft hearts next.exe';
-export declare const STABLE_PROFILE_FOLDER: 'soft-hearts-claude';
-export declare const DEVELOPMENT_PROFILE_FOLDER: 'soft-hearts-claude-dev';
+export declare const PACKAGE_NAME: string;
+export declare const PRODUCT_NAME: string;
+export declare const APP_ID: string;
+export declare const EXECUTABLE_NAME: string;
+export declare const STABLE_PROFILE_FOLDER: string;
+export declare const DEVELOPMENT_PROFILE_FOLDER: string;
 export declare const CHANNELS: readonly DesktopChannel[];
 export declare const SHORTCUT_NAMES: Readonly<Record<DesktopChannel, string>>;
 export declare const SOURCE_SHORTCUT_NAME: string;

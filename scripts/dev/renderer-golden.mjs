@@ -243,7 +243,8 @@ function subscriptionCounts(files) {
  * function, a PURE_NEW construction, or a call in PURE_AT_IMPORT. Must stay empty (tests/renderer-golden.test.mjs).
  */
 // windowSendGuard (src/brain/send-guard.ts, 2026-11-22): only builds the guard object; its ports read the window and the host when used.
-const PURE_AT_IMPORT = new Set(['structuredClone', 'normalizeModelPhysicsSettings', 'normalizeMusicSettings', 'uiText', 'Promise.resolve', 'windowSendGuard']);
+// createGreetingHold (src/brain/greeting-hold.ts, 2026-11-27, I-252): only builds one flag object; the host is asked when the user first sends.
+const PURE_AT_IMPORT = new Set(['structuredClone', 'normalizeModelPhysicsSettings', 'normalizeMusicSettings', 'uiText', 'Promise.resolve', 'windowSendGuard', 'createGreetingHold']);
 export function importTimeEffects(root = DEFAULT_ROOT) {
   const effects = [];
   const files = parseAll(root);

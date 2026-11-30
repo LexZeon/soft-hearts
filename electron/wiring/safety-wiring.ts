@@ -21,6 +21,7 @@ import { createSafety } from '../safety/wiring';
 import { createTestCommands, type TestCommandPorts } from '../safety/test-commands/wiring';
 import { ClaudeTasksHost } from '../safety/claude-tasks/electron-wiring';
 import { createAgentChannel, type AgentChannelWiring } from '../safety/agent-channel/electron-wiring';
+import { editionLacksText } from '../../shared/foundation/edition.mjs';
 import { createPerceptionSwitches, type PerceptionSwitches } from '../safety';
 import type { SettingsStore } from '../settings';
 import type { MediaOwner } from '../../shared/foundation/runtime-state';
@@ -31,6 +32,7 @@ import { CLAUDE_TASK_METHODS, TEST_COMMAND_METHODS } from './safety-lazy-wiring'
 import { broadcast, showControls } from './shell-wiring';
 import { unbound } from './unbound-wiring';
 import { voiceKeepChannelTools } from './voice-keep-wiring';
+import { ownTime } from './initiative-wiring';
 // 记忆's wiring (electron/wiring/memory-wiring.ts, step 4d) reads these of the agent channel's: the refresh after the bin changes and the
 // I-014 memory bridge the bin host finds chat and profile entries back through (not on the safety part's public page).
 export { agentChannelRefresh, type RecoverableMemoryWiring } from '../safety/agent-channel/electron-wiring';
@@ -120,6 +122,7 @@ export function wireSafety(needs: SafetyNeeds): PartHandle<SafetyProvides> & {
       // R20: the folder Claude tasks work in, chosen in a dialog (moved from electron/main.ts's registerIPC, wiring rewrite step 5).
       host('selectDirectory', async () => {
         const { controls, store, mutate, sync } = needs; // read when called
+        const lacking = editionLacksText('tasks'); if (lacking !== null) throw new Error(lacking); // I-246 step 3: no task folder to pick
         const selected = await dialog.showOpenDialog(controls!, {
           title: t('选择 Claude 任务工作目录'),
           properties: ['openDirectory'],
@@ -145,6 +148,8 @@ export function wireSafety(needs: SafetyNeeds): PartHandle<SafetyProvides> & {
       createAgentChannel({ profileDirectory: needs.store!.directory, controls: () => needs.controls, pet: () => needs.pet, petHeld: () => needs.petHeld(), operations,
         // 2026-11-23: the user's Claude can set where she comes out in full screen (set_setting unbound_default_place); the keeper is Unbound's (electron/unbound/place-keeper.ts)
         unboundPlace: { isSet: () => unbound ? unbound.places.hasDefault : null, setHere: () => unbound?.places.setHere() ?? false, clear: () => { unbound?.places.clear(); } },
+        // I-247 step 2: her own time's quota (set_setting her_own_time_quota: a raise only after the user's words and the dialog) and its page view (read only)
+        ownTime: { quota: () => ownTime.quota(), setQuota: level => ownTime.setQuota(level, 'confirmed'), view: () => ownTime.view() },
         extraTools: voiceKeepChannelTools(), // 2026-11-24: the dev-only voice_keep tool (empty on stable and packaged builds)
         register: host, ...app });
       return perceptionSwitches;

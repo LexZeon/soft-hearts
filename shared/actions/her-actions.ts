@@ -23,6 +23,7 @@ import { profileBoneState, profileFingerCount, type ModelProfile } from '../stag
 import { HAND_FINGER_WORDS, MORPH_ALIASES, NAMED_FACE_SHAPES, STANDARD_PART_WORDS, fingerPartOfName, type MorphSlot, type StandardBone } from '../foundation/universal-skeleton';
 import { resolveFaceMorphs, type FaceApproximation, type HerFaceMorph, type HerFaceStandIn } from '../foundation/face-morphs'; // foundation since the wiring rewrite step 1 (docs/claude/2026-11-16-wiring-steps-0-2.md)
 export type { HerFaceMorph, HerFaceStandIn };
+import { readHerActionHow, type HerActionHow } from '../foundation/her-action-how';
 
 export const HER_ACTION_PACK = 'soft-hearts-actions' as const;
 export const HER_ACTIONS = ['hello-wave', 'goodbye-wave', 'nod', 'shake', 'tilt', 'lean', 'cover-face', 'hide-laugh', 'open-arms', 'air-hug',
@@ -178,9 +179,9 @@ export interface HerActionCue { id: string; action: HerActionId; at: number; exp
 export interface HerActionResource { cueId: string; action: HerActionId; packId: typeof HER_ACTION_PACK; motionId: HerActionId; url: string; sha256: string; durationMs: number }
 /** The companion stage's answer, stage → host (the test note says what happened). */
 export type HerActionStatus = 'played' | 'missing' | 'unfit' | 'busy' | 'failed';
-export interface HerActionOutcome { cueId: string; status: HerActionStatus; missing: string[]; detail: string }
+export interface HerActionOutcome { cueId: string; status: HerActionStatus; missing: string[]; detail: string; how?: HerActionHow; waitedMs?: number }
 /** What a test command gets back: the companion's answer, or that no companion window was there, or no answer in time. */
-export interface HerActionPlayResult { status: HerActionStatus | 'no-window' | 'no-answer' | 'window-off'; missing: string[]; detail: string }
+export interface HerActionPlayResult { status: HerActionStatus | 'no-window' | 'no-answer' | 'window-off'; missing: string[]; detail: string; how?: HerActionHow; waitedMs?: number }
 /** How long a cue may wait for the stage, and how long the host waits for the companion's answer. */
 export const HER_ACTION_CUE_MS = 8_000;
 
@@ -199,7 +200,7 @@ export function readHerActionOutcome(value: unknown): HerActionOutcome | null {
   if (typeof row.cueId !== 'string' || !CUE_ID.test(row.cueId) || !['played', 'missing', 'unfit', 'busy', 'failed'].includes(row.status as string)) return null;
   const missing = Array.isArray(row.missing) ? row.missing.filter((part): part is string => typeof part === 'string' && part.length > 0 && part.length <= 24).slice(0, 8) : [];
   const detail = typeof row.detail === 'string' ? row.detail.slice(0, 120) : '';
-  return { cueId: row.cueId, status: row.status as HerActionStatus, missing, detail };
+  return { cueId: row.cueId, status: row.status as HerActionStatus, missing, detail, ...readHerActionHow(row) };
 }
 
 /**

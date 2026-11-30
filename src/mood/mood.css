@@ -99,6 +99,7 @@
 .memory-panel .memory-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 10px 0; }
 .memory-tools input { flex: 1; min-width: 180px; }
 .memory-tools output { flex: 1; color: var(--muted, #a4aebd); font-size: 12px; }
+.memory-panel .memory-residue button.link { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-decoration: underline; cursor: pointer; }
 .memory-panel #memory-list { display: grid; gap: 7px; }
 .memory-panel .memory-record { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; width: 100%; padding: 11px 13px; text-align: left; white-space: normal; overflow-wrap: anywhere; }
 .memory-record small { color: var(--muted, #a4aebd); }

@@ -243,7 +243,7 @@ test('a reading cut by the window says the window\'s own reason, not a cause not
   const timers = { set: () => 0, clear() {} };
   const reading = new ReadingJournal({ record: (input: { type: string }) => { rows.push(input); }, accepting: () => true } as never, () => 'c', timers, undefined, causes);
   const env = {
-    journalExtras: { readCancel: causes }, completedReplySpeech: { identity: () => null, cancelReply() {} }, speechRuntime: { cancelReply() {} },
+    journalExtras: { readCancel: causes }, completedReplySpeech: { cancelTarget: () => null, cancelReply() {} }, speechRuntime: { cancelReply() {} },
     replySpeechStyles: { cancel() {} }, windows: () => [], unbound: null, suspendAmbientSpeech() {},
   };
   const cancelCompletedReply = run<(id?: string, by?: string) => boolean>(`${wiringFunction('noteReadCancel')}\n${wiringFunction('cancelCompletedReply')}\nreturn cancelCompletedReply;`, env);

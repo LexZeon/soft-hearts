@@ -13,7 +13,7 @@ import { AgentToolError, type AgentCallContext, type AgentToolDefinition } from 
 import { argsObject, assertUnchanged, inspectLocalFile, localFilePath, noArgs, oneOf, type FileFacts } from '../validate';
 import { title, unavailable, type ToolContext } from './common';
 import { MODEL_FILE_EXTENSIONS } from '../../../../shared/foundation/model-format';
-import { ASSISTANT_NAME } from '../../../../shared/foundation/assistant-name';
+import { SLOT_AGENTS } from '../../../../shared/foundation/edition.mjs';
 
 /** I-024: the table the character page shows, for the channel: ids, labels and states only (no part names, no paths). */
 function modelCapabilityFacts(view: ModelCapabilityView) {
@@ -155,7 +155,7 @@ export function stageTools(context: ToolContext): AgentToolDefinition<any, any>[
       // the OK its size and time are checked and the path is handed on to the loader, which reads it (and its textures) itself.
       prepare: (file: string) => inspectLocalFile(file, MODEL_FILE_EXTENSIONS, 1024 * 1024 * 1024, fs, platform),
       confirmation: (facts: FileFacts) => ({
-        title: `${ASSISTANT_NAME} 请求载入一个模型（MMD 或 VRM）`,
+        title: `${SLOT_AGENTS.channel.name} 请求载入一个模型（MMD 或 VRM）`,
         detail: `文件：${facts.name}\n位置：${facts.directory}\n\n载入后会替换当前模型，并清除当前动作；贴图从同一目录读取，原文件不会被修改。`,
       }),
       noticeDetail: (facts: FileFacts) => facts.name,
@@ -190,7 +190,7 @@ export function stageTools(context: ToolContext): AgentToolDefinition<any, any>[
         const model = bridge.settings().model;
         return { name: model?.name ?? null, path: model?.path ?? null };
       },
-      confirmation: (shown: { name: string | null }) => ({ title: `${ASSISTANT_NAME} 请求换回预装的 Gene 模型`,
+      confirmation: (shown: { name: string | null }) => ({ title: `${SLOT_AGENTS.channel.name} 请求换回预装的 Gene 模型`,
         detail: `${shown.name ? `现在的模型：${shown.name}
 ` : ''}换回后会清除当前动作；原来的模型文件不会被修改，可以撤回。` }),
       noticeDetail: () => '换回预装 Gene',

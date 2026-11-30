@@ -7,7 +7,7 @@ import { uiMarkup } from '../src/foundation/ui-language';
 import { setUiLanguage, t } from '../shared/foundation/ui-language';
 import { describeOutage } from '../shared/brain/chat-availability';
 
-test('on this build the name is Claude and the screen text is byte for byte what it was', () => {
+test('on this build the name is Claude and the screen text is byte for byte what it was', { skip: ASSISTANT_NAME !== 'Claude' && 'this edition shows another agent\'s name (its words are in its own golden)' }, () => {
   assert.equal(ASSISTANT_NAME, 'Claude');
   assert.equal(ASSISTANT_CLI_NAME, 'Claude Code');
   const sample = '你自己的 Claude，Claude Code 和「Claude 助手」；由 Claude 操作。';
@@ -38,12 +38,12 @@ test('t() and the window markup put the configured name into the screen text, zh
     setUiLanguage('en');
     assert.equal(t('Claude 助手'), 'Aria assistant');
   } finally { setShownAssistantNamesForTest(); setUiLanguage('zh-CN'); }
-  assert.equal(t('Claude 助手'), 'Claude 助手');
+  assert.equal(t('Claude 助手'), applyAssistantNames('Claude 助手'));
 });
 
 test('host messages built from the constants carry the same words as before', () => {
-  assert.equal(describeOutage({ kind: 'not-found' }).reason, '找不到 Claude Code');
-  assert.equal(describeOutage({ kind: 'quota' }).reason, 'Claude 的使用额度暂时用完了');
+  assert.equal(describeOutage({ kind: 'not-found' }).reason, applyAssistantNames('找不到 Claude Code'));
+  assert.equal(describeOutage({ kind: 'quota' }).reason, applyAssistantNames('Claude 的使用额度暂时用完了'));
 });
 
 test('no string names Claude directly outside the list (scripts/dev/claude-names-allowlist.json)', () => {

@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { flushFile } from '../foundation/atomic-file';
 import { MODEL_PROFILE_VERSION, validateStoredModelProfile, type ModelProfile } from '../../shared/stage/model-profile';
 
 export const MAX_MODEL_PROFILES = 32;
@@ -59,6 +60,7 @@ export class ModelProfileStore {
       try {
         await mkdir(this.directory, { recursive: true });
         await writeFile(temporary, JSON.stringify(stored), { encoding: 'utf8', flag: 'wx', mode: 0o600 });
+        await flushFile(temporary); // L-02
         await rename(temporary, this.file);
       } catch { await rm(temporary, { force: true }).catch(() => {}); return false; }
       this.profiles.clear(); for (const [modelKey, saved] of next) this.profiles.set(modelKey, saved);

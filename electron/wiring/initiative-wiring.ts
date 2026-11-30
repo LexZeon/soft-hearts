@@ -41,7 +41,7 @@ import type { VoiceProvides } from './voice-wiring';
 import { broadcast } from './shell-wiring';
 import { unboundNoticedClaims } from './unbound-wiring';
 import { selfLook, senseRouter, wireInitiativeLook } from './initiative-look-wiring';
-import { feeding, give, hands, herFolder, keepsake, rps, specialDay, takeMeThere, wireInitiativeTogether } from './initiative-together-wiring';
+import { feeding, give, hands, herFolder, keepsake, ownTime, rps, specialDay, takeMeThere, wireInitiativeTogether } from './initiative-together-wiring';
 import { impulse, innerLoopHost, r20ProactiveOffers, wireInitiativeInnerLoop } from './initiative-inner-loop-wiring';
 import { moments, momentsChatTurn, momentsReplyDone, registerHerAlarms, wireInitiativeMoments } from './initiative-moments-wiring';
 
@@ -117,7 +117,7 @@ export let proactiveSpeechGate!: ProactiveSpeechGate;
 /** Who the last mood publish gave its cue to (electron/initiative/inner-loop/claim.ts); the screen chat starts only on its own. */
 export let moodCueOwner: { id: string; owner: MoodCueOwner | null } | null = null;
 /** The feature files' state, re-exported (live bindings): electron/main.ts and the other parts import 主动's state from here. */
-export { senseRouter, selfLook, rps, feeding, takeMeThere, herFolder, keepsake, specialDay, give, hands, innerLoopHost, impulse, r20ProactiveOffers, moments, momentsChatTurn, momentsReplyDone };
+export { senseRouter, selfLook, rps, feeding, takeMeThere, herFolder, keepsake, ownTime, specialDay, give, hands, innerLoopHost, impulse, r20ProactiveOffers, moments, momentsChatTurn, momentsReplyDone };
 /** Her own proactive line being read (the voice reads it: VoiceNeeds.lastVisionSpeech; the inner loop's lines carry their own guard). */
 export let lastVisionSpeech: { owner: number; id: string; guard?: SensesProvides['visionPresentation'] | ReturnType<typeof createInnerLoopHost>['presentation'] | StageLineGuard } | null = null;
 /** I-209 stage voice: a chime-in's own proof (her bubble on the stage shows exactly this line). */
@@ -215,7 +215,7 @@ export function wireInitiative(given: InitiativeNeeds): PartHandle<InitiativePro
 
   return {
     id: 'initiative',
-    units: ['proactive-speech-gate', 'sense-router', 'self-look', 'rps', 'feeding', 'take-me-there', 'her-folder', 'keepsake', 'special-day', 'give', 'hands', 'inner-loop', 'impulse', 'r20-offers', 'moments'],
+    units: ['proactive-speech-gate', 'sense-router', 'self-look', 'rps', 'feeding', 'take-me-there', 'her-folder', 'keepsake', 'own-time', 'special-day', 'give', 'hands', 'inner-loop', 'impulse', 'r20-offers', 'moments'],
     /** Overhaul step 7: the handlers of each unit that can be switched off (they answer PART_OFF while it is off). */
     ipc: { rps: ['rpsGet', 'rpsThrow', 'rpsRespond'], feeding: ['feedSnack', 'feedLineDone', 'getFeedRecognition', 'setFeedRecognition'],
       'her-folder': ['getHerFolder', 'chooseHerFolder', 'turnOffHerFolder', 'restoreHerFolderItem', 'openHerFolder', 'openHerFolderFromNote'],

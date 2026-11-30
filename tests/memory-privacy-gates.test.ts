@@ -231,6 +231,7 @@ test('I-144b deleteTextMemorial and the nickname: into the bin first, with their
 function chatWorld(extra: Record<string, unknown> = {}) {
   const w = binWorld();
   const calls: string[] = w.r.log;
+  const asked: string[] = [];
   const note = (name: string) => () => { calls.push(name); };
   const record = { id: 'r1', origin: null };
   const env = { ...w.env, mutate: (op: () => unknown) => op(), exiting: false, speechScope: () => 'scope', textMemorialHost: null,
@@ -241,13 +242,16 @@ function chatWorld(extra: Record<string, unknown> = {}) {
     speechRuntime: { stop: note('speech.stop') }, clearReplySpeech: note('clearReplySpeech'), pending: new Map(), broadcast: () => {},
     movingMemory: { prune: (scope: unknown) => { calls.push(`prune:${JSON.stringify(scope)}`); } },
     userProfileManagement: { cancelPending: note('cancelPending') }, ambientComments: null,
-    ambientStore: { comments: () => [{ id: 'k1' }], delete: async () => { calls.push('ambient.delete'); return { deleted: true }; } }, ...extra };
-  return { r: w.r, env, calls };
+    ambientStore: { comments: () => [{ id: 'k1' }], delete: async () => { calls.push('ambient.delete'); return { deleted: true }; } },
+    herWritingNow: async (characterId: string) => { asked.push(characterId); return true; }, ...extra };
+  return { r: w.r, env, calls, asked };
 }
 
 test('I-144b deleteMemory: into the bin first (the copy from the live stores), and her bookmark does not outlive the record', async () => {
-  const { r, env, calls } = chatWorld();
-  await expression<(id: string) => Promise<unknown>>(wiringHandler('deleteMemory'), env)('r1');
+  const { r, env, calls, asked } = chatWorld();
+  const outcome = await expression<(id: string) => Promise<unknown>>(wiringHandler('deleteMemory'), env)('r1');
+  assert.deepEqual(outcome, { herWriting: true }, '2026-11-26: the page is told whether her look-backs, diary or note may still mention the chat');
+  assert.deepEqual(asked, [SCOPE.characterId], 'asked once, for this chat\'s character, after the deletion');
   assert.deepEqual(r.taken, [{ take: 'takeChatRecord', args: [STORES, SCOPE, 'r1', 'conversation'] }]);
   assert.equal(calls[0], 'take', 'the copy is in the bin before anything is deleted');
   assert.ok(calls.indexOf('removeMemory') > 0 && calls.at(-1) === 'remove');
@@ -355,10 +359,12 @@ test('I-014 / I-144 finding back (the agent channel, the bin host) restores; it 
   const recycleBin = { deleteForGood: async (id: string) => { used.push(`bin.deleteForGood:${id}`); } };
   const provider = { kind: 'claude', baseUrl: '', model: 'opus' };
   const registry = Object.fromEntries(PROFILE_EXTRA_ROWS.map(row => [row, tag(row)]));
-  const env = { PROFILE_EXTRA_ROWS, recycleHost, recycleBin, store: { current: { provider } }, forgettableProviderScopes, memoryProviderScope, companion: { memory: tag('chat') }, userProfiles: tag('profiles'),
+  const herWritingNow = async () => true; // 2026-11-26: the hint after deleting chat memory asks this
+  const env = { herWritingNow, PROFILE_EXTRA_ROWS, recycleHost, recycleBin, store: { current: { provider } }, forgettableProviderScopes, memoryProviderScope, companion: { memory: tag('chat') }, userProfiles: tag('profiles'),
     watchTogether: { recyclePort: () => tag('watch port') }, recycleRegistry: (stores: unknown) => { assert.equal(stores, STORES); return registry; }, recycleStores: () => STORES, mutations: { run: (op: () => unknown) => op() } };
   const recoverable = declared<Record<string, (...args: unknown[]) => unknown>>(wiringDeclaration('recoverable'), 'recoverable', env);
   await recoverable.restoreOther('e1');
+  assert.equal(recoverable.herWriting, herWritingNow, 'the internal channel\'s delete result asks whether her look-backs, diary or note may mention the deleted chat');
   assert.deepEqual(recoverable.profileExtras(), registry, 'Claude deleting the profile takes her plans, look-backs, note and moving memory with it');
   assert.deepEqual(recoverable.watch(), tag('watch port'), 'her watch notes ride in the chat entry');
   assert.deepEqual(recoverable.providerScopes(), forgettableProviderScopes(provider as never, memoryProviderScope as never));
@@ -374,7 +380,7 @@ test('I-139 A3: Claude forgetting her chat re-checks her bookmarks under every c
   const pruned: unknown[] = [];
   const provider = { kind: 'claude', baseUrl: '', model: 'opus' };
   const noop = () => {};
-  const env = { store: { current: { provider } }, forgettableProviderScopes, memoryProviderScope, characterProviderScopes, mutations: { run: (op: () => unknown) => op() },
+  const env = { herWritingNow: async () => false, store: { current: { provider } }, forgettableProviderScopes, memoryProviderScope, characterProviderScopes, mutations: { run: (op: () => unknown) => op() },
     companion: { currentScope: () => ({ characterId: 'other', providerScope: 'p' }), memory: { providerScopesOf: () => ['old-connection'] } },
     movingMemory: { prune: (scope: unknown) => { pruned.push(scope); } }, broadcast: noop, userProfileManagement: null, activateUserProfile: async () => {},
     stopSystemAudio: noop, proactiveSpeechGate: { cancel: noop }, clearVisionContext: noop, speechRuntime: { stop: noop }, clearReplySpeech: noop, pending: new Map(), refreshVisionContext: noop };

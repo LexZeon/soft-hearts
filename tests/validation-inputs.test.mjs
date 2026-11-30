@@ -7,6 +7,9 @@ import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
 
+import { EDITION } from '../shared/foundation/edition.mjs';
+/** I-246 step 4: the product's names come from the edition file (scripts/dev/edition-literals.mjs). */
+const PRODUCT = EDITION.product;
 const full = { sourceHash: 'a'.repeat(64), inputs: ['src/main.ts', 'tests/first.test.ts', 'tests/platform.test.mjs'],
   expectedHash: 'a'.repeat(64), expectedCount: 3, expectedTestInputs: 2 };
 
@@ -68,7 +71,7 @@ test('the development profile is explicit and preserves normal data while refusi
     await writeFile(path.join(root, 'release', 'desktop-profile.json'), normalConfig);
     await writeFile(path.join(normal, 'settings.json'), 'original private fixture');
     const created = await ensureDevelopmentProfile(root, environment);
-    assert.equal(created.directory, path.join(environment.APPDATA, 'soft-hearts-claude-dev'));
+    assert.equal(created.directory, path.join(environment.APPDATA, `${PRODUCT.profileFolders.development}`));
     assert.equal((await ensureDevelopmentProfile(root, environment)).directory, created.directory);
     assert.equal(await readFile(path.join(normal, 'settings.json'), 'utf8'), 'original private fixture');
     assert.equal(await readFile(path.join(root, 'release', 'desktop-profile.json'), 'utf8'), normalConfig);

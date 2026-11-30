@@ -57,7 +57,7 @@ export interface WindowProfileCache { modelKey: string; profile: unknown; motion
 
 /**
  * `cache` (2026-11-27, docs/claude/2026-11-27-model-checkup-not-saved.md): the host's stored check-up is taken when it matches this mesh
- * (StageModelProfile accepts it, with haiku's checked matches riding along); the stored motion fits still reach only the control window's check.
+ * (StageModelProfile accepts it, with haiku's checked matches riding along), and the stored motion fits reach the retarget in the companion too.
  */
 export function measureWindowModel(mesh: SkinnedMesh, standard: StandardBody | null, reviewed: boolean, fits: WindowMotionFits | null = null,
   cache: WindowProfileCache | null = null): WindowModelMeasure {
@@ -73,8 +73,8 @@ export function measureWindowModel(mesh: SkinnedMesh, standard: StandardBody | n
   let retarget: StageMotionRetarget | null = null;
   if (!reviewed && !standard) {
     try { retarget = new StageMotionRetarget(mesh, profile?.profile ?? new StageModelProfile(mesh, { reviewed: false }).profile, { reviewed: false,
-      // Hotfix 0.2.1: the stored scores reach the control window's fit check only, as in 0.2.0 (main also gives them to the companion).
-      ...(fits ? { ...motionFitStorage(fits.cached ?? cache, { saveMotionFits: (key, record) => fits.save(key, record) }), onChange: fits.changed } : {}) });
+      // The stored scores in both windows (the companion's motions are held back by the same marks); only the control window's scan saves.
+      ...(fits ? { ...motionFitStorage(fits.cached ?? cache, { saveMotionFits: (key, record) => fits.save(key, record) }), onChange: fits.changed } : motionFitStorage(cache, undefined)) });
       transform = retarget.transform; }
     catch { transform = undefined; retarget = null; /* motions as authored, as the stage does without a plan */ }
   }

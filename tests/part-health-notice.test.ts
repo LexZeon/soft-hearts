@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { setUiLanguage } from '../shared/foundation/ui-language';
 import type { PartHealthView, PartOffView } from '../shared/foundation/ports';
 import { PART_SWITCH_ELEMENTS, PartHealthNotice } from '../src/safety/PartHealthNotice';
+import { SLOT_AGENTS } from '../shared/foundation/edition.mjs';
 
 class Element {
   children: Element[] = []; className = ''; textContent: string | null = ''; disabled = false; hidden = false; attributes = new Map<string, string>();
@@ -40,7 +41,7 @@ test('nothing off: hidden; a unit that did not start and one that failed running
   push!(view(off('senses', 'face-check', 'start'), off('initiative', 'rps', 'running'), off('nope', 'x', 'start')));
   assert.equal(root.hidden, false);
   assert.equal(root.attributes.get('role'), 'status');
-  assert.equal(text(root), '需要处理 | 有一部分暂时关了 | 感知（认出你）这次没能启动，我先把它单独关掉了，别的都照常。重启 soft hearts 通常就好；还不行的话，点「复制诊断信息」发给 Claude。 | 主动刚才连续出错，先关掉了，别的照常；重启后会再试。');
+  assert.equal(text(root), `需要处理 | 有一部分暂时关了 | 感知（认出你）这次没能启动，我先把它单独关掉了，别的都照常。重启 soft hearts 通常就好；还不行的话，点「复制诊断信息」发给 ${SLOT_AGENTS.chat.name}。 | 主动刚才连续出错，先关掉了，别的照常；重启后会再试。`);
   assert.ok(!text(root).includes('nope'), 'an unknown part is never shown');
   assert.equal(input.disabled, true);
   assert.ok(faceSwitch.classList.contains('part-off'));

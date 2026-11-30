@@ -10,7 +10,9 @@ export const MOMENT_KINDS = ['late-night', 'screen', 'reminder', 'fullscreen-bac
   // I-195: one of her own alarms woke.
   'her-alarm',
   // I-203: a kiss or a hug from her reply was interrupted (a large pull, her face could not reach): her one immediate turn, with the facts.
-  'close-cut'] as const;
+  'close-cut',
+  // I-247: one day together and no folder of her own yet (she may ask for one); the user's tap on her folder card (made or not).
+  'own-folder', 'own-folder-reply'] as const;
 export type MomentKind = (typeof MOMENT_KINDS)[number];
 
 /**
@@ -63,6 +65,8 @@ export interface MomentFacts {
   readonly alarmWhy?: AlarmWhy;
   /** close-cut (I-203): the facts of her interrupted kiss or hug, already in words (her own words inside: only into her own prompt, never journaled). */
   readonly closeCut?: string;
+  /** own-folder / own-folder-reply (I-247): the fact, already in words (electron/initiative/her-folder/own.ts; a folder name inside: only into her own prompt, never journaled). */
+  readonly ownFolder?: string;
 }
 
 /** I-189: what the local pose watchers hand the moments host (electron/senses/pose-uses/host.ts): a kind and its facts, nothing else. */

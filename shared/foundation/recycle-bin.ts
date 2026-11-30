@@ -26,6 +26,11 @@ export const RECYCLE_ITEM_KINDS = ['memory-note', 'moving-memory', 'listen-note'
 export type RecycleItemKind = (typeof RECYCLE_ITEM_KINDS)[number];
 /** I-144b: the Claude assistant's conversation belongs to no character; its entries are filed under this owner (its panel lists them). */
 export const RECYCLE_ASSISTANT_OWNER = 'claude-assistant';
+/**
+ * What a finding back has to tell besides done / not done (2026-11-26): 'people-newer-decision' = in 她认识的人和东西 the user had decided otherwise
+ * about some of the merged names since the chat was deleted, so his newer decision was kept and those merges did not come back.
+ */
+export type RecycleRestoreSaid = 'people-newer-decision';
 
 export interface RecycleSummary {
   id: string;

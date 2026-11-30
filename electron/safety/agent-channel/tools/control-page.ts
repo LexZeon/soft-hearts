@@ -3,7 +3,7 @@
 // to flash there, or both when they agree; a card id only for opening that card's 「更多」 menu (deleting a card lives there). Pure: the
 // tool (tools/stage.ts) opens the page through the host's own 「打开控制窗口」 operation. Navigation only: nothing here changes anything.
 import { CAPABILITIES, type CapabilityEntry } from '../../../../shared/settings';
-import { TAKE_ME_THERE_IDS, takeMeThereItem, type TakeMeThereFocus, type TakeMeThereId } from '../../../../shared/initiative';
+import { TAKE_ME_THERE_IDS, takeMeThereItem, takeMeThereLacking, type TakeMeThereFocus, type TakeMeThereId } from '../../../../shared/initiative';
 import { AgentToolError } from '../registry';
 import { argsObject, cardId, oneOf } from '../validate';
 
@@ -38,6 +38,9 @@ export function controlPageRequest(raw: unknown, entries: readonly CapabilityEnt
     if (page !== undefined && page !== place.destination) throw new AgentToolError('invalid_input', `「${entry.label}」在 ${place.destination} 这一页，不在 ${page}；只给 item 就行。`);
     page = place.destination; anchor = place.anchor; item = { id: entry.id, label: entry.label };
   }
+  // I-246 step 3: a page this edition does not have is said so (the tasks, the assistant): nothing to take the user to.
+  const lacking = takeMeThereLacking(page!);
+  if (lacking) throw new AgentToolError('unavailable', lacking);
   let character: string | undefined;
   if (args.character !== undefined) {
     if (!CARD_PAGES.includes(page!)) throw new AgentToolError('invalid_input', 'character 只和 item: character_delete（或 page: delete-character）一起用：打开那张卡的「更多」菜单。');

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { EMPTY_POSE_SIGNAL, POSE_SIGNAL_KEYS, parsePoseSignal, parsePoseView, poseMegabytes, type PoseSensingView } from '../shared/senses/pose-signals';
 import { parseSensorFrame, parseWorkerMessage } from '../electron/senses/pose/protocol';
 import { trayBitmap } from '../electron/senses/pose/tray';
+import { appIconPixels } from '../shared/foundation/app-icon.mjs';
 import { sensorMediaAllowed } from '../electron/senses/pose/sensor-policy';
 
 const good = { present: true, confidence: 0.8765, facing: 'toward', facingConfidence: 0.81, posture: 'sitting', postureConfidence: 0.72, energy: 0.31, rhythm: true, tempo: 98.6, events: ['wave'], eventConfidence: { wave: 0.66 }, hand: null, capability: 'full',
@@ -62,17 +63,26 @@ test('the state the control window gets has no free text: enums and byte counts 
   assert.equal(poseMegabytes(170_023_451), 170);
 });
 
-test('tray: off is byte-identical to the original drawn dot; sensing adds a visible mark', () => {
-  const original = Buffer.alloc(24 * 24 * 4);
-  for (let y = 0; y < 24; y++) for (let x = 0; x < 24; x++) {
-    const i = (y * 24 + x) * 4, inside = (x - 12) ** 2 + (y - 12) ** 2 < 100;
-    original[i] = 230; original[i + 1] = 170; original[i + 2] = 138; original[i + 3] = inside ? 255 : 0;
+test('tray: off is the app icon (BGRA, premultiplied); a camera switch adds an eye with a dark rim, white and a dark pupil', () => {
+  const icon = appIconPixels(24, 'thick'), expected = Buffer.alloc(24 * 24 * 4);
+  for (let i = 0; i < icon.length; i += 4) {
+    const a = icon[i + 3];
+    expected[i] = Math.round((icon[i + 2] * a) / 255); expected[i + 1] = Math.round((icon[i + 1] * a) / 255); expected[i + 2] = Math.round((icon[i] * a) / 255); expected[i + 3] = a;
   }
-  assert.deepEqual(trayBitmap(false), original);
+  const off = trayBitmap(false);
+  assert.deepEqual(off, expected);
+  assert.equal(off[3], 0, 'the corner outside the rounded square is transparent');
+  const centre = (12 * 24 + 12) * 4;
+  assert.equal(off[centre + 3], 255);
+  assert.ok(off[centre + 2] > off[centre], 'red channel (byte 2 in BGRA) above blue at the centre of the light tile');
   const on = trayBitmap(true);
   let changed = 0;
-  for (let i = 0; i < on.length; i += 4) if (on[i] !== original[i] || on[i + 3] !== original[i + 3]) changed++;
+  for (let i = 0; i < on.length; i += 4) if (on[i] !== off[i] || on[i + 3] !== off[i + 3]) changed++;
   assert.ok(changed > 40, `${changed} pixels differ`);
+  const at = (x: number, y: number) => Array.from(on.subarray((y * 24 + x) * 4, (y * 24 + x) * 4 + 4));
+  assert.deepEqual(at(17, 17), [36, 36, 36, 255], 'dark pupil');
+  assert.deepEqual(at(20, 17), [255, 255, 255, 255], 'white of the eye');
+  assert.deepEqual(at(23, 17), [36, 36, 36, 255], 'dark rim');
 });
 
 test('the sensor window may use the camera only: video, its own contents, while open', () => {

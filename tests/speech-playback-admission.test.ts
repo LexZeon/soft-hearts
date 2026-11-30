@@ -5,6 +5,7 @@ import vm from 'node:vm';
 import ts from 'typescript';
 import { transformSync } from 'esbuild';
 import { CompletedReplySpeech } from '../electron/voice/completed-reply-speech';
+import { windowCancelCause } from '../electron/voice/read-cancel-cause';
 import { SpeechPlaybackActivity } from '../electron/voice/speech-playback-activity';
 import { CompletedReplySpeechQueue } from '../src/voice/completed-reply-speech-queue';
 import { VoiceOutput } from '../src/voice/VoiceOutput';
@@ -40,7 +41,7 @@ function fixture() {
   const settings = { get enabled() { return voiceEnabled; }, voiceURI: '', rate: 1, volume: 0 };
   const ctx: Record<string, any> = { controls, pet, unbound: null, windows: () => [controls, pet],
     store: { current: { voice: settings } }, completedReplySpeech: plan, speechPlaybackActivity: leases,
-    speechScope: () => scope, formatReplyBubbles,
+    speechScope: () => scope, formatReplyBubbles, windowCancelCause,
     petReply: { isPresentationCurrent: (text: string) => text === bubble },
     syncFatigueActivity() { leases.setScope(scope); }, cancelReplyStyle(replyId: string) { order.push('cancel'); plan.cancelReply(replyId); },
   };

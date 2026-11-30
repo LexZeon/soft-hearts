@@ -78,7 +78,11 @@ export function leadDaysFor(characterId: string, key: string, year: number, knob
 export const ledgerKey = (characterId: string, key: string, year: number): string => `${characterId}|${key}|${year}`;
 
 /** The pending light line about something she left (one per character). */
-export interface PendingTell { id: string; text: string; from: number; until: number; kind: 'special' | 'mention'; ledger: string | null }
+export interface PendingTell {
+  id: string; text: string; from: number; until: number; kind: 'special' | 'mention'; ledger: string | null;
+  /** I-247 step 2: it waits for the user to come back (seen after `from`); its window starts then, not when it was made. */
+  wait?: true;
+}
 
 export interface SpecialRecord { attempts: number; lastAttemptAt: number; done: boolean; file?: string; told: boolean }
 export interface CharacterKeepsakes { nextAt: number | null; lastForm: string | null; special: number; occasional: number; tell: PendingTell | null }
@@ -113,7 +117,8 @@ export function readLedger(raw: unknown, now: number): KeepsakeLedger {
         nextAt: finite(v.nextAt) ? v.nextAt : null, lastForm: typeof v.lastForm === 'string' ? v.lastForm.slice(0, 40) : null,
         special: finite(v.special) ? Math.max(0, v.special) : 0, occasional: finite(v.occasional) ? Math.max(0, v.occasional) : 0,
         tell: tell && typeof tell.id === 'string' && typeof tell.text === 'string' && finite(tell.from) && finite(tell.until) && (tell.kind === 'special' || tell.kind === 'mention')
-          ? { id: tell.id, text: tell.text, from: tell.from, until: tell.until, kind: tell.kind, ledger: typeof tell.ledger === 'string' ? tell.ledger : null } : null,
+          ? { id: tell.id, text: tell.text, from: tell.from, until: tell.until, kind: tell.kind, ledger: typeof tell.ledger === 'string' ? tell.ledger : null,
+            ...(tell.wait === true ? { wait: true as const } : {}) } : null,
       };
     }
   }

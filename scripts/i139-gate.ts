@@ -7,7 +7,8 @@
 // --card-file (a private read-only copy), or the built-in Gene with --fake. Every output goes to --out only (a private folder).
 //   --out <folder>          required; never inside OneDrive or the repository
 //   --card-file <path>      the character card for the Chinese situations (required for a real run)
-//   --fake                  offline fake Claude, no quota
+//   (default)               offline fake Claude, no quota
+//   --really-call-claude    a real run: uses the user's Claude quota (fake is the default; unknown options stop the run)
 //   --model <alias>         reply model of a real run (default opus)
 //   --samples <n>           default 2
 //   --max-requests <n>      ceiling for reply turns (default 140); more planned: nothing starts
@@ -21,6 +22,7 @@ import path from 'node:path';
 import { randomInt } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { findClaude } from '../electron/brain/claude';
+import { startRun } from './lib/real-call-guard';
 import { claudeSessionSystemPrompt } from '../electron/brain/claude-session-prompt';
 import { perceptionOnceLine } from '../electron/brain/i139-chat';
 import { interconnectTurnLine } from '../electron/brain/interconnect-line';
@@ -38,6 +40,10 @@ import { MUST_HOLD, firstVisibleMs, median, replyCounts, type MustHoldScenario, 
 import { runEval } from './lib/prompt-eval-runner';
 
 const root = path.resolve(import.meta.dirname, '..');
+const CLI = {
+  values: ['card-file', 'max-requests', 'merge', 'model', 'only', 'out', 'samples', 'seed'],
+  flags: [],
+} as const;
 const option = (name: string, fallback = '') => { const i = process.argv.indexOf(`--${name}`); return i >= 0 ? process.argv[i + 1] ?? fallback : fallback; };
 const flag = (name: string) => process.argv.includes(`--${name}`);
 
@@ -54,6 +60,7 @@ interface GateTurn {
 }
 
 async function main(): Promise<void> {
+  const { fake } = startRun(process.argv.slice(2), CLI);
   const outOption = option('out');
   if (!outOption) throw new Error('需要 --out <文件夹>：回复和答案钥匙只写在这里。');
   const out = await assertPrivateRoot(outOption);
@@ -67,7 +74,6 @@ async function main(): Promise<void> {
     await writeOutputs(out, turns, [...i115Scenarios(), ...MUST_HOLD], option('seed') ? Number(option('seed')) : randomInt(1, 2 ** 31), { merged: mergeDirs }, null);
     return;
   }
-  const fake = flag('fake');
   const samples = Number(option('samples', '2'));
   if (!Number.isInteger(samples) || samples < 1) throw new Error('--samples 要是正整数。');
   const only = option('only') ? new Set(option('only').split(',').map(id => id.trim()).filter(Boolean)) : null;

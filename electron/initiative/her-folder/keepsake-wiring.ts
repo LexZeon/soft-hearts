@@ -3,12 +3,11 @@
 import path from 'node:path';
 import type { MoodTendency } from '../../../shared/foundation/mood';
 import { MOOD_LABELS } from '../../../shared/mood';
-import { proactiveTalk, type ProactiveTalk } from '../../../shared/behaviors/inner-rhythm/knobs';
-import { innerRhythmTalkScale } from '../../../shared/behaviors/inner-rhythm/choose';
+import type { ProactiveTalk } from '../../../shared/behaviors/inner-rhythm/knobs';
 import type { CardLanguage } from '../../../shared/foundation/character-card';
 import type { HerFolderHost } from './host';
 import { KeepsakeHost } from './keepsake';
-import { keepsakeWithClaude } from './keepsake-model';
+import { keepsakeCall } from './keepsake-model';
 
 export interface KeepsakeWiring {
   folder: HerFolderHost;
@@ -19,7 +18,7 @@ export interface KeepsakeWiring {
   persona(): string;
   /** The active card's language (cardLanguageOf). */
   speechLanguage?(): CardLanguage;
-  mood(): { snapshot: { primary: keyof typeof MOOD_LABELS }; parameters: { weights: Partial<Record<MoodTendency, number>> } };
+  mood(): { snapshot: { primary: keyof typeof MOOD_LABELS; lastInteractionAt?: number | null }; parameters: { weights: Partial<Record<MoodTendency, number>> } };
   talk(): ProactiveTalk | undefined;
   /** The chat model setting as stored ('' is Opus: I-222). */
   model(): string;
@@ -42,9 +41,9 @@ export function createKeepsake(wiring: KeepsakeWiring): KeepsakeHost {
     persona: wiring.persona, ...(wiring.speechLanguage ? { speechLanguage: wiring.speechLanguage } : {}),
     moodWords: () => MOOD_LABELS[wiring.mood().snapshot.primary] ?? '平静',
     personality: () => wiring.mood().parameters.weights,
-    talkScale: () => innerRhythmTalkScale(proactiveTalk(wiring.talk())),
     calm: wiring.calm,
-    ask: (prompt, signal) => keepsakeWithClaude(prompt, wiring.model(), signal),
+    ask: (prompt, signal, maxChars) => keepsakeCall(prompt, wiring.model(), signal, undefined, maxChars), // I-247 step 2: with what it cost, stopped past her own time's cap
+    userSeenAt: () => { const at = wiring.mood().snapshot.lastInteractionAt; return typeof at === 'number' && Number.isFinite(at) ? at : null; }, // I-247: a for-you line waits for the user to come back
     ...(wiring.moment ? { moment: wiring.moment } : {}),
   });
 }

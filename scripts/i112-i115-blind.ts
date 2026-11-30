@@ -1,7 +1,8 @@
 // I-112 + I-115 blind test, round 2, command line (details in scripts/lib/i112-i115-blind.ts and docs/claude/2026-11-14-i112-i115-prompts.md).
 //   --print-scenarios            print the 15 situations' ids and user lines (no calls, no --out needed)
-//   --fake                       offline fake Claude and fake judge, no quota (the only mode the build session ran)
-//   --card-file <path>           the character card (a private read-only copy); with --fake the built-in Gene card is used when it is left out
+//   (default)                    offline fake Claude and fake judge, no quota
+//   --really-call-claude         a real run: uses the user's Claude quota (fake is the default; unknown options stop the run)
+//   --card-file <path>           the character card (a private read-only copy); in the default fake run the built-in Gene card is used when it is left out
 //   --out <folder>               every output goes here (required; never inside OneDrive or the repository)
 //   --model <alias>              Claude Code model alias for the replies of a real run (default opus)
 //   --samples <n>                replies per situation and version (default 2)
@@ -17,6 +18,7 @@ import path from 'node:path';
 import { randomInt } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { findClaude } from '../electron/brain/claude';
+import { startRun } from './lib/real-call-guard';
 import { assertPrivateRoot } from './lib/private-root.mjs';
 import { loadCardFile, parseCardFileSpec } from './lib/fidelity-card-files';
 import { FIDELITY_CARDS } from './lib/fidelity-scenarios';
@@ -29,12 +31,17 @@ import { runJudge, writeJudgeFile, type JudgeFile } from './lib/i112-i115-judge'
 import { i115Scenarios } from './lib/i115-scenarios';
 
 const root = path.resolve(import.meta.dirname, '..');
+const CLI = {
+  values: ['card-file', 'extra-replies', 'judge', 'max-judge', 'max-requests', 'model', 'out', 'samples', 'seed', 'tally'],
+  flags: ['judge-only', 'print-scenarios', 'resume'],
+} as const;
 const option = (name: string, fallback = '') => { const i = process.argv.indexOf(`--${name}`); return i >= 0 ? process.argv[i + 1] ?? fallback : fallback; };
 const flag = (name: string) => process.argv.includes(`--${name}`);
 const readJson = async <T>(file: string): Promise<T> => JSON.parse(await readFile(file, 'utf8')) as T;
 const exists = (file: string) => readFile(file).then(() => true, () => false);
 
 async function main(): Promise<void> {
+  const { fake } = startRun(process.argv.slice(2), CLI);
   const scenarios = i115Scenarios();
   if (flag('print-scenarios')) { for (const scenario of scenarios) console.log(`${scenario.id}\t${scenario.turns[0] ?? ''}`); return; }
   const outOption = option('out');
@@ -49,7 +56,6 @@ async function main(): Promise<void> {
     for (const line of formatReport(raters, versionStats(replies))) console.log(line);
     return;
   }
-  const fake = flag('fake');
   const samples = Number(option('samples', '2'));
   if (!Number.isInteger(samples) || samples < 1) throw new Error('--samples 要是正整数。');
   const judgeModel = option('judge');

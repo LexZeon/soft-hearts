@@ -25,6 +25,7 @@ import { feedRecognitionStatus } from '../src/senses/FeedRecognitionPanel';
 import type { FeedLineMessage } from '../shared/senses/feed-recognition';
 import { contactWords } from '../shared/mood/her-state';
 import { perceptionTurnLine, perceptionTurnState, SENSING_AND_HEARING_OFF_LINE } from '../shared/brain/perception-rule';
+import { SLOT_AGENTS } from '../shared/foundation/edition.mjs';
 
 const PNG = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, 0, 0, 0, 1]);
 const JPEG = Uint8Array.from([0xff, 0xd8, 0xff, 0xe0, 0, 16, 0x4a, 0x46, 0x49, 0x46, 0, 1, 1, 0, 0, 1, 0, 1, 0, 0, 0xff, 0xd9]);
@@ -251,7 +252,7 @@ test('the two calls: the small model with the one picture, her line with the cha
   assert.equal(await recognizeWithClaude('看图', 'data:image/jpeg;base64,/9j/', new AbortController().signal, stream), '{"a":1}');
   assert.equal(await feedLineWithClaude('说一句', 'opus', new AbortController().signal, stream), '{"a":1}');
   const [look, line] = tasks as Array<Record<string, unknown>>;
-  assert.equal(look.model, INNER_LOOP_MODEL); assert.equal(look.model, 'haiku');
+  assert.equal(look.model, INNER_LOOP_MODEL); assert.equal(look.model, SLOT_AGENTS.smallCalls.models.small); // haiku on the Claude edition
   assert.deepEqual(look.imageDataUrls, ['data:image/jpeg;base64,/9j/']);
   assert.equal(look.writable, false); assert.equal(look.systemPrompt, FEED_RECOGNITION_SYSTEM_PROMPT);
   assert.equal(line.model, 'opus'); assert.deepEqual(line.imageDataUrls, []); assert.equal(line.writable, false);

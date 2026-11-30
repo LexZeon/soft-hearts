@@ -36,6 +36,8 @@ export { MEMORY_NOTES_FILE, validateMemoryNotesFile } from './memory-notes/store
 export { SEMANTIC_COMPONENT_VERSION } from './memory-semantic/manifest';
 // People and things, period reviews (the card conversion reads both).
 export { readPeopleThingsDecisions } from './people-things/store';
+// After chat memory is deleted: is there anything of hers (look-back, diary, note) the user may want to look at (electron/memory/residue-hint.ts).
+export { herWritingExists } from './residue-hint';
 export { REVIEW_LIMITS, reviewWords, validateReviewData } from './period-review/data';
 export type { ReviewData, ReviewEntry } from './period-review/data';
 export { finishedWeeks, readyMonth } from './period-review/period';

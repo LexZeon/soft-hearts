@@ -121,7 +121,7 @@ export function createConversion(ports: ConversionHostPorts, model?: ConversionM
   setTimeout(() => { void recover(); }, 60_000).unref?.();
   // 角色页 「转成英文版 / 中文版」: the Claude 助手 takes over with the conversion started for that card (it explains, asks each name,
   // and the popup decides). The click is the user's request; nothing starts without the popup.
-  ports.register('assistantConvertCharacter', async (id: unknown) => {
+  registerConversionHandlers(ports.register, async (id: unknown) => {
     await recover();
     if (typeof id !== 'string') throw new Error('角色卡编号不正确。');
     const found = wiring.characterCards().publicState().cards.find(item => item.id === id);
@@ -131,7 +131,28 @@ export function createConversion(ports: ConversionHostPorts, model?: ConversionM
       ? `Please convert the character "${found.name}" into ${target === 'en' ? 'an English' : 'a Chinese'} version.`
       : `把角色「${found.name}」转成${CONVERSION_TARGET_LABELS[target]}。`;
     return ports.send(text);
-  });
-  ports.register('assistantCancelConversion', (id: unknown) => service.cancel(id));
+  }, (id: unknown) => service.cancel(id));
   return service;
+}
+
+type ConversionRegister = (method: string, operation: (id: unknown) => unknown) => void;
+
+/** The conversion's two window handlers, registered in one place (createConversion, and an edition without it below). */
+export function registerConversionHandlers(register: ConversionRegister, convert: (id: unknown) => unknown, cancel: (id: unknown) => unknown): void {
+  register('assistantConvertCharacter', convert);
+  register('assistantCancelConversion', cancel);
+}
+
+/**
+ * I-246 shared pieces (item 4, found by gem): whether the conversion is built. It rides on the in-app assistant: with it, `build()` runs;
+ * on an edition without the assistant (shared/foundation/edition.json lacks 'assistant') nothing is built, but the two window handlers
+ * still answer, refusing with the edition's sentence, so a window call never waits forever on a handler nobody filled (the IPC shells
+ * of electron/wiring/ipc-shells-wiring.ts wait for one). Nothing is wanted (no conversion stores): neither.
+ */
+export function conversionOrLacking<T>(wanted: boolean, assistantPresent: boolean, lacking: string | null, register: ConversionRegister, build: () => T): T | null {
+  if (!wanted) return null;
+  if (assistantPresent) return build();
+  const refuse = (): never => { throw new Error(lacking ?? '这一版没有「转换成英文 / 中文角色」。'); };
+  registerConversionHandlers(register, refuse, refuse);
+  return null;
 }

@@ -21,6 +21,8 @@ import { AGENT_HOST_OPERATIONS, createHostBridge, type IpcHandler } from '../ele
 import { SENSEVOICE_REPO } from '../electron/foundation/asr-manifest';
 import { ChatSettingProposals, chatSettingApplier, chatSettingsSystemText, currentSettingsText, mentionsSettings } from '../electron/brain/chat-settings';
 import { handbookCategory } from '../shared/settings/capability-handbook';
+import { SLOT_AGENTS } from '../shared/foundation/edition.mjs';
+const AGENT = SLOT_AGENTS.channel.name;
 
 setUiLanguage('zh-CN');
 const CARD = '0f8fad5b-d9cb-469f-a165-70867728950e';
@@ -110,8 +112,8 @@ test('with the user\'s words a download still asks in the dialog (敏感操作�
   assert.match((result.result as any).note, /进度在控制窗口/u);
   // 敏感操作弹窗: a download is "files": the dialog asks even with the words, and shows them (trimmed).
   assert.equal(c.asked.length, 1);
-  assert.equal(c.asked[0].title, 'Claude 请求下载本机语音识别');
-  assert.ok(c.asked[0].detail.includes(`你在 Claude 里说：「${WORDS}」`), c.asked[0].detail);
+  assert.equal(c.asked[0].title, `${AGENT} 请求下载本机语音识别`);
+  assert.ok(c.asked[0].detail.includes(`你在 ${AGENT} 里说：「${WORDS}」`), c.asked[0].detail);
   assert.deepEqual(c.notices, ['调整设置（开始下载本机语音识别（约 355 MB，来自 Hugging Face））']);
   assert.deepEqual(c.used, [{ tool: 'set_setting', item: 'local_asr', value: 'installed', words: [...WORDS].length, dialog: 'allowed' }]);
   const last = c.audit.at(-1)!;
@@ -130,7 +132,7 @@ test('三方互通 off: the dialog asks as before and names the size and the sou
   const result = await c.call('set_setting', { id: 'local_asr', value: 'installed' });
   assert.ok(result.ok);
   assert.equal(c.asked.length, 1);
-  assert.equal(c.asked[0].title, 'Claude 请求下载本机语音识别');
+  assert.equal(c.asked[0].title, `${AGENT} 请求下载本机语音识别`);
   for (const part of ['355 MB', 'Hugging Face', SENSEVOICE_REPO, `约 ${Math.round(ASR_MODEL_BYTES / 1e6)} MB`, '不上传']) assert.ok(c.asked[0].detail.includes(part), part);
   assert.deepEqual(w.calls, ['download']);
   assert.equal(c.audit.at(-1)!.approval, 'dialog');
@@ -166,7 +168,7 @@ test('voice_input: on needs the words and the pet; it says when the recognizer i
   assert.equal(ready.mic(), true);
   assert.match(d.notices.at(-1)!, /打开语音输入（麦克风）/u);
   assert.deepEqual(d.used.at(-1), { tool: 'set_setting', item: 'voice_input', value: true, words: 6, dialog: 'allowed' });
-  assert.equal(d.asked.at(-1)!.title, 'Claude 请求打开语音输入（会用麦克风）', '敏感操作弹窗: the microphone asks in the dialog too');
+  assert.equal(d.asked.at(-1)!.title, `${AGENT} 请求打开语音输入（会用麦克风）`, '敏感操作弹窗: the microphone asks in the dialog too');
   const off = await d.call('set_setting', { id: 'voice_input', value: false });
   assert.ok(off.ok, 'turning the microphone off needs nothing');
   assert.equal(ready.mic(), false);
@@ -320,7 +322,7 @@ test('体验记录: one line per user-words call with the item, the value and th
   assert.ok(entry);
   assert.deepEqual(readJournalLine(JSON.stringify(entry)), entry);
   assert.equal(describeJournalEntry(entry, (text: string, ...args: unknown[]) => args.reduce<string>((out, arg, index) => out.replace(`{${index}}`, String(arg)), text)),
-    '19:30 照你的原话，Claude 做了一件要你同意的事：「本机语音识别组件」→ 下载（原话 12 字）');
+    `19:30 照你的原话，${AGENT} 做了一件要你同意的事：「本机语音识别组件」→ 下载（原话 12 字）`);
   for (const bad of [{ value: '帮我下载' }, { words: 0 }, { words: 2001 }, { tool: 'run_command' }, { item: '用户说的话' }, { value: { text: WORDS } }])
     assert.equal(buildJournalEntry({ type: 'agent-words', characterId: CARD, tool: 'set_setting', item: 'local_asr', value: 'installed', words: 12, ...bad } as any, at), null, JSON.stringify(bad));
   const smuggled = buildJournalEntry({ type: 'agent-words', characterId: CARD, tool: 'set_setting', item: 'voice_input', value: true, words: 6, userWords: WORDS } as any, at)!;

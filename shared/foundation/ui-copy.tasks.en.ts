@@ -141,6 +141,8 @@ export const ENGLISH_TASKS_UI_COPY: Readonly<Record<string, string>> = {
   '还没有符合条件的聊天记录。': 'No matching chat records.', '共 {0} 段 · {1} 页{2}': '{0} excerpts · Page {1}{2}',
   '记忆标题': 'Memory title', '记忆标签，逗号分隔': 'Memory tags, separated by commas', '记忆分类': 'Memory category',
   '保存标题与标签': 'Save title & tags', '删除这段记录': 'Delete this record', '确认删除这段原文': 'Confirm deletion of this original text',
+  // 2026-11-26: said once after a chat is deleted, in three pieces so that the middle one can lead to her diary and look-backs: "Her look-backs and diary may still mention this chat; you can delete them there."
+  '她写过的回顾和日记里可能还提到这段，可以去': 'Her look-backs and diary may still mention this chat; you can delete them ', '那里': 'there', '删。': '.',
   '伙伴主动发起 · {0} · 这是角色观察，不代表你作出的陈述或承诺。': 'Companion-initiated · {0} · This is the character’s observation, not a statement or promise from you.',
   '伙伴': 'Companion', '继续读取这条长消息': 'Read more of this long message', '读取后续原文': 'Read more original text',
   '建议方案 · 尚未执行': 'Suggested plan · Not executed',

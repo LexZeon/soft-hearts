@@ -13,6 +13,12 @@ import {
 } from "../electron/brain/claude";
 import { discoverClaude } from "../scripts/claude-discovery.mjs";
 import { ClaudeStartGate } from "../electron/brain/claude-start-gate";
+import { EDITION, SLOT_AGENTS } from "../shared/foundation/edition.mjs";
+import { ASSISTANT_CLI_NAME } from "../shared/foundation/assistant-name";
+import { skipUnlessClaudeCode } from './helpers/edition-skips';
+
+/** The model an empty chat model means on this edition (the edition file's chat model: Opus on the Claude edition). */
+const DEFAULT_CHAT_MODEL = SLOT_AGENTS.chat.models.chat;
 
 const green =
   "iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAAQ0lEQVR4AcXBAQEAAAiDMKR/5xuD7RgjJDGJSUxiEpOYxCQmMYlJTGISk5jEJCYxiUlMYhKTmMQkJjGJSUxiEpOYxB4v5AI+g+yDOgAAAABJRU5ErkJggg==";
@@ -41,7 +47,7 @@ test("chat arguments turn off every tool, MCP server, slash command, setting sou
   for (const flag of ["--strict-mcp-config", "--safe-mode", "--disable-slash-commands", "--no-session-persistence", "--include-partial-messages", "--verbose"])
     assert.ok(args.includes(flag), flag);
   // I-222: an empty chat model is Opus; only the follow choice leaves --model out.
-  assert.deepEqual(args.slice(-2), ["--model", "opus"], "empty chat model launches Opus");
+  assert.deepEqual(args.slice(-2), ["--model", DEFAULT_CHAT_MODEL], "empty chat model launches the edition's default model (Opus on the Claude edition)");
   assert.ok(!claudeArguments({ model: "follow-default" }).includes("--model"), "the follow choice keeps Claude Code's default");
   assert.ok(!claudeArguments({ model: " follow-default " }).includes("--model"));
   assert.ok(!args.some(arg => /dangerously|bypass|--allowed-?tools|--add-dir|--mcp-config/i.test(arg)));
@@ -50,7 +56,7 @@ test("chat arguments turn off every tool, MCP server, slash command, setting sou
   // A chat model inherited from the Codex edition stays in the saved settings but never reaches Claude Code, which would reject it;
   // it was never chosen in this app, so Opus answers (I-222).
   for (const stale of ["gpt-5", "gpt-5-codex", "o4-mini", "qwen3:8b", "sonnet --dangerously-skip-permissions"])
-    assert.deepEqual(claudeArguments({ model: stale }).slice(-2), ["--model", "opus"], stale);
+    assert.deepEqual(claudeArguments({ model: stale }).slice(-2), ["--model", DEFAULT_CHAT_MODEL], stale);
 });
 
 test("child environment drops parent Claude Code session wiring but keeps the user's own auth choices", () => {
@@ -157,10 +163,10 @@ test("failed results become short friendly messages", () => {
   assert.match(reader.failure, /未登录/);
   assert.match(claudeFailure("Claude usage limit reached|1793600000"), /额度/);
   assert.match(claudeFailure("error: unknown option '--safe-mode'"), /claude update/);
-  assert.equal(claudeFailure(""), "Claude Code 未能完成回复。");
+  assert.equal(claudeFailure(""), `${ASSISTANT_CLI_NAME} 未能完成回复。`);
 });
 
-test("discovery prefers an override, then PATH, then official install locations, without running anything", async () => {
+test("discovery prefers an override, then PATH, then official install locations, without running anything", { skip: skipUnlessClaudeCode('chat') }, async () => {
   const files = new Set([
     path.win32.join("C:\\Users\\a", ".local", "bin", "claude.exe"),
     path.win32.join("C:\\tools", "claude.exe"),

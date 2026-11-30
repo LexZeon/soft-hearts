@@ -1,5 +1,5 @@
 import os from 'node:os';
-import { streamClaude } from '../../brain';
+import { smallCall } from '../../brain';
 import { quickLineWithClaude, type InnerLoopStream } from '../../initiative';
 import { SENSE_LINE_SYSTEM_PROMPT, SENSE_LINE_SYSTEM_PROMPT_RELAXED } from '../../../shared/senses/sense-router';
 import { herVoiceRelaxed } from '../../../shared/voice';
@@ -13,12 +13,12 @@ import { herVoiceRelaxed } from '../../../shared/voice';
  */
 const MAX_TEXT = 3000;
 
-export async function senseAskWithClaude(prompt: string, systemPrompt: string, images: readonly string[], signal: AbortSignal, stream: InnerLoopStream = streamClaude): Promise<string> {
+export async function senseAskWithClaude(prompt: string, systemPrompt: string, images: readonly string[], signal: AbortSignal, stream: InnerLoopStream = smallCall): Promise<string> {
   return (await quickLineWithClaude(prompt, systemPrompt, signal, stream, images.slice(0, 1))).text;
 }
 
 /** `model`: the chat model setting as stored ('' is Opus, like every chat turn: I-222). */
-export async function senseLineWithClaude(prompt: string, model: string, signal: AbortSignal, stream: InnerLoopStream = streamClaude): Promise<string> {
+export async function senseLineWithClaude(prompt: string, model: string, signal: AbortSignal, stream: InnerLoopStream = smallCall): Promise<string> {
   let text = '', overflow = false;
   await stream({ kind: 'chat', model, workingDirectory: os.tmpdir(), writable: false, prompt, imageDataUrls: [], systemPrompt: herVoiceRelaxed() ? SENSE_LINE_SYSTEM_PROMPT_RELAXED : SENSE_LINE_SYSTEM_PROMPT }, signal, (type, value) => {
     if (type !== 'delta' || overflow) return;

@@ -65,7 +65,8 @@ const TAIL_BYTES = 64 * 1024;
 
 export class JournalWriter {
   private readonly entries: JournalEntry[] = [];
-  private readonly days = new Map<string, { size: number; truncated: boolean }>();
+  /** Per day file: its size, whether the day is full, and whether its last line lacks a newline (L-02 #3). */
+  private readonly days = new Map<string, { size: number; truncated: boolean; unterminated: boolean }>();
   private queue: Promise<void> = Promise.resolve();
   private waiting = 0;
   private failure: string | null = null;
@@ -106,28 +107,34 @@ export class JournalWriter {
     if (!state) {
       await this.fs.mkdir(directory);
       const size = await this.fs.size(file) ?? 0;
+      // L-02 #3 (docs/claude/2026-11-26-l02-power-cut.md): a power cut, a killed process or a full disk can leave the last line
+      // without its newline (or as zeros). A new line glued after it would be unreadable too, and so would every later one that
+      // day. The next thing written starts a fresh line (counted against the ceiling like any byte); the damaged one stays exactly
+      // as it is (this writer only ever appends). A write that failed in this run forgets the day (below), so the next one checks again.
+      const unterminated = size > 0 && await this.fs.tail(file, 1) !== '\n';
       // A file near the ceiling may already end with this day's marker (an earlier run wrote it).
       const truncated = size + 4096 > this.limit() && (await this.fs.tail(file, 2048)).includes('"type":"truncated"');
-      state = { size, truncated };
+      state = { size, truncated, unterminated };
       this.days.set(day, state);
     }
     if (state.truncated) { this.dropped++; return; }
-    const line = JSON.stringify(entry) + '\n', bytes = Buffer.byteLength(line);
+    const lead = state.unterminated ? '\n' : '';
+    const line = lead + JSON.stringify(entry) + '\n', bytes = Buffer.byteLength(line);
     // 8 MiB 含标记: a line goes in only when the day's marker still fits after it, so the file, marker included, stays within it.
     const marker = JSON.stringify(buildJournalEntry({ type: 'truncated', characterId: null, day }, entry.at)) + '\n';
     const markerBytes = Buffer.byteLength(marker);
     if (state.size + bytes + markerBytes > this.limit()) {
       // A file an older version filled closer than one marker to the limit just stops here, without a marker, never going over.
-      if (state.size + markerBytes <= this.limit()) {
-        try { await this.fs.append(file, marker); } catch (error) { this.days.delete(day); throw error; }
-        state.size += markerBytes;
+      if (state.size + lead.length + markerBytes <= this.limit()) {
+        try { await this.fs.append(file, lead + marker); } catch (error) { this.days.delete(day); throw error; }
+        state.size += lead.length + markerBytes; state.unterminated = false;
         this.failure = null;
       }
       state.truncated = true; this.dropped++;
       return;
     }
     try { await this.fs.append(file, line); } catch (error) { this.days.delete(day); throw error; }
-    state.size += bytes;
+    state.size += bytes; state.unterminated = false;
     this.failure = null;
   }
 

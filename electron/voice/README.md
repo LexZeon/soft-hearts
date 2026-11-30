@@ -80,6 +80,10 @@
 - **语音通话的"打断"要生效。** 测试：`tests/i091-voice-call.test.ts`（核过：`:145` 用户压过她的声音，她停一次，她自己的回声不算；`:327` 打断只送到她的下一次语音请求，只一次）。`tests/i099-smart-turn.test.ts` 管的是"这句话说完了没有"（智能断句），不是打断。
 
 - **只有你插话才打断她（2026-11-25）**：会停她的路只有你自己的动作（新消息、真的开口插话、停止、关朗读只停声音、换角色或退出、开通话）。勾感知开关、存别的设置、换声音/语速/服务都不停：声音按回复冻结（`frozen-reading-voices.ts`，一条回复读到底都是开始时的声音），下一条回复才用新的；要重启她聊天进程的改动（换连接、角色设定）等回复和声音都结束（`settle-when-quiet.ts`，接线 `electron/wiring/quiet-wiring.ts`），你这时发新消息就先做完。规则在 `shared/voice/interrupt-policy.ts`。体验记录新增 `setting-deferred`。2026-11-26 补（I-221 复验，`docs/claude/2026-11-26-off-switch-interrupts.md`）：关掉「发图片」/屏幕共享/她主动看时窗口不再自己清空聊天，页面和她这条回复都留着；`setting-deferred` 一次忙碌写一行，她安静下来就算这次忙碌结束；朗读的 `cancelBy` 只在主机真的取消了一段朗读时才记原因（之前开机时的 `window`、每条新消息的 `superseded` 会留着，写到后面不相干的那次打断上）。
+- **一条回复的声音只念一次，打断也停得住最后一句（L-03，2026-11-26，线索来自 DeepSeek 的 L-03 查证，`docs/claude/2026-11-26-l03-read-once.md`）**：
+  - 宿主把一条回复的最后一句交出去后，计划就是"没有下一句了"（`identity()` 变空），但云端声音那时还在响。`CompletedReplySpeech.cancelTarget(id?)` 在这段时间里照样认得这条回复，直到读的窗口报告最后一句念完或朗读结束（`noteHeard`，来自 `noteReplySpeechHeard`）。`cancelCompletedReply`（通话打断、"别读了"、新消息、隐藏）和 `captureReadout` 都用它，所以通话里打断她时最后一句也会停，"别读了"在最后一句时也有效；念完了的回复不会再被取消、不会被记成被打断。`identity()` 本身没变（忙闲判断和取消原因记录仍用它）。
+  - 窗口放弃朗读时把自己的原因（封闭词）带给宿主：`cancelReplySpeech(id, by)`，`null` 表示不写宿主原因、让窗口自己的记录写；旧窗口不带参数，仍记 `error`（`windowCancelCause`）。
+  - 测试 `tests/l03-read-once.test.ts`、`tests/voice-wiring-gaps.test.ts` 后几条；变异 `L03-1`～`L03-7`。
 - **每一条被取消的朗读都写着是谁取消的；Drama 3 连不上时重试一次（2026-11-24，`docs/claude/2026-11-24-voice-gaps.md`）**：
   - 取消原因是一张封闭的词表（`shared/voice/journal-entries.ts` 的 `READING_CANCEL_BYS`）。窗口这边每次停朗读都给一个词（`speech.stop(why)` → `VoiceOutput.stop(why)`，记录里的 `cancelBy`）；宿主这边在取消的地方先记一个词（`ReadCancelCauses`）；宿主记的优先，其次是窗口给的，都没有就写 `unlogged`，所以不会再有"取消了却不知道谁取消的"。新增一条取消的路，也要给它一个词。
   - Drama 3 请求一直没连上（`network`）并且还没出过声，就等一小会儿（350–900 毫秒里随机）把同一句再发一次，只一次（`electron/voice/fish-retry.ts`，宿主用的合成是 `fishVoiceSynthesizer`：额度检查加重试）。没连上的请求不算费用，第二次被服务接受才记一次。出过声、被拒绝、超时、被停掉都不重试。

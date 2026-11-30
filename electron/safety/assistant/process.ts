@@ -5,11 +5,12 @@
 // not used; `--settings {"autoMemoryEnabled":false}` plus CLAUDE_CODE_DISABLE_AUTO_MEMORY=1 remove `memory_paths` from init.
 import { claudeEnvironment, claudeFailure, claudeSettingsArguments, CLAUDE_OFFLINE_MESSAGE, CLAUDE_OFFLINE_RETRY_ATTEMPTS } from '../../brain';
 import type { AssistantPrefs } from '../../../shared/safety/assistant';
-import { ASSISTANT_NAME, ASSISTANT_CLI_NAME } from '../../../shared/foundation/assistant-name';
+import { SLOT_AGENTS } from '../../../shared/foundation/edition.mjs';
+import { PACKAGE_NAME } from '../../../scripts/lib/app-identity.mjs';
 
 export const ASSISTANT_MCP_SERVER = 'soft-hearts-assistant';
 export const ASSISTANT_TOOL_PREFIX = `mcp__${ASSISTANT_MCP_SERVER}__`;
-export const ASSISTANT_PIPE_PREFIX = '\\\\.\\pipe\\soft-hearts-next-assistant-';
+export const ASSISTANT_PIPE_PREFIX = '\\\\.\\pipe\\' + PACKAGE_NAME + '-assistant-';
 
 export interface ShimLaunch { command: string; args: string[]; env?: Record<string, string> }
 
@@ -60,16 +61,16 @@ export function assistantEnvironment(source: NodeJS.ProcessEnv = process.env): N
 export function verifyAssistantInit(event: Record<string, any>): string | null {
   const tools = Array.isArray(event.tools) ? event.tools : null;
   if (!tools || tools.some((tool: unknown) => typeof tool !== 'string' || !tool.startsWith(ASSISTANT_TOOL_PREFIX)))
-    return `${ASSISTANT_CLI_NAME} 报告的工具和预期不一致（不应有任何内置工具），已停止。`;
+    return `${SLOT_AGENTS.channel.program} 报告的工具和预期不一致（不应有任何内置工具），已停止。`;
   const servers = Array.isArray(event.mcp_servers) ? event.mcp_servers : null;
   if (!servers || servers.length !== 1 || servers[0]?.name !== ASSISTANT_MCP_SERVER || servers[0]?.status !== 'connected')
     return '软件的工具没有接上（或加载了别的 MCP 服务），已停止。';
-  if (!tools.length) return `${ASSISTANT_CLI_NAME} 没有拿到软件的工具，已停止。`;
-  if (event.permissionMode !== 'default') return `${ASSISTANT_CLI_NAME} 没有使用默认的权限模式，已停止。`;
-  if (Array.isArray(event.additional_directories) && event.additional_directories.length) return `${ASSISTANT_CLI_NAME} 带上了额外的目录，已停止。`;
-  if (Array.isArray(event.plugins) && event.plugins.some((plugin: any) => plugin?.path !== 'builtin')) return `${ASSISTANT_CLI_NAME} 加载了插件，已停止。`;
+  if (!tools.length) return `${SLOT_AGENTS.channel.program} 没有拿到软件的工具，已停止。`;
+  if (event.permissionMode !== 'default') return `${SLOT_AGENTS.channel.program} 没有使用默认的权限模式，已停止。`;
+  if (Array.isArray(event.additional_directories) && event.additional_directories.length) return `${SLOT_AGENTS.channel.program} 带上了额外的目录，已停止。`;
+  if (Array.isArray(event.plugins) && event.plugins.some((plugin: any) => plugin?.path !== 'builtin')) return `${SLOT_AGENTS.channel.program} 加载了插件，已停止。`;
   if (event.memory_paths && typeof event.memory_paths === 'object' && Object.keys(event.memory_paths).length)
-    return `${ASSISTANT_CLI_NAME} 打开了记忆文件，已停止。`;
+    return `${SLOT_AGENTS.channel.program} 打开了记忆文件，已停止。`;
   return null;
 }
 
@@ -150,7 +151,7 @@ export class AssistantStreamReader {
     }
     if (!this.initialized) {
       // Nothing is accepted from a process that has not proven its isolation.
-      if (['stream_event', 'assistant', 'user', 'result'].includes(event.type)) return this.unsafeStop(`${ASSISTANT_CLI_NAME} 没有报告启动状态，已停止。`);
+      if (['stream_event', 'assistant', 'user', 'result'].includes(event.type)) return this.unsafeStop(`${SLOT_AGENTS.channel.program} 没有报告启动状态，已停止。`);
       return 'ok';
     }
     if (['stream_event', 'assistant', 'result'].includes(event.type)) this.answered = true;
@@ -163,7 +164,7 @@ export class AssistantStreamReader {
       }
       if (inner.type === 'content_block_start') {
         const block = inner.content_block ?? {};
-        if (!ALLOWED_BLOCKS.has(block.type)) return this.unsafeStop(`${ASSISTANT_NAME} 助手意外请求了不开放的能力，已停止。`);
+        if (!ALLOWED_BLOCKS.has(block.type)) return this.unsafeStop(`${SLOT_AGENTS.channel.name} 助手意外请求了不开放的能力，已停止。`);
         if (block.type === 'tool_use' && !this.ownTool(block.name) && this.foreignTool(block, this.current) === 'stop') return 'stop';
         this.setThinking(block.type === 'thinking' || block.type === 'redacted_thinking');
         return 'ok';
@@ -178,7 +179,7 @@ export class AssistantStreamReader {
       const message = event.message ?? {};
       const blocks: any[] = Array.isArray(message.content) ? message.content : [];
       for (const block of blocks) {
-        if (!ALLOWED_BLOCKS.has(block?.type)) return this.unsafeStop(`${ASSISTANT_NAME} 助手意外请求了不开放的能力，已停止。`);
+        if (!ALLOWED_BLOCKS.has(block?.type)) return this.unsafeStop(`${SLOT_AGENTS.channel.name} 助手意外请求了不开放的能力，已停止。`);
         if (block.type === 'tool_use' && !this.ownTool(block.name) && this.foreignTool(block, typeof message.id === 'string' ? message.id : '') === 'stop') return 'stop';
       }
       // Claude Code's own notices (API errors) travel as synthetic messages: never the reply.
@@ -194,7 +195,7 @@ export class AssistantStreamReader {
       this.setThinking(false);
       if (event.is_error || event.subtype !== 'success') {
         const detail = typeof event.result === 'string' ? event.result : Array.isArray(event.errors) ? event.errors.join('; ') : String(event.subtype ?? '');
-        this.failure ||= /unable to respond to this request|usage policy/i.test(detail) ? `${ASSISTANT_NAME} 拒绝了这次请求。` : claudeFailure(detail);
+        this.failure ||= /unable to respond to this request|usage policy/i.test(detail) ? `${SLOT_AGENTS.channel.name} 拒绝了这次请求。` : claudeFailure(detail);
       }
       return 'ok';
     }
@@ -217,8 +218,8 @@ export class AssistantStreamReader {
     const name = refusedToolName(block.name);
     const id = typeof block.id === 'string' && block.id ? block.id : `${messageId}:${name}`;
     if (!this.refusedIds.has(id)) { this.refusedIds.add(id); this.refused.push(name); }
-    if (!harmlessForeignTool(block.name)) return this.unsafeStop(`${ASSISTANT_NAME} 助手意外请求了软件以外的工具（${name}），已停止。`);
-    if (this.refused.length > MAX_REFUSED_TOOLS) { this.failure ||= `${ASSISTANT_NAME} 助手反复请求它没有的工具（${this.refused.slice(-3).join('、')}），已停止。`; return 'stop'; }
+    if (!harmlessForeignTool(block.name)) return this.unsafeStop(`${SLOT_AGENTS.channel.name} 助手意外请求了软件以外的工具（${name}），已停止。`);
+    if (this.refused.length > MAX_REFUSED_TOOLS) { this.failure ||= `${SLOT_AGENTS.channel.name} 助手反复请求它没有的工具（${this.refused.slice(-3).join('、')}），已停止。`; return 'stop'; }
     return 'ok';
   }
 

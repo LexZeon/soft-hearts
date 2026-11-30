@@ -1,4 +1,4 @@
-import { streamClaude } from '../../brain';
+import { smallCall } from '../../brain';
 import { HER_VOICE_FORMAT_JSON } from '../../../shared/brain';
 import { herVoiceRelaxed, herVoiceSystem } from '../../../shared/voice';
 import { userProfileScopeId, type DiaryTicket, type UserProfileScope, type UserProfileStore } from '../user-profile';
@@ -152,7 +152,7 @@ export class DiaryWriter {
 
 /** The app's adapter: the user's own Claude Code, one headless tool-free process (streamClaude as is). */
 export async function generateDiaryWithClaude(request: { prompt: string; model: string }, signal: AbortSignal,
-  run: typeof streamClaude = streamClaude): Promise<string> {
+  run: typeof smallCall = smallCall): Promise<string> {
   let output = '';
   await run({ kind: 'chat', model: request.model, workingDirectory: '', writable: false, prompt: request.prompt,
     ...(herVoiceRelaxed() ? { systemPrompt: herVoiceSystem(HER_VOICE_FORMAT_JSON) } : {}) }, signal, // I-139: her own opening (diary and period review share this adapter)

@@ -3,7 +3,7 @@
 // Every converter copies numbers and closed categories only; shared/memory/journal.ts checks them again before a line is made. Nothing here
 // reads a word of chat, an audio sample or a device/app name. A source writes nothing while the user's switch is off (the sink says).
 import type { FatiguePhase } from '../../../shared/mood';
-import { sendHeldBy, type ChatActionWord, type SendHeld, type SendWaits } from '../../../shared/brain';
+import { sendHeldBy, type ChatActionWord, type GestureBusyWhy, type GestureHow, type SendHeld, type SendWaits } from '../../../shared/brain';
 import { validateSpeechDiagnosticRecord, type CallLookFields, type SpeechDiagnosticRecord } from '../../../shared/voice';
 import type {
   BlushBlock, BlushSource, GestureAnswer, JournalInput, ReadingCancelBy, ReadingProvider, ReadingWhy, TopmostFixOutcome, VoiceTimeResult,
@@ -245,8 +245,10 @@ export class BlushJournal {
 
 // ---------------------------------------------------------------- 4. 她选的小动作 / 5. 困倦阶段 / 6. 置顶 / 7. 启动 / 草稿过滤
 
-export function herGestureInput(characterId: string | null, gesture: ChatActionWord | null, answer: GestureAnswer | null, waited = false): JournalInput {
-  return { type: 'her-gesture', characterId, gesture: gesture ?? 'none', answer: gesture ? answer ?? 'failed' : null, waited };
+export function herGestureInput(characterId: string | null, gesture: ChatActionWord | null, answer: GestureAnswer | null, waited = false, why?: GestureBusyWhy, how?: GestureHow): JournalInput {
+  const answered = gesture ? answer ?? 'failed' : null;
+  return { type: 'her-gesture', characterId, gesture: gesture ?? 'none', answer: answered, waited, ...(answered === 'busy' && why ? { why } : {}),
+    ...(how && (answered === 'played' || answered === 'busy') ? how : {}) };
 }
 
 /** The word of a stage answer (shared/actions/her-actions.ts HerActionPlayResult.status) as the journal's closed answer. */

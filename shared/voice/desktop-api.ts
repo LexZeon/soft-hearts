@@ -23,7 +23,7 @@ export interface VoiceDesktopAPI {
   voiceKeep?(request: import('./voice-keep').VoiceKeepRequest): Promise<import('./voice-keep').VoiceKeepView | null>;
   nextReplySpeechSegment(replyId: string, completedIndex?: number): Promise<ApprovedReplySpeechSegment | null>;
   acknowledgeReplySpeechReady(replyId: string): Promise<boolean>;
-  cancelReplySpeech(replyId: string): Promise<void>;
+  cancelReplySpeech(replyId: string, by?: import('./journal-entries').ReadingCancelBy | null): Promise<void>;
   /**
    * I-165: the window reading reply `replyId` aloud says its sentence `segmentIndex` became audible ('start'), finished ('end') or had
    * nothing to say ('skip'), or that the reading is over ('over', any index). Full-screen Unbound's bubble shows each sentence then.

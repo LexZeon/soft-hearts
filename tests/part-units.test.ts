@@ -96,7 +96,7 @@ test('every wrapped step names a declared unit that can be switched off; the rea
       'memory/memory-semantic', 'memory/memory-notes'],
     'electron/wiring/mood-wiring.ts': ['mood/blush-calibration', 'mood/realer-expiry', 'mood/fatigue-activity'],
     'electron/wiring/ready-wiring.ts': ['brain/chat-outage', 'initiative/rps', 'initiative/feeding', 'mood/mood-judge', 'mood/reactions', 'initiative/her-folder',
-      'initiative/keepsake', 'initiative/special-day'],
+      'initiative/keepsake', 'initiative/own-time', 'initiative/special-day'], // I-247 step 2: her own time loads and starts after the keepsakes
     'electron/wiring/safety-wiring.ts': ['safety/claude-tasks', 'safety/test-commands', 'safety/agent-channel'] /* step 8: both made on first use */,
     'electron/wiring/senses-music-wiring.ts': ['senses/music-settings'],
     'electron/wiring/senses-wiring.ts': ['senses/user-activity', 'senses/pose-sensing', 'senses/face-check', 'senses/local-asr'],

@@ -8,6 +8,10 @@
 
 **全屏 Unbound 用同一套（2026-11-20）**：这里的脸、触摸那几层（`window-face.ts`、`window-face-rig.ts`、`window-blush.ts`、`window-pinch.ts`、`window-tears.ts`、`window-life.ts`、`window-model.ts` 的量模型）全屏页面也在用，经 `../her/index.ts`（说明 `../her/README.md`）。它们不碰 DOM、不分模式；改它们时两个模式一起变，两边的测试都要跑（`tests/unbound-full-shares.test.ts`、`tests/unbound-full-face-gene.test.ts`）。以后挪进 `../her/` 是机械的一步（记录 `docs/claude/2026-11-20-unbound-full-shares.md`）。
 
+**预览不替她做动作（2026-11-26）**：控制窗口的预览是另一个舞台实例，`WindowMotions.hostCues` 在预览里是 false：主机发来的她的动作指令（`playHostAction`）和聊天手势（`setMood`）一律不执行，因为"做没做成"只认桌面窗口的回答。用户点的试作、预览自己的待机不受影响。记录 docs/claude/2026-11-26-preview-does-not-act.md。
+
+**她的动作碰上正在演的害羞 / 惊喜（2026-11-26，小窗和全屏共用）**：`window-her-wait.ts`。演出动头、上身和脸；手臂的动作不重叠，马上做、和演出一起进行；头、上身、脸的动作等演出结束后接着做，最多 `showWaitMs`（`shared/actions/knobs.ts`），只留最新的一个，停止、取消回复、换角色或对话、睡着、不在画面里都作废不补做。回答带 `how`（`shared/foundation/her-action-how.ts`）。记录同上，第二节。
+
 ## 文件
 
 | 文件 | 做什么 |
@@ -19,7 +23,7 @@
 | `window-stage.ts` | 舞台接口（`src/stage/stage-surface.ts`）的 Unbound 实现：画布、载入模型、每一帧、点击穿透的像素探针；只做接线。载入、换模型时淡入淡出的时长读 `shared/stage/presence-times.ts`（入 420 ms、出 320 ms，旧舞台同一对数，I-176 prep） |
 | `window-readouts.ts` | **I-176**：画布上的诊断读数。老舞台往画布 `dataset` 里写约 40 个字段，给开发者模式、预试用和真应用冒烟脚本读；窗口只写了两个，删老舞台时补上脚本读的那些（旧名字、旧键）：`presence` 一直写，其余只在开发者模式写——`frameClock`、`poseContinuity`（可见骨头的跳变监视，窗口没有显示守卫，数的是守卫本会接住的）、`moodFeedback`、`cheekPinch`、`chatGesture`、`behaviorMotion`、`bodyMotion`、`motionTransition`（交还的桥）、`modelPhysics`、`crying`、`music`（2026-11-26：听没听到、是不是音乐、她选的档、舞让给了谁、身上显示了多少、写了几帧，`window-music.ts` 的 `readout()`）。只写画布，不读不写别的 |
 | `window-view.ts` | （头的区域用共用的 `../her/head-region.ts`）桌宠自己的相机和取景（跟着 Unbound 的地面抬高）、眼睛在窗口上的位置、脸的位置（气泡）、头的区域（摸头、喂食的嘴、捏脸的脸颊） |
-| `window-model.ts` | 模型一载入（她还没动）就量的：包围盒、动作换算（和它的合身检查）、画像、程序红晕；第 5 批起载入模型本身（`loadWindowModel`）和"是不是审过的默认站姿"的检查也在这里。2026-11-27：载入时读主机存的体检档案（对得上就用它，haiku 认出的部位一起带上；存好的动作打分照旧只给控制窗口的合身检查），没有就在载入后（不挡第一帧）存一次（`src/stage/model-profile-save.ts`，失败写日志、下次载入再存）；测试 `tests/model-checkup-saved.test.ts`，变异 `checkup-*` |
+| `window-model.ts` | 模型一载入（她还没动）就量的：包围盒、动作换算（和它的合身检查）、画像、程序红晕；第 5 批起载入模型本身（`loadWindowModel`）和"是不是审过的默认站姿"的检查也在这里。2026-11-27：载入时读主机存的体检档案（对得上就用它，haiku 认出的部位一起带上，存好的动作打分两个窗口都用），没有就在载入后（不挡第一帧）存一次（`src/stage/model-profile-save.ts`，失败写日志、下次载入再存）；测试 `tests/model-checkup-saved.test.ts`，变异 `checkup-*` |
 | `window-pose-layers.ts` | 2026-11-21：设置里的动作层变成引擎播放的片段；没选姿势层时放默认站姿（主机的 `getRestStand`，规则在 `shared/actions/rest-stand.ts`，和全屏一样），它载不进来就不放（记录） |
 | `window-liveliness.ts` | 第 3 批：一帧里程序生命 → 脸 → 睡姿和睡着的身体 → 看谁 → 身体，合在一处；舞台和 Gene 测试跑的都是它 |
 | `window-pinch.ts` | 捏脸（第 3 批）：旧舞台的 `CheekPinchMotion`，输出变成头、脖子、上身、髋的目标 |

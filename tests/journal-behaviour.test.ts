@@ -11,6 +11,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as journal from '../shared/memory/journal';
 import { BASES, examples, exportedData, helperCases, lineCases, sweep, AT, type JournalApi, type Pools } from './helpers/journal-behaviour';
+import { skipUnlessClaudeCode } from './helpers/edition-skips';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const golden = JSON.parse(fs.readFileSync(path.join(ROOT, 'tests/fixtures/journal-behaviour.json'), 'utf8')) as {
@@ -38,15 +39,15 @@ test('the exported lists, tables and numbers are the same, in the same order', (
   }
 });
 
-test('the base inputs write the same lines and panel text', () => {
+test('the base inputs write the same lines and panel text', { skip: skipUnlessClaudeCode('chat') }, () => {
   for (const type of journal.JOURNAL_TYPES) assert.deepEqual(examples(api, type), golden.examples[type], `${type}; ${REGENERATE}`);
 });
 
-test('every input of the sweep gives the same result (one hash per type)', () => {
+test('every input of the sweep gives the same result (one hash per type)', { skip: skipUnlessClaudeCode('chat') }, () => {
   for (const type of journal.JOURNAL_TYPES) assert.deepEqual(sweep(api, type, golden.pools), golden.sweep[type], `${type}: some input now gives another line, text or read-back; ${REGENERATE}`);
 });
 
-test('damaged, foreign and tampered lines read back the same', () => {
+test('damaged, foreign and tampered lines read back the same', { skip: skipUnlessClaudeCode('chat') }, () => {
   assert.deepEqual(lineCases(api), golden.lines);
 });
 

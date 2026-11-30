@@ -30,7 +30,8 @@ async function add(store: UserProfileStore, body: string, id: string, at: number
   const ticket = begin(store, receipt(body, id, at)); assert.ok(ticket);
   return store.completeObservation(ticket, id, [{ kind, quoteStart: 0, quoteEnd: body.length }]);
 }
-async function profileFile(directory: string) { const files = (await readdir(directory)).filter(n => n !== 'recording.json'); assert.equal(files.length, 1); return path.join(directory, files[0]); }
+// The switch file (recording.json) and its temporary while a switch save is still being flushed (L-02) are not the profile.
+async function profileFile(directory: string) { const files = (await readdir(directory)).filter(n => !n.startsWith('recording.json')); assert.equal(files.length, 1); return path.join(directory, files[0]); }
 
 test('default/view stays off; real private sidecar is isolated by character and provider, without touching ordinary memory', async () => fixture(async ({ store, directory, caseDirectory, now }) => {
   const ordinary = path.join(caseDirectory, 'memories.jsonl'); await writeFile(ordinary, 'ordinary-memory-sentinel');
@@ -111,6 +112,8 @@ test('off during atomic temporary write rejects the guarded rename and leaves ol
   let pause = false; const entered = deferred(), release = deferred();
   await fixture(async ({ store, directory, now }) => {
     await store.activate(scope); store.setEnabled(true); await add(store, '我喜欢茶。', 'first', now());
+    // 2026-11-26: under the full run the switch save's temporary file could still be there, so profileFile saw two files. Wait for it.
+    await store.settled();
     const file = await profileFile(directory), before = await readFile(file, 'utf8'); pause = true;
     const pending = add(store, '我喜欢咖啡。', 'late-write', now()); await entered.promise;
     store.setEnabled(false); release.resolve(); assert.equal((await pending).status, 'ignored');

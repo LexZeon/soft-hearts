@@ -7,7 +7,9 @@ import assert from 'node:assert/strict';
 import { CAPABILITIES, capabilityChannel } from '../shared/settings/capabilities';
 import { handbookCategory } from '../shared/settings/capability-handbook';
 import { AGENT_TOOLS } from '../shared/safety/agent-channel';
-import { TAKE_ME_THERE, TAKE_ME_THERE_IDS, controlNavigateRequest, matchTakeMeThere, type TakeMeThereId } from '../shared/initiative/take-me-there';
+import { TAKE_ME_THERE, TAKE_ME_THERE_IDS, controlNavigateRequest, matchTakeMeThere, takeMeThereLacking, type TakeMeThereId } from '../shared/initiative/take-me-there';
+import { editionHas, editionLacksText } from '../shared/foundation/edition.mjs';
+import { CAPABILITY_NEEDS } from '../shared/settings/capability-parts';
 import { TAKE_ME_THERE_PLACES } from '../shared/initiative/take-me-there-places';
 import { CAPABILITY_PLACES } from '../shared/initiative/take-me-there-coverage';
 import { capabilityAnchor, optionReachGaps, takeMeThereItem, type ReachInput } from '../shared/initiative/take-me-there-items';
@@ -31,7 +33,8 @@ function chatReaches(destination: TakeMeThereId): boolean {
 const CHANNEL_PAGES = (AGENT_TOOLS.find(tool => tool.name === 'open_control_page')!.inputSchema.properties.page as { enum: string[] }).enum;
 const channelItem = (id: string): string | null => { try { return controlPageRequest({ item: id }).page; } catch { return null; } };
 const real = (): ReachInput => ({
-  items: CAPABILITIES.map(entry => ({ id: entry.id, label: entry.label, controls: entry.controls, ...(entry.ui ? { ui: true } : {}), changeable: capabilityChannel(entry) })),
+  // An item of a feature this edition lacks stays in the handbook saying so (CAPABILITY_NEEDS); it has no page to reach.
+  items: CAPABILITIES.filter(entry => !(CAPABILITY_NEEDS[entry.id] && editionLacksText(CAPABILITY_NEEDS[entry.id]))).map(entry => ({ id: entry.id, label: entry.label, controls: entry.controls, ...(entry.ui ? { ui: true } : {}), changeable: capabilityChannel(entry) })),
   channelPages: CHANNEL_PAGES, channelItem, chatReaches,
 });
 
@@ -70,7 +73,7 @@ test('tonight\'s items: her own voice, the Drama 3 key, deleting a card and the 
   assert.equal(matchTakeMeThere('删除角色的记忆'), 'delete-memory', 'deleting memories keeps its own page');
   assert.equal(matchTakeMeThere('不要删除角色'), null);
   assert.equal(matchTakeMeThere('带我去她的声音'), 'character-voice');
-  assert.equal(matchTakeMeThere('Claude 助手在哪'), 'claude-assistant');
+  if (editionHas('assistant')) assert.equal(matchTakeMeThere('Claude 助手在哪'), 'claude-assistant');
   assert.equal(matchTakeMeThere('我刚用 Claude 助手问了个问题'), null, 'a mention without a request is not a button');
   // The check found it: 别 inside 识别 read as "no", so the voice-input page (and its key) had no sentence at all.
   assert.equal(matchTakeMeThere('带我去识别方式'), 'voice-input');
@@ -80,7 +83,7 @@ test('tonight\'s items: her own voice, the Drama 3 key, deleting a card and the 
 
 test('every page of 「带我去」 is in open_control_page\'s list, has a sentence her chat answers, and the old opt-out of the chat page is gone', () => {
   assert.deepEqual([...CHANNEL_PAGES].sort(), [...TAKE_ME_THERE_IDS].sort(), 'the catalog lists exactly the pages that exist');
-  for (const id of TAKE_ME_THERE_IDS) assert.ok(chatReaches(id), `${id}: no sentence makes her offer 「带我去：${TAKE_ME_THERE[id].title}」`);
+  for (const id of TAKE_ME_THERE_IDS.filter(page => takeMeThereLacking(page) === null)) assert.ok(chatReaches(id),`${id}: no sentence makes her offer 「带我去：${TAKE_ME_THERE[id].title}」`);
   for (const id of ['chat_itself', 'network_settings', 'character_delete', 'character_voice', 'tts_fish_key', 'tts_fish_cap', 'speech_beats', 'claude_tasks', 'reset_settings'])
     assert.equal(typeof CAPABILITY_PLACES[id], 'string', `${id} must point at a page`);
 });
@@ -110,7 +113,7 @@ test('the handbook names where each item is: goTo on every item with a page, and
 });
 
 test('navigation never changes anything: every page and every item through open_control_page only opens the page (keys never read)', async () => {
-  const args = [...TAKE_ME_THERE_IDS.map(page => ({ page })), ...CAPABILITIES.filter(entry => takeMeThereItem(entry)).map(entry => ({ item: entry.id })),
+  const args = [...TAKE_ME_THERE_IDS.filter(page => takeMeThereLacking(page) === null).map(page => ({ page })), ...CAPABILITIES.filter(entry => { const place = takeMeThereItem(entry); return place && takeMeThereLacking(place.destination) === null; }).map(entry => ({ item: entry.id })),
     { item: 'character_delete', character: B }];
   for (const call of args) {
     const world = makeWorld(), before = JSON.stringify([world.state.settings, world.state.cards, world.state.host, world.state.perception, world.state.recycle]);

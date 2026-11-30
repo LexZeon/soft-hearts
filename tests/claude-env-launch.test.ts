@@ -3,6 +3,7 @@
 // nothing is removed; the setup check says plainly what a desktop-app user needs. Runs the script's own functions and its real
 // -CheckOnly entry in temp folders with synthetic variables. No real Claude Code, no app, no user or system environment change.
 import test from 'node:test';
+import { skipUnlessClaudeCode } from './helpers/edition-skips';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -136,7 +137,7 @@ function checkOnly(env: Record<string, string>, prepare: (owned: string) => Reco
   } finally { rmSync(owned, { recursive: true, force: true }); }
 }
 
-test('setup check: only the desktop app\'s copy here says plainly to install the official Claude Code and sign in once', { skip: !windows }, () => {
+test('setup check: only the desktop app\'s copy here says plainly to install the official Claude Code and sign in once', { skip: !windows || skipUnlessClaudeCode('chat') }, () => {
   const output = checkOnly({ CLAUDECODE: '1', ANTHROPIC_BASE_URL: 'http://127.0.0.1:1/proxy', ANTHROPIC_AUTH_TOKEN: SECRET }, owned => {
     mkdirSync(path.join(owned, 'roaming', 'Claude', 'claude-code', '2.1.330', 'x'), { recursive: true });
     return {};
@@ -145,7 +146,7 @@ test('setup check: only the desktop app\'s copy here says plainly to install the
   assert.ok(!output.includes(SECRET));
 });
 
-test('setup check: the sign-in check asks the official CLI without the session\'s proxy, so a signed-out CLI is reported as signed out', { skip: !windows }, () => {
+test('setup check: the sign-in check asks the official CLI without the session\'s proxy, so a signed-out CLI is reported as signed out', { skip: !windows || skipUnlessClaudeCode('chat') }, () => {
   // The stand-in answers "signed in" only when it sees the session's proxy variable, as the desktop app's connection would.
   const output = checkOnly({ CLAUDECODE: '1', CLAUDE_CODE_ENTRYPOINT: 'claude-desktop', ANTHROPIC_BASE_URL: 'http://127.0.0.1:1/proxy', ANTHROPIC_AUTH_TOKEN: SECRET }, owned => {
     const fake = path.join(owned, 'claude.cmd');

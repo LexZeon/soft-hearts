@@ -15,6 +15,7 @@ import { GIVE_ITEM_IDS, GIVE_LEAN_MOMENTS, type GiveItemId, type GiveLeanMoment 
 import { HAND_OUTCOMES, HAND_USES, HAND_WHYS, type HandOutcome, type HandUse, type HandWhy } from '../behaviors/hands/knobs';
 import { INITIATIVE_FLOORS, INITIATIVE_FLOOR_WORDS, INITIATIVE_KINDS, INITIATIVE_KIND_WORDS, INITIATIVE_WHYS, INITIATIVE_WHY_WORDS, URGE_BUCKETS, URGE_BUCKET_WORDS, type InitiativeFloor, type InitiativeKind, type InitiativeWhy, type UrgeBucket } from '../behaviors/impulse/interface';
 import { HER_FOLDER_ACTIONS, HER_FOLDER_REFUSALS, type HerFolderActionKind, type HerFolderRefusal } from './her-folder';
+import { HER_OWN_FOLDER_EVENTS, type HerOwnFolderEvent } from './her-own-folder';
 import { INNER_LOOP_ACTIONS, INNER_LOOP_RESULTS, type InnerLoopAction, type InnerLoopResult } from './inner-loop';
 import { MOMENT_KINDS, MOMENT_OUTCOMES, MOMENT_WHYS, SCREEN_MOMENT_EVENTS, type MomentKind, type MomentOutcome, type MomentWhy, type ScreenMomentEvent } from '../behaviors/moments/interface';
 import { SELF_LOOK_RESULTS, SELF_LOOK_RESULT_WORDS, SELF_LOOK_SENSES, SELF_LOOK_SENSE_WORDS, SELF_LOOK_WHYS, SELF_LOOK_WHY_WORDS, type SelfLookResult, type SelfLookSense, type SelfLookWhy } from './self-look';
@@ -57,7 +58,8 @@ const MOMENT_KIND_WORDS: Readonly<Record<MomentKind, string>> = { 'late-night': 
   'first-today': '今天第一次见', back: '你离开座位又回来', goodnight: '她困得快睡着、你还在',
   posture: '你瘫坐或离屏幕很近很久了', staring: '你盯着屏幕很久没怎么动', 'staring-away': '你盯了很久之后把视线移开了', sitting: '你连续坐了很久没起身', // I-189
   'her-alarm': '她给自己留的心', // I-195
-  'close-cut': '她回复里的亲抱被打断了' }; // I-203
+  'close-cut': '她回复里的亲抱被打断了', // I-203
+  'own-folder': '认识满一天、她还没有自己的文件夹', 'own-folder-reply': '你在她的文件夹卡片上点了' }; // I-247
 const MOMENT_OUTCOME_WORDS: Readonly<Record<MomentOutcome, string>> = { recognised: '认出来了', asked: '要了一次开口机会', spoke: '她说了一句', quiet: '这次没说', skipped: '没告诉她',
   expired: '没等到机会', set: '记下了', cancelled: '取消了' };
 const MOMENT_WHY_WORDS: Readonly<Record<MomentWhy, string>> = { typing: '你在打字', call: '你在通话', away: '你不在', asleep: '她睡着了', switch: '开关关着或换了角色', hidden: '她没露面',
@@ -69,6 +71,11 @@ const MOMENT_SCREEN_WORDS: Readonly<Record<ScreenMomentEvent, string>> = { error
 const HER_FOLDER_REASON: Readonly<Record<HerFolderActionKind, string>> = {
   created: '她在她的文件夹里放了一个文件', changed: '她改了她文件夹里的一个文件', appended: '她在她文件夹里的一个文件后面接着写了',
   trashed: '她把一个文件挪进了她的回收站', restored: '你从她的文件夹里恢复了一项',
+};
+/** I-247: a folder of her own, one closed word per step (never a path or a word she said). */
+const HER_OWN_FOLDER_REASON: Readonly<Record<HerOwnFolderEvent, string>> = {
+  asked: '她开口向你要一个自己的文件夹', yes: '你在卡片上点了「好」', no: '你在卡片上点了「不用」', created: '应用给她新建了自己的文件夹',
+  failed: '她自己的文件夹没建成', revoked: '你收回了她自己的文件夹', 'allow-on': '你打开了「她可以开口向你要一个自己的文件夹」', 'allow-off': '你关掉了「她可以开口向你要一个自己的文件夹」',
 };
 const HER_FOLDER_REFUSAL_LABEL: Readonly<Record<HerFolderRefusal, string>> = {
   off: '文件夹关着', stale: '开关或文件夹已经变了', malformed: '格式不对', name: '文件名不合格', extension: '不是 .md 或 .txt', size: '单个文件超过 200 KB',
@@ -92,7 +99,9 @@ export type InitiativeJournalInput =
    * `by`: she did it from her reply, or the user restored something. `userFile`: the file was the user's (its original was kept).
    * 'refused': nothing was written; `why` says which check stopped it (no name: it may not be a valid one).
    */
-  | { type: 'her-folder'; characterId: string | null; action: HerFolderActionKind | 'refused' | 'mentioned'; by: 'her' | 'user'; name?: string; bytes?: number; userFile?: boolean; why?: HerFolderRefusal }
+  | { type: 'her-folder'; characterId: string | null; action: HerFolderActionKind | 'refused' | 'mentioned' | 'own'; by: 'her' | 'user'; name?: string; bytes?: number; userFile?: boolean; why?: HerFolderRefusal;
+      /** I-247 (action 'own'): which step of a folder of her own, and the effective days then. */
+      own?: HerOwnFolderEvent; days?: number }
   /** I-086: one line per offer (the item, how it ended, why it was offered: closed reasons only), or a picture she left (its closed reason). fromFed: the snack was a picture of one you fed her. Never a name, a line or a picture. */
   | { type: 'give'; characterId: string; event: GiveJournalEvent; item: GiveItemId; why: GiveLeanMoment[]; fromFed?: boolean; picture?: PictureReason }
   /** I-087: one reach of hers: which (hold / pinky / high-five), how it ended, the closed reasons she offered; `first` the first hold ever. */
@@ -117,7 +126,7 @@ export function initiativeJournalReason(entry: InitiativeJournalInput): string {
     case 'initiative': return INITIATIVE_KIND_WORDS[entry.kind];
     case 'moment': return `她认出的时刻：${MOMENT_KIND_WORDS[entry.kind]}`;
     case 'her-folder': return entry.action === 'refused' ? '她想在她的文件夹里放东西，没放成'
-      : entry.action === 'mentioned' ? '她的文件夹还没开，她顺口提了一次' : HER_FOLDER_REASON[entry.action];
+      : entry.action === 'mentioned' ? '她的文件夹还没开，她顺口提了一次' : entry.action === 'own' ? HER_OWN_FOLDER_REASON[entry.own ?? 'asked'] : HER_FOLDER_REASON[entry.action];
   }
 }
 
@@ -190,6 +199,14 @@ export function buildInitiativeJournalEntry(type: string, v: Record<string, unkn
       }
       // I-056: she mentioned the folder once while it was never turned on; nothing but the fact.
       if (v.action === 'mentioned') { body = { type, characterId, action: 'mentioned', by: 'her' }; break; }
+      // I-247: a folder of her own: the closed step and the effective days, nothing else (never the path, never her words).
+      if (v.action === 'own') {
+        if (!has(HER_OWN_FOLDER_EVENTS, v.own)) return null;
+        const days = v.days === undefined ? undefined : count(v.days, 100_000);
+        if (v.days !== undefined && days === undefined) return null;
+        body = { type, characterId, action: 'own', by: v.by, own: v.own as HerOwnFolderEvent, ...(days !== undefined ? { days } : {}) };
+        break;
+      }
       const bytes = count(v.bytes, 100_000_000);
       if (!has(HER_FOLDER_ACTIONS, v.action) || typeof v.name !== 'string' || !HER_FILE_NAME.test(v.name) || v.name.startsWith('.') || bytes === undefined) return null;
       body = { type, characterId, action: v.action, by: v.by, name: v.name, bytes, userFile: v.userFile === true };
@@ -234,6 +251,7 @@ export function describeInitiativeJournalEntry(entry: InitiativeJournalInput, re
     case 'her-folder':
       body = entry.action === 'refused' ? tr('{0}（{1}）', reason, tr(HER_FOLDER_REFUSAL_LABEL[entry.why ?? 'failed']))
         : entry.action === 'mentioned' ? reason
+        : entry.action === 'own' ? (entry.days !== undefined ? tr('{0}（相处 {1} 天）', reason, String(entry.days)) : reason)
         : tr('{0}：{1}（{2} KB{3}）', reason, entry.name ?? '', ((entry.bytes ?? 0) / 1024).toFixed(1), entry.userFile ? tr('，原来的文件留了一份') : '');
       break;
     default: body = reason;

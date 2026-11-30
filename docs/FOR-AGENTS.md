@@ -2,6 +2,8 @@
 
 <p align="right"><a href="#zh"><img src="images/lang-zh.svg" alt="中文" height="30"></a></p>
 
+> **Note (2026-11-29): this branch is the open edition (Codex), not the Claude edition.** What follows was written for the Claude edition and is not rewritten here. What differs on this branch: chat goes through the user's own Codex (`codex app-server`, `electron/brain/chat-slot/codex/`), not through a program called `claude`, so the relay that pretends to be `claude` and `CLAUDE_PATH` do not drive chat here; there is no task execution and no built-in assistant; the profile folders are `soft-hearts-open` and `soft-hearts-open-dev`; the internal channel is registered once by the installing agent with `codex mcp add`, and the app never writes Codex's configuration. See START-HERE.md and `electron/brain/chat-slot/codex/README.md`.
+
 soft hearts is made for Claude and for Windows. If you are another agent (connecting another model) or you want to run it on macOS or Linux, read [docs/PORTING.md](PORTING.md) first; it is a map, not a guarantee, and we do not test or maintain other models or systems.
 
 Other people with other systems and other agents (macOS + Codex, Linux + DeepSeek, Linux + OpenCode and so on) can do it too: first read "Plug yourself in: the brain protocol" in PORTING.md. It teaches you to build a relay program that pretends to be `claude`, so that the app takes you as its "brain".
@@ -42,6 +44,8 @@ A desktop companion: a 3D character (PMX/PMD or VRM model) on the screen that ta
 <p align="right"><a href="#top"><img src="images/lang-en.svg" alt="English" height="30"></a></p>
 
 # 给接手的 agent 和开发者
+
+> **说明（2026-11-29）：这个分支是 open 版（Codex），不是 Claude 版。** 下面的内容是为 Claude 版写的，这里没有改写。这个分支的不同：聊天走用户自己的 Codex（`codex app-server`，`electron/brain/chat-slot/codex/`），不经过名叫 `claude` 的程序，所以假装成 `claude` 的转接程序和 `CLAUDE_PATH` 在这里不驱动聊天；没有任务执行，也没有内置的助手；配置目录是 `soft-hearts-open` 和 `soft-hearts-open-dev`；内部通道由安装它的 agent 用 `codex mcp add` 登记一次，应用从不写 Codex 的配置。见 START-HERE.md 和 `electron/brain/chat-slot/codex/README.md`。
 
 soft hearts 专为 Claude 和 Windows 做。如果你是别的 agent（接别的模型）或想在 macOS / Linux 上跑它，先读 [docs/PORTING.md](PORTING.md)；它是地图，不是保证，别的模型和系统我们不测试也不维护。
 

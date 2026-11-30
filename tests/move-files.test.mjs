@@ -191,3 +191,29 @@ test("a join whose first piece is only '..' starts the path at the next piece (s
   assert.match(text, /path\.join\(here, '\.\.\/shared\/safety\/cat\.json'\)/);
   fs.rmSync(root, { recursive: true, force: true });
 });
+
+// 2026-11-26: applyPlan used the plan's old snapshot. A file saved between the plan and the apply was overwritten by the old text, and a
+// target that appeared in between was replaced by the plain-rename fallback. Now the plan is re-checked before anything moves.
+test('a file edited after the plan was made stops the apply, and nothing is moved or written', () => {
+  const root = makeRepo(FIXTURE());
+  const r = planMoves({ root, moves: [{ from: 'electron/b.ts', to: 'electron/mood/b.ts' }] });
+  assert.equal(r.ok, true, r.errors.join('\n'));
+  fs.writeFileSync(path.join(root, 'electron/a.ts'), 'export const saved = "in between";\n');
+  assert.throws(() => applyPlan(r, root), /out of date[\s\S]*changed since the plan was made: electron\/a\.ts/);
+  assert.equal(read(root, 'electron/a.ts'), 'export const saved = "in between";\n', 'the newer text is still there');
+  assert.equal(exists(root, 'electron/b.ts'), true, 'nothing was moved');
+  assert.equal(exists(root, 'electron/mood/b.ts'), false);
+  fs.rmSync(root, { recursive: true, force: true });
+});
+
+test('a file that appears at a target after the plan was made is not replaced', () => {
+  const root = makeRepo(FIXTURE());
+  const r = planMoves({ root, moves: [{ from: 'electron/b.ts', to: 'electron/mood/b.ts' }] });
+  assert.equal(r.ok, true, r.errors.join('\n'));
+  fs.mkdirSync(path.join(root, 'electron/mood'), { recursive: true });
+  fs.writeFileSync(path.join(root, 'electron/mood/b.ts'), 'precious\n');
+  assert.throws(() => applyPlan(r, root), /target appeared: electron\/mood\/b\.ts/);
+  assert.equal(read(root, 'electron/mood/b.ts'), 'precious\n');
+  assert.equal(exists(root, 'electron/b.ts'), true);
+  fs.rmSync(root, { recursive: true, force: true });
+});

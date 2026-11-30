@@ -16,6 +16,7 @@ registerUiMessages({ 'zh-CN': {}, en: {
   '高级': 'Advanced', '导入离线组件包…': 'Import offline package…', '删除识别组件': 'Delete recognition component',
   '正在下载识别组件… {0}%': 'Downloading the recognition component… {0}%', '正在校验和安装…': 'Verifying and installing…',
   '还没登记你的脸。打开摄像头（发图片或姿势识别），再点「登记我的脸」，看着摄像头几秒就好。': 'Your face is not enrolled yet. Turn the camera on (pictures or pose), then click “Enrol my face” and look at the camera for a few seconds.',
+  '已经登记过你的脸，但这台电脑的系统加密现在打不开它：先不用，它还在，不会被覆盖；加密恢复后重新打开就能用。': 'Your face was enrolled before, but this computer\'s secure storage cannot open it right now: it is not used, but it is kept and never written over; once secure storage works again, reopen and it is used.',
   '请看着摄像头… {0}%': 'Please look at the camera… {0}%',
   '已登记（{0} 组数字）。摄像头开着时，她会隔几秒看一眼是不是你。': 'Enrolled ({0} sets of numbers). While the camera is on she checks every few seconds whether it is you.',
   '已登记（{0} 组数字）。摄像头关着，现在不会看。': 'Enrolled ({0} sets of numbers). The camera is off, so nothing is checked now.',
@@ -50,6 +51,7 @@ export function faceStatusText(view: FaceCheckView): string {
   if (view.phase === 'installing') return uiText('正在校验和安装…');
   if (view.phase === 'not-installed') return '';
   if (view.enrolling !== null) return uiTemplate`请看着摄像头… ${Math.round(view.enrolling * 100)}%`;
+  if (!view.enrolled && view.locked) return uiText('已经登记过你的脸，但这台电脑的系统加密现在打不开它：先不用，它还在，不会被覆盖；加密恢复后重新打开就能用。');
   if (!view.enrolled) return uiText('还没登记你的脸。打开摄像头（发图片或姿势识别），再点「登记我的脸」，看着摄像头几秒就好。');
   return view.camera ? uiTemplate`已登记（${view.enrolled} 组数字）。摄像头开着时，她会隔几秒看一眼是不是你。` : uiTemplate`已登记（${view.enrolled} 组数字）。摄像头关着，现在不会看。`;
 }
