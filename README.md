@@ -30,7 +30,7 @@
 | Edition · 版本 | Chats through · 聊天走 | Branch · 分支 | |
 |---|---|---|---|
 | soft hearts (this page · 本页) | Claude Code | [`main`](https://github.com/LexZeon/soft-hearts) | |
-| soft hearts gem | Antigravity CLI (`agy`), or your own Gemini API key · 或你自己的 Gemini API 密钥 | `gem` (coming soon · 即将发布) | Beta |
+| soft hearts gem | Antigravity CLI (`agy`), or your own Gemini API key · 或你自己的 Gemini API 密钥 | [`gem`](https://github.com/LexZeon/soft-hearts/tree/gem) | Beta; read its note on Google’s terms first · 先看它首页关于 Google 条款的说明 |
 | soft hearts open | Codex | [`open`](https://github.com/LexZeon/soft-hearts/tree/open) | Beta |
 | soft hearts deep | DeepSeek Harness, or your own DeepSeek API key · 或你自己的 DeepSeek API 密钥 | [`deep`](https://github.com/LexZeon/soft-hearts/tree/deep) | Beta |
 
