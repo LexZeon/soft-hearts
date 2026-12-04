@@ -248,16 +248,17 @@ test('a closed popup that follows a state comes back only when that state starts
 // ---------------------------------------------------------------- the register stays complete
 
 /** Problems with the register against a companion window's markup (empty when every button and panel is accounted for). */
-function markupProblems(toolbar: FakeElement, all: FakeElement[]): string[] {
+function markupProblems(toolbar: FakeElement, more: FakeElement, all: FakeElement[]): string[] {
   const problems: string[] = [];
   const triggers = new Map<string, PetPopupKey>();
   for (const key of PET_POPUP_KEYS) for (const id of PET_POPUPS[key].triggers) triggers.set(id, key);
-  const buttons = toolbar.children.filter(node => node.tagName === 'button');
+  // The strip, the fold key and the 「更多」 panel: where the controls live now. 「更多」 itself, its fold key and its panel are not popups of the register: src/stage/window-controls/more-menu.ts and fold-all.ts own them (tests/i259-window-more-fold.test.ts).
+  const buttons = [...toolbar.querySelectorAll('button'), ...more.querySelectorAll('button')].filter(button => button.id !== 'ub-more' && button.id !== 'ub-fold-all');
   for (const button of buttons) {
     const asTrigger = triggers.has(button.id), plain = Object.hasOwn(PET_TOOLBAR_PLAIN, button.id);
     if (asTrigger === plain) problems.push(`toolbar button #${button.id || '(no id)'} must be either a popup trigger or a plain button`);
     const controls = button.getAttribute('aria-controls');
-    if ((button.hasAttribute('aria-expanded') || controls) && controls !== 'pet-toolbar') {
+    if ((button.hasAttribute('aria-expanded') || controls) && controls !== 'pet-toolbar' && controls !== 'ub-more-panel') {
       const key = triggers.get(button.id);
       if (!key) problems.push(`#${button.id} expands something but is no popup's trigger`);
       else if (controls && !PET_POPUPS[key].panel.startsWith(`#${controls}`)) problems.push(`#${button.id} controls #${controls}, not ${PET_POPUPS[key].panel}`);
@@ -270,21 +271,22 @@ function markupProblems(toolbar: FakeElement, all: FakeElement[]): string[] {
   }
   for (const node of all) {
     if (node.tagName !== 'dialog' && node.dataset.moodUi === undefined) continue;
+    if (node.id === 'ub-more-panel') continue;
     if (!PET_POPUP_KEYS.some(key => node.matches(PET_POPUPS[key].panel) || node.closest(PET_POPUPS[key].panel.split(' ')[0])))
       problems.push(`floating panel #${node.id || node.className} is in no popup's place`);
   }
   return problems;
 }
 
-test('every toolbar button is a popup trigger or a plain button, and every panel in the markup is a popup', t => {
+test('every button of the strip, the fold key and the 「更多」 panel is a popup trigger or a plain button, and every panel in the markup is a popup (the controls table itself is checked in tests/i259-window-registry.test.ts)', t => {
   const { app, byId } = installPetWindow(t);
   renderPet(app as unknown as HTMLElement);
   const all = [app, ...app.querySelectorAll('*')];
-  assert.deepEqual(markupProblems(byId('pet-toolbar'), all), []);
+  assert.deepEqual(markupProblems(byId('pet-toolbar'), byId('ub-more-panel'), all), []);
   // The check is not vacuous: a new expanding button, or a new panel, that nobody registered is caught.
   const planted = app.ownerDocument.parse('<button id="pet-new-panel" aria-expanded="false" aria-controls="pet-new-list">x</button><section id="pet-new-list" data-mood-ui hidden></section>');
   byId('pet-toolbar').append(planted[0]); app.append(planted[1]);
-  const problems = markupProblems(byId('pet-toolbar'), [app, ...app.querySelectorAll('*')]);
+  const problems = markupProblems(byId('pet-toolbar'), byId('ub-more-panel'), [app, ...app.querySelectorAll('*')]);
   assert.ok(problems.some(problem => problem.includes('#pet-new-panel must be either')), problems.join('\n'));
   assert.ok(problems.some(problem => problem.includes('#pet-new-panel expands something')), problems.join('\n'));
   assert.ok(problems.some(problem => problem.includes('#pet-new-list is in no popup')), problems.join('\n'));

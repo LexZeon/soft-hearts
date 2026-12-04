@@ -20,7 +20,12 @@ export const voiceMergedNote = (prior: string) => `\n以下是同一段发言中
  * I-197: in a call the user added a line before her voice started. One sentence only (the user's plan: "他在你开口前
  * 又补了一句，两句一起回"); nothing about a shown part, because nothing she wrote was heard. `prior`: the line her stopped reply answered
  * (quoted as context, since this message carries only the new line); '' when both lines are in this very message.
+ *
+ * 2026-12-01 (dev journal, a call with Mumi): the old tail "你刚才写的还没说出口，他没听到。", next to Claude Code's own
+ * "[Request interrupted by user]" after her stopped reply, made her ask whether he could hear her and say she had got stuck. The
+ * stopped reply is now named as taken back before she spoke (it never happened), and she is told not to bring it up that way.
  */
+const ADD_ON_TAKEN_BACK = '上面要是有你一条被中断的回复，那是你开口前就收回的，不算说过：别提它，也别说卡住、断线或听不见。';
 export const voiceAddOnNote = (prior: string) => prior
-  ? `\n以下是他上一句，仅作上下文：\n${prior}\n他在你开口前又补了一句（就是这条），两句一起回；你刚才写的还没说出口，他没听到。`
-  : '\n他在你开口前又补了一句（这条消息里的后一句），两句一起回。';
+  ? `\n以下是他上一句，仅作上下文：\n${prior}\n他在你开口前又补了一句（就是这条），两句一起回。${ADD_ON_TAKEN_BACK}`
+  : `\n他在你开口前又补了一句（这条消息里的后一句），两句一起回。${ADD_ON_TAKEN_BACK}`;

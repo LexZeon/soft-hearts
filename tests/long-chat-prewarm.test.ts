@@ -29,7 +29,8 @@ const u = (content: string): ChatMessage => ({ role: 'user', content });
 const a = (content: string): ChatMessage => ({ role: 'assistant', content });
 const pad = (index: number) => `第${index}句，` + '今天过得怎么样'.repeat(12);
 const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
-async function until(check: () => Promise<boolean> | boolean, ms = 8000): Promise<void> {
+// Real child processes: 20 s like the other process tests (tests/start-warm-paid.test.ts once ran past 8 s on a loaded machine, 2026-11-29).
+async function until(check: () => Promise<boolean> | boolean, ms = 20_000): Promise<void> {
   const end = Date.now() + ms;
   while (!(await check())) { if (Date.now() > end) throw new Error('timed out waiting'); await wait(20); }
 }

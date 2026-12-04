@@ -9,6 +9,7 @@ import path from 'node:path';
 import type { ChatSettingCardView } from '../../shared/brain';
 import type { Rect } from '../../shared/unbound/world';
 import { currentUiLanguage } from '../../shared/foundation/ui-language';
+import { joinEverySpace } from '../stage';
 import { UNBOUND_CARD_CHANNELS } from './card-preload-api';
 import { cardRequestAllowed, type CardWindowPort } from './card-surface';
 import { UNBOUND_CARD_PAGE, UNBOUND_CARD_PRELOAD, cardWindowOptions } from './window-options';
@@ -73,6 +74,7 @@ export class UnboundCardWindow implements CardWindowPort {
     if (this.win && !this.win.isDestroyed()) return this.win;
     const { page } = this.wiring;
     const win = new BrowserWindow(cardWindowOptions({ x: 0, y: 0, width: 340, height: 250 }, path.join(page.electronDir, UNBOUND_CARD_PRELOAD)));
+    joinEverySpace(win); // I-272: macOS only
     this.win = win;
     win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
     win.webContents.on('will-navigate', event => event.preventDefault());

@@ -20,6 +20,13 @@ import { PhysicsMeter, meterColliders } from './meter';
 import { TEST_MOTIONS, TEST_MOTION_LABELS, TEST_MOTION_PERIOD, applyTestMotion, motionRig, stillFor, type TestMotion } from './test-motions';
 import { LabPanel, type PanelGroup, type PanelState } from './lab-panel';
 import { JellyPanel, ensureJelly } from './jelly-panel';
+import { SoftLab } from './soft-lab';
+import { findSoftParts, findSoftPartsOfModel } from '../deform/find';
+import type { DeformContext } from '../deform/tool';
+import type { LoadedModel } from '../model-adapter/types';
+import { modelFormatOf } from '../../../shared/foundation/model-format';
+import { isUiLanguage } from '../../../shared/foundation/ui-languages';
+import { setUiLanguage, uiText } from '../../foundation/ui-language';
 import { StageJelly, physicsOwnership } from '../jelly/stage-jelly';
 import { findSoftRegions } from '../jelly/soft-regions';
 import { dropForeignPresets, usablePresetSlots } from './preset-store';
@@ -41,6 +48,8 @@ const controls = new OrbitControls(camera, renderer.domElement);
 let mesh: SkinnedMesh | null = null, physics: LocalModelPhysics | null = null, meter: PhysicsMeter | null = null, panel: LabPanel | null = null;
 /** I-147: the companion's own jelly layers (the same class); always present here, it does nothing while the tuning turns none on. */
 let jelly: StageJelly | null = null, jellyPanel: JellyPanel | null = null;
+/** I-238 + I-256 软层 (soft-lab.ts). A VRM is shown with this alone. */
+let soft: SoftLab | null = null, vrm: LoadedModel | null = null;
 /** Display rate cap (60 or 30, as the companion's settings allow) and the last frame's cost, for the look script and the status line. */
 let fpsCap = 60, renderedAt = 0, frameMs = 0;
 let rig: ReturnType<typeof motionRig> | null = null, rest: { p: Vector3; q: import('three').Quaternion }[] = [];
@@ -86,17 +95,45 @@ function changed(): void {
   window.clearTimeout(applyTimer);
   applyTimer = window.setTimeout(() => { physics?.configure(physicsSettings()); meter?.reset(); }, 150);
   jelly?.configure(state?.tuning); // the jelly layers change in place (no world to rebuild): at once
+  soft?.apply();
+}
+
+function newTuning(rig: string): ModelPhysicsTuning { return { version: 1, rig, substepHz: DEFAULT_SUBSTEP_HZ, collisions: { ...COLLISIONS_DEFAULT }, groups: {} }; }
+
+function makeSoft(found: DeformContext | null, model: Awaited<ReturnType<PhysicsLabApi['getModel']>>): void {
+  soft = new SoftLab(side, found, model.deform, { save: settings => api.setDeform(settings), tuning: () => state!.tuning });
+}
+
+/** A VRM as it is (I-238): its own meshes standing at rest, the soft layer on them; its physics and the jelly are not tuned here. */
+async function loadVrm(url: string, model: Awaited<ReturnType<PhysicsLabApi['getModel']>>): Promise<void> {
+  const loaded = await (await import('../model-adapter/vrm')).loadVrmModel(url);
+  vrm = loaded; scene.add(loaded.object); loaded.object.updateMatrixWorld(true);
+  height = loaded.measureBounds().height;
+  const rig = `0/0/${loaded.bones.length}`, saved = model.tuning && model.tuning.rig === rig ? model.tuning : null;
+  state = { tuning: saved ? structuredClone(saved) : newTuning(rig), quality: model.settings.quality, parts: { hair: { ...model.settings.hair }, chest: { ...model.settings.chest } } };
+  panel = new LabPanel(side, state, [], 0, { changed, saveModel: () => { void save(); }, clearModel: () => { void clear(); }, storePreset: () => {}, recallPreset: () => {},
+    reload: () => { void load().catch(error => say(String(error), true)); } });
+  panel.say(uiText('VRM 的头发、衣摆在设置里开关；果冻不动 VRM。这里只调软层。'));
+  panel.setSaved(saved ? uiText('这个模型有保存的调参（桌宠和 Unbound 正在用）。') : uiText('这个模型没有保存的调参：桌宠按模型原样。'));
+  if (pendingNotice) { panel.say(pendingNotice); pendingNotice = ''; }
+  makeSoft(findSoftPartsOfModel(loaded), model);
+  cameraPreset('front'); resize();
+  status.textContent = 'VRM';
 }
 
 function clone(value: PanelState): PanelState { return structuredClone(value); }
 
 async function load(): Promise<void> {
   physics?.dispose(); physics = null; meter = null; jelly?.dispose(); jelly = null;
+  soft?.dispose(); soft = null; jellyPanel = null;
+  if (vrm) { scene.remove(vrm.object); vrm.dispose(); vrm = null; }
   if (mesh) { scene.remove(mesh); mesh.geometry.dispose(); }
   mesh = null;
   const model = await api.getModel();
   if (!model.modelUrl) { say('还没有载入模型：先在设置里选一个模型。', true); return; }
+  if (model.language && isUiLanguage(model.language)) setUiLanguage(model.language);
   status.textContent = '正在载入模型…';
+  if (modelFormatOf(model.modelUrl) === 'vrm') { await loadVrm(model.modelUrl, model); return; }
   const loaded = await new Promise<SkinnedMesh>((resolve, reject) => new MMDLoader().load(model.modelUrl!, resolve, undefined, reject));
   mesh = loaded; scene.add(mesh);
   mesh.updateMatrixWorld(true);
@@ -110,8 +147,7 @@ async function load(): Promise<void> {
   height = Math.max(4, ...mesh.skeleton.bones.map(bone => bone.getWorldPosition(new Vector3()).y)) * 1.05;
   const signature = physicsRigSignature(mesh);
   const saved = model.tuning && model.tuning.rig === signature ? model.tuning : null;
-  const tuning: ModelPhysicsTuning = saved ? structuredClone(saved)
-    : { version: 1, rig: signature, substepHz: DEFAULT_SUBSTEP_HZ, collisions: { ...COLLISIONS_DEFAULT }, groups: {} };
+  const tuning: ModelPhysicsTuning = saved ? structuredClone(saved) : newTuning(signature);
   for (const group of groups) tuning.groups[group.id] ??= defaultGroupTuning(group.part);
   ensureJelly(tuning);
   state = { tuning, quality: model.settings.quality,
@@ -124,6 +160,7 @@ async function load(): Promise<void> {
     recallPreset: slot => { const preset = presets[slot]; if (!preset) return; Object.assign(state!, clone(preset)); panel!.refresh(); jellyPanel?.refresh(); changed(); say(`现在是 ${slot}。`); },
     reload: () => { void load().catch(error => say(String(error), true)); },
   });
+  makeSoft(findSoftParts(mesh), model);
   const softFound = Object.fromEntries(SOFT_REGIONS.map(kind => [kind, 0])) as Record<SoftRegion, number>;
   for (const region of findSoftRegions(mesh, physicsOwnership(mesh).chest)) softFound[region.kind]++;
   jellyPanel = new JellyPanel(side, () => ensureJelly(state!.tuning), changed, softFound);
@@ -164,6 +201,7 @@ function frame(now: number): void {
   renderedAt = now;
   const started = performance.now();
   const dt = Math.min(0.1, Math.max(0, (now - last) / 1000)); last = now;
+  const moving = !!mesh && !!physics && !!meter && !!rig && !paused;
   if (mesh && physics && meter && rig && !paused) {
     time += dt * speed;
     const loop = Math.floor(time / TEST_MOTION_PERIOD[motion]);
@@ -172,9 +210,11 @@ function frame(now: number): void {
     jelly?.remove();
     mesh.skeleton.bones.forEach((bone, i) => { bone.position.copy(rest[i].p); bone.quaternion.copy(rest[i].q); });
     applyTestMotion(rig, motion, time);
+    jelly?.yieldBox(soft?.boxOn === true);
     jelly?.frame(mesh, dt * speed); // I-147 layers 2 and 3: after the final pose, before physics (the meter's base includes layer 2)
     mesh.updateMatrixWorld(true);
     meter.sampleBase();
+    soft?.frame(dt * speed); // after the final pose, as on the figure
     const started = performance.now();
     physics.frame(dt * speed);
     const diagnostics = physics.getDiagnostics();
@@ -182,12 +222,14 @@ function frame(now: number): void {
     meter.sampleAfter(dt * speed, stillFor(motion, time), performance.now() - started);
     if (now - numbersAt > 500) { numbersAt = now; panel?.numbers(meter.numbers(), meter.avgStepMs, springMs); jellyPanel?.numbers(jelly?.getState() ?? null, frameMs); }
   }
+  if (!moving) soft?.frame(dt); // a VRM, or the test motion paused
   controls.update();
   renderer.render(scene, camera);
   // The whole frame's cost, the GPU included (finish waits for it): what turning a layer on adds. Read by scripts/dev/jelly-look.mjs.
-  if (measureFrames) renderer.getContext().finish();
+  if (measureFrames || soft?.measuring) renderer.getContext().finish();
+  soft?.rendered(performance.now() - started);
   frameMs = frameMs * 0.95 + (performance.now() - started) * 0.05;
-  (window as unknown as { labFrame?: unknown }).labFrame = { frameMs, fpsCap, measuring: measureFrames, jelly: jelly?.getState() ?? null };
+  (window as unknown as { labFrame?: unknown }).labFrame = { frameMs, fpsCap, measuring: measureFrames, jelly: jelly?.getState() ?? null, soft: soft?.state ?? null, softBench: soft?.result ?? null };
 }
 /** Set by the look script only (developer tool): wait for the GPU each frame so frameMs includes the vertex shader's cost. */
 let measureFrames = false;
@@ -198,3 +240,13 @@ buttonBar();
 resize();
 requestAnimationFrame(frame);
 void load().catch(error => say(`载入失败：${String(error)}`, true));
+/** Set by the look scripts only (developer tool): the camera on her head (a share of her height up, a share of it away), and one of her morphs held at a value (her own shapes, to compare with). */
+(window as unknown as { labCloseUp?: (up?: number, away?: number) => void }).labCloseUp = (up = 0.9, away = 0.5) => {
+  const target = new Vector3(0, height * up, 0);
+  camera.position.set(0, target.y + height * 0.01, height * away); controls.target.copy(target); controls.update();
+};
+(window as unknown as { labMorph?: (name: string, value: number) => boolean }).labMorph = (name, value) => {
+  const index = mesh?.morphTargetDictionary?.[name];
+  if (!mesh || index === undefined || !mesh.morphTargetInfluences) return false;
+  mesh.morphTargetInfluences[index] = value; return true;
+};

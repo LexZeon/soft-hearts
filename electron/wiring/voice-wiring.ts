@@ -370,7 +370,8 @@ export function wireVoice(needs: VoiceNeeds): PartHandle<VoiceProvides> & { regi
       // I-197: a sentence's 'start' also ends that call reply's add-on window (only ever makes the next line go through the barge-in gate sooner).
       scopedHost('noteReplySpeechHeard', (sender, id, index, phase) => {
         if (!windows().some(win => win.webContents.id === sender) || typeof id !== 'string' || !/^[A-Za-z0-9_-]{1,100}$/.test(id)
-          || !Number.isInteger(index) || index < -1 || index > 127 || (phase !== 'start' && phase !== 'end' && phase !== 'skip' && phase !== 'over')) return;
+          || !Number.isInteger(index) || index < -1 || index > 127 || (phase !== 'start' && phase !== 'end' && phase !== 'skip' && phase !== 'over' && phase !== 'slow')) return;
+        if (phase === 'slow') { needs.unbound?.bubbleHold?.slow(id); return; } // device slow: her bubble stops waiting
         completedReplySpeech.noteHeard(id, index, phase); // L-03: once the last sentence ended, a cut by id has nothing left to reach
         const hold = needs.unbound?.bubbleHold;
         if (phase === 'over') hold?.release(id, 'over'); else if (index >= 0) hold?.heard(id, index, phase);

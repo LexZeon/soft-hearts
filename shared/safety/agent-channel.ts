@@ -84,6 +84,12 @@ export type AgentSettingId = 'read_aloud' | 'readout_volume' | 'pet_visible' | '
   | 'self_look'
   // I-117 所在地区（求助信息用）: which region's help line the safety card shows first (direct; no privacy or quota).
   | 'crisis_region'
+  // I-264 外观: follow the system / light / dark (direct; nothing private).
+  | 'appearance'
+  // I-269 待着时头动得多少: off / low / mid / high (direct; nothing private, no quota).
+  | 'head_rhythm'
+  // (shared/stage/deform-page.ts SoftSettingId): the soft layer's master switch, overall feel and, per tool, its switch and amount (direct; nothing private, no quota).
+  | 'soft_layer' | 'soft_feel' | 'soft_grab' | 'soft_grab_amount' | 'soft_grab_rebound' | 'soft_puff' | 'soft_puff_amount' | 'soft_spot' | 'soft_spot_amount' | 'soft_spot_rebound' | 'soft_box' | 'soft_box_amount' | 'soft_box_breath'
   // 2026-11-23 全屏里她出来的位置: the place she starts at every time out in Unbound (default: set where she stands now; none: no default). Direct, nothing private.
   | 'unbound_default_place'
   // 2026-11-24 Drama 3 每月上限: spending, so every value needs the user's words AND the dialog (tier confirm).

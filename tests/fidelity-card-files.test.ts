@@ -9,6 +9,7 @@ import { CHARACTER_CARD_FORMAT, CHARACTER_CARD_VERSION, defaultCharacterMoodTemp
 import { loadCardFiles, parseCardFileSpec, requestCeiling, resolveOutDir } from '../scripts/lib/fidelity-card-files';
 import { ALL_SCENARIOS, FIDELITY_SCENARIOS, fidelityCalls, scenarioById, selectFidelity } from '../scripts/lib/fidelity-scenarios';
 import { FIDELITY_CARDS } from '../scripts/lib/fidelity-scenarios';
+const windowsOnly = { skip: process.platform !== 'win32' && 'Windows only: card-file paths and the OneDrive rule are Windows paths (C:\\ strings)' };
 
 // "--card-file" and "--out" of the fidelity suite, with the fake Claude Code and synthetic card files in a temp folder
 // (never a real private card).
@@ -58,7 +59,7 @@ test('the three new generic situations exist, are not must-pass, carry the warm-
   assert.deepEqual(fidelityCalls(FIDELITY_SCENARIOS, FIDELITY_CARDS), { replies: 54, judges: 48, total: 102 });
 });
 
-test('a card file spec is "path" or "label=path"; bad labels are refused', () => {
+test('a card file spec is "path" or "label=path"; bad labels are refused', windowsOnly, () => {
   assert.deepEqual(parseCardFileSpec('v04=C:\\x\\card.json'), { label: 'v04', file: 'C:\\x\\card.json' });
   assert.deepEqual(parseCardFileSpec('C:\\x\\v12-card.json'), { label: 'v12-card', file: 'C:\\x\\v12-card.json' });
   assert.throws(() => parseCardFileSpec('bad label=x.json'));
@@ -84,7 +85,7 @@ test('a card file loads through the app\'s importer: persona and mood come from 
   });
 });
 
-test('--out is refused inside OneDrive or the repository, and required with a card file', async () => {
+test('--out is refused inside OneDrive or the repository, and required with a card file', windowsOnly, async () => {
   await sandbox(async dir => {
     const synced = path.join(dir, 'sync');
     await mkdir(synced);
@@ -143,7 +144,7 @@ test('the planned count respects --max-requests (default 30 with a card file), j
   });
 });
 
-test('a card file run without --out, or with --out in the repository, does not start', async () => {
+test('a card file run without --out, or with --out in the repository, does not start', windowsOnly, async () => {
   await sandbox(async dir => {
     const a = path.join(dir, 'a.json');
     await writeFile(a, syntheticCard('甲'));

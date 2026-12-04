@@ -8,7 +8,7 @@
 // BASES in tests/helpers/journal-behaviour.ts, and both goldens are regenerated (scripts/dev/journal-surface.mjs --write,
 // scripts/dev/journal-behaviour.ts --write), saying why in the commit. A part without a slice gets one: a new file like this, one
 // entry in each of the four slice tables of shared/memory/journal.ts, and its names on the part's index.ts.
-import { FATIGUE_PHASES, FIRST_CHAR_PROCESSES, count, finite, has, ms, round, type FirstCharProcess, type JournalTranslate } from '../foundation/journal-fields';
+import { FATIGUE_PHASES, FIRST_CHAR_PROCESSES, FIRST_CHAR_REUSES, count, finite, has, ms, round, type FirstCharProcess, type FirstCharReuse, type JournalTranslate } from '../foundation/journal-fields';
 import { CHAT_ACTION_WORDS, type ChatActionWord } from './chat-actions';
 import { GESTURE_BUSY_WHYS, GESTURE_BUSY_WHY_WORDS, GESTURE_HOW_WORDS, type GestureBusyWhy } from './gesture-busy';
 import { readHerActionHow, type HerActionHow } from '../foundation/her-action-how';
@@ -26,17 +26,8 @@ import { isJournalPlumbingName } from './claude-session-env';
 
 /** I-085 第 3 步: the look-turn line's reason (shared/brain/text-first.ts has the per-sense words). */
 const LOOK_TURN_REASON = { frame: '这一轮附了画面', text: '这一轮她用文字知道你那边', none: '这一轮她没看到画面' } as const;
-/**
- * Why a Claude reply did or did not reuse the conversation's warm process (2026-11-12, docs/claude/2026-11-12-warm-reuse-fix.md); a closed
- * list, never text. warm: the same process as the turn before. Otherwise what ended the process the turn before: first (none in this run),
- * context (new conversation, character, persona, model or provider), restart (the process had died), image (the turn before carried a picture),
- * budget (12 turns or 60K characters), idle / hidden (unused for a while), failure (the turn before failed), other; diverged-*: the app's
- * history window did not line up with what Claude had been told: window (it starts outside), short (it ends before Claude's last message),
- * user / reply (that kind of message differs). cap (I-186): more characters were kept warm than the cap allows and hers was used longest ago.
- */
-export const FIRST_CHAR_REUSES = ['warm', 'first', 'context', 'restart', 'image', 'budget', 'idle', 'hidden', 'failure', 'other',
-  'diverged-window', 'diverged-short', 'diverged-user', 'diverged-reply', 'cap'] as const;
-export type FirstCharReuse = (typeof FIRST_CHAR_REUSES)[number];
+// FIRST_CHAR_REUSES moved to ../foundation/journal-fields.ts on 2026-12-01 (the voice slice's call row uses it too); exported here as before.
+export { FIRST_CHAR_REUSES, type FirstCharReuse };
 /**
  * Why a spare Claude process was spawned ahead of her first line (docs/claude/2026-11-22-prewarm-free.md; spawn only, nothing is written to it):
  * start (the app is ready), switch (another character came on stage), visible (her window is seen again), fullscreen (out in Unbound opened),

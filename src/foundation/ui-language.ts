@@ -1,6 +1,12 @@
 import { applyAssistantNames } from '../../shared/foundation/assistant-name';
-import { currentUiLanguage, t } from '../../shared/foundation/ui-language';
-export { setUiLanguage, currentUiLanguage, t } from '../../shared/foundation/ui-language';
+import { currentUiLanguage, setShortcutPlatform, setUiLanguage, shortcutKeys, t, type UiLanguage } from '../../shared/foundation/ui-language';
+export { setShortcutPlatform, setUiLanguage, currentUiLanguage, t } from '../../shared/foundation/ui-language';
+
+/** The control window's language, with ⌃⌥ in the shortcut copy when the page runs on macOS (I-272; the main process sets its own from process.platform). */
+export function setPageLanguage(language: UiLanguage, platform: string = navigator.platform): void {
+  setUiLanguage(language);
+  setShortcutPlatform(/^Mac/.test(platform) ? 'darwin' : platform);
+}
 
 /** Call only with authored interface copy. User/provider text must bypass this function. */
 export function uiText(source: string, ...values: readonly unknown[]): string {
@@ -17,7 +23,7 @@ export function uiHtml(chunks: TemplateStringsArray, ...values: readonly unknown
 }
 
 function translateStaticMarkup(markup: string): string {
-  if (currentUiLanguage() !== 'en') return applyAssistantNames(markup); // I-217: Chinese markup does not pass t(), so the name is swapped here too
+  if (currentUiLanguage() !== 'en') return shortcutKeys(applyAssistantNames(markup)); // I-217: Chinese markup does not pass t(), so the name is swapped here too (I-272: and ⌃⌥ on macOS)
   // Each replacement is an exact text/accessible-attribute value, never an id, URL or event.
   return markup.replace(/(^|>)([^<>]*)(?=<|$)|((?:title|placeholder|aria-label|data-prompt)=)(["'])([^"']*)\4/g,
     (whole, opening: string | undefined, text: string | undefined, attribute: string | undefined, quote: string | undefined, value: string | undefined) => {

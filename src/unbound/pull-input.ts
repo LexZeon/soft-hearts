@@ -47,6 +47,12 @@ export interface UnboundPullFigure {
   setStance(stance: 'both' | 'left' | 'right'): void;
   readonly heightM: number;
   readonly report: { steps: number } | null;
+  /** The soft layer's half of the same press (looks only, nothing is told or decided by it): the piece under it goes with the hand first. */
+  softPress?(view: StageView, x: number, y: number): boolean;
+  /** How far (px) the hand goes before the piece it holds is at its soft limit, for the press just taken (null: none): the pull counts only what is past it. */
+  softSpanPx?(): number | null;
+  softHand?(view: StageView, x: number, y: number): void;
+  softLetGo?(): void;
 }
 export interface UnboundPullPorts {
   figure(): UnboundPullFigure | null;
@@ -90,6 +96,8 @@ export class UnboundPull {
   private figure: UnboundPullFigure | null = null;
   private last: { x: number; y: number } | null = null;
   private pressedAt = 0;
+  /** The soft stretch (px) of the press the soft layer took (null: none); the session counts only what the hand drags past it. */
+  private softSpan: number | null = null;
   /** null: not asked yet; false: the host said no; an answer: the body follows. */
   private answer: UnboundPullAnswer | null | false = null;
   private asking = false;
@@ -139,19 +147,21 @@ export class UnboundPull {
     const hit = figure?.pullHit(this.ports.view(), x, y) ?? null;
     if (!figure || !hit || this.ports.refuse?.(hit.group) === true) return false;
     this.begin(figure, hit, { x, y });
+    try { this.softSpan = figure.softPress?.(this.ports.view(), x, y) === true ? figure.softSpanPx?.() ?? null : null; } catch { this.softSpan = null; }
     try { this.during = this.ports.action?.() ?? null; } catch { this.during = null; }
-    if (hit.group === 'arm' || hit.group === 'leg') return this.session.down(x, y, this.pressedAt, { part: hit.part, side: hit.side }, hit.heightPx);
+    if (hit.group === 'arm' || hit.group === 'leg') { const down = this.session.down(x, y, this.pressedAt, { part: hit.part, side: hit.side }, hit.heightPx); this.session.setSoftSpan(this.softSpan); return down; }
     this.mode = 'stick'; this.judge.down(x, y, this.pressedAt); // her body or head (hair): the joystick, once the pointer leaves the dead zone
     return true;
   }
 
   private begin(figure: UnboundPullFigure, hit: StagePullHit, at: { x: number; y: number } | null): void {
     this.figure = figure; this.hit = hit; this.last = at; this.pressPoint = at; this.pressedAt = this.ports.clock(); this.mode = 'limb'; this.dotShown = false; this.during = null; this.tug = null;
-    this.answer = null; this.asking = false; this.following = false; this.endPlace = null; this.endNear = false; this.nearSince = null; this.endNearHeldMs = 0;
+    this.softSpan = null; this.answer = null; this.asking = false; this.following = false; this.endPlace = null; this.endNear = false; this.nearSince = null; this.endNearHeldMs = 0;
     this.wheelPending = 0; this.drive.reset();
   }
 
   move(x: number, y: number): void {
+    if (this.hit && this.mode !== 'wheel') this.figure?.softHand?.(this.ports.view(), x, y);
     if (this.tug) { this.tugMove(x, y); return; }
     if (this.holding) { if (this.judge.move(x, y) === 'started') { if (this.during) this.startTug(x, y); else this.startStick(x, y); } return; }
     if (!this.running) return;
@@ -196,6 +206,7 @@ export class UnboundPull {
     if (!anchor || !hit) { this.drop(); return; }
     this.last = { x, y }; this.pressedAt = now;
     this.session.down(anchor.x, anchor.y, now, { part: hit.part, side: hit.side }, hit.heightPx);
+    this.session.setSoftSpan(this.softSpan);
     if (this.session.move(x, y, now) === 'started' || this.session.begin()) { this.showDot(anchor); this.ask(); }
   }
 
@@ -303,7 +314,7 @@ export class UnboundPull {
     const answer = this.answer;
     if (!answer || !answer.stance) return;
     const stance = answer.stance, strength = this.session.strength, sleepy = answer.sleepy ?? 0;
-    const attitude = pullAttitudeNow(stance, strength, now - this.pressedAt, sleepy);
+    const attitude = pullAttitudeNow(stance, strength, this.session.heldFor(now), sleepy);
     if (attitude === 'slip') {
       figure.setPullStance({ compliance: pullGiveNow(stance, strength), pace: stance.pace * SLIP_PACE });
       this.finish(() => this.session.breakFree(now));
@@ -338,6 +349,7 @@ export class UnboundPull {
 
   private release(started: boolean): void {
     const figure = this.figure, hit = this.hit;
+    figure?.softLetGo?.();
     if (started && figure) {
       figure.pullEnd();
       if (hit?.group === 'leg') figure.setStance('both');

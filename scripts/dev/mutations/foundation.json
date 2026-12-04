@@ -618,5 +618,82 @@
   "tests": [
    "tests/edition-names-shared.test.ts"
   ]
+ },
+ {
+  "id": "DC1-development-needs-stable-folder",
+  "part": "foundation",
+  "file": "electron/desktop-channel.ts",
+  "find": ": stablePlaceForDevelopment(workspaceRoot);",
+  "replace": ": configuredProfile(workspaceRoot, 'stable');",
+  "what": "开发版启动要求稳定版文件夹真的存在：没建过稳定版文件夹的版本（gem/open/deep），桌面快捷方式一点就退",
+  "tests": [
+   "tests/desktop-channel.test.ts"
+  ]
+ },
+ {
+  "id": "DC2-missing-stable-place-read-literally",
+  "part": "foundation",
+  "file": "electron/desktop-channel.ts",
+  "find": "existsSync(ancestor) ? realpathSync(ancestor) : ancestor",
+  "replace": "ancestor",
+  "what": "稳定版文件夹没建时只按字面路径核对：上层是链接时，看不出它其实在开发版文件夹里面",
+  "tests": [
+   "tests/desktop-channel.test.ts"
+  ]
+ },
+ {
+  "id": "I264A-1-low-contrast",
+  "part": "foundation",
+  "file": "src/foundation/theme.css",
+  "find": "color-mix(in srgb, var(--sh-accent) 14%, var(--sh-surface));",
+  "replace": "color-mix(in srgb, var(--sh-accent) 40%, var(--sh-surface));",
+  "what": "配色：选中项的底色加深，玫红字在上面看不清（对比度低于 4.5）",
+  "tests": [
+   "tests/ui-theme.test.ts"
+  ]
+ },
+ {
+  "id": "I264A-2-overlay-see-through",
+  "part": "foundation",
+  "file": "src/foundation/theme.css",
+  "find": "color-mix(in srgb, var(--sh-surface) 96%, transparent);",
+  "replace": "color-mix(in srgb, var(--sh-surface) 55%, transparent);",
+  "what": "配色：小窗和全屏的底变得太透，壁纸一花字就看不清",
+  "tests": [
+   "tests/ui-theme.test.ts"
+  ]
+ },
+ {
+  "id": "I264A-3-hardcoded-colour",
+  "part": "foundation",
+  "file": "src/settings/style.css",
+  "find": ".primary {\n  background: var(--sh-accent);",
+  "replace": ".primary {\n  background: #b7dfcc;",
+  "what": "配色：样式里又写死一个颜色，深浅色不跟着变",
+  "tests": [
+   "tests/ui-theme-scan.test.ts"
+  ]
+ },
+ {
+  "id": "I264A-4-hardcoded-inline",
+  "part": "foundation",
+  "file": "src/senses/gaze-debug-view.ts",
+  "find": "color:var(--sh-text);background:var(--sh-overlay);",
+  "replace": "color:#f4f7ff;background:var(--sh-overlay);",
+  "what": "配色：行内样式里写死颜色，扫描没看见",
+  "tests": [
+   "tests/ui-theme-scan.test.ts"
+  ]
+ },
+ {
+  "id": "I264A-5-dark-not-following",
+  "part": "foundation",
+  "file": "src/foundation/theme.ts",
+  "find": "if (wanted === 'system') root.removeAttribute('data-theme');",
+  "replace": "if (wanted === 'system') root.setAttribute('data-theme', 'light');",
+  "what": "外观：选了跟随系统，窗口却一直是浅色",
+  "tests": [
+   "tests/ui-theme.test.ts"
+  ]
  }
 ]

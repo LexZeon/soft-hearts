@@ -480,6 +480,8 @@ export interface HerLifeView {
   lookUp: { id: string; at: number; style?: HerLifeLookUpStyle } | null;
   /** I-006 step 3: present only while she is following the shared screen (activity 'watching'): what kind, nothing about the content. */
   watch?: { kind: HerLifeWatchKind };
+  /** I-269: how absorbed you are in what you do now (I-006 herLifeBusy's focus, 0..1 in tenths; absent: not, or not known): her head moves less and looks at you less. */
+  userFocus?: number;
 }
 
 export function readHerLifeRecord(value: unknown): HerLifeRecord | null {

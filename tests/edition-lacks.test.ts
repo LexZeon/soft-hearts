@@ -127,7 +127,7 @@ test('item by item: nothing the edition file or its lacks list holds can change 
 
 test('only hiding and refusing read the lacks list: every reader is one of these files', () => {
   const allowed = new Set(['shared/foundation/edition.mjs', 'shared/foundation/edition-features.mjs', 'shared/settings/capability-parts.ts', 'shared/initiative/take-me-there.ts',
-    'src/settings/control-navigation-state.ts', 'src/wiring/control-window-wiring.ts', 'src/cards/CharacterPage.ts', 'electron/safety/claude-tasks/ipc.ts',
+    'src/settings/control-navigation-state.ts', 'src/settings/panel-registry.ts', 'src/settings/home.ts', 'src/settings/home-cards.ts' /* I-264: the assistant box and the 感知 cards only hide when the edition lacks the feature */, 'src/wiring/control-window-wiring.ts', 'src/cards/CharacterPage.ts', 'electron/safety/claude-tasks/ipc.ts',
     'electron/safety/agent-channel/electron-wiring.ts', 'electron/wiring/safety-wiring.ts',
     // I-246 shared pieces: the packaged smoke leaves out the pages an edition lacks (it only hides).
     'scripts/lib/control-navigation.mjs']);

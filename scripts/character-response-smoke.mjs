@@ -1,13 +1,16 @@
+import { armSmokeWatchdog, closeElectron } from './lib/electron-cleanup.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { navigateControlPage } from './lib/control-navigation.mjs';
+import { openControl, revealWholePanel } from './lib/ui-drive.mjs';
 import { createClaudeFixture } from './lib/claude-smoke-fixture.mjs';
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { _electron as electron } from 'playwright';
+import { waitForAppStarted } from './lib/app-started.mjs';
 
 // Maintainer QA, not an automatic launch. Obtain the native/build lease first.
 // Real host phases use an owned synthetic profile + reviewed Gene. Fault phases
@@ -28,6 +31,7 @@ const moodKeys = ['calm', 'close', 'content', 'happy', 'excited', 'concerned', '
 const fields = ['name', 'description', 'personality', 'scenario', 'greeting', 'examples', 'systemPrompt'];
 const sidecarFile = path.join(profile, 'character-response-settings.json');
 let instance, controls, pet, claude, report, phase = 'setup', dialogDecision = null, currentKind, originalId, secondId, originalResponse;
+armSmokeWatchdog(() => instance, 900_000, 'character-response-smoke'); // the app is ended from inside if this run hangs (an outer timeout would leave it on the desktop)
 let uiDialogs = 0, closed = true;
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 const hash = async file => createHash('sha256').update(await readFile(file)).digest('hex');
@@ -59,6 +63,7 @@ async function saveResponse(id, value) {
   return controls.evaluate(({ id, value, revision }) => window.desktop.saveCharacterResponse(id, value, revision), { id, value, revision: before.revision });
 }
 async function openCards() {
+  if (await controls.locator('#control-navigation').count()) { await openControl(controls, 'character-cards'); await revealWholePanel(controls, 'characters'); return; } // I-264: by element id, through the app's own address book
   if (await controls.locator('#control-navigation').count()) {
     const item = controls.locator('#control-navigation [data-nav-target="character-cards"]');
     const ancestors = await item.evaluate(node => {
@@ -71,7 +76,7 @@ async function openCards() {
       if (await button.getAttribute('aria-expanded') !== 'true') await button.click();
     }
     await item.click();
-  } else await navigateControlPage(controls, 'providers');
+  } else await navigateControlPage(controls, 'characters'); // the cards live on the characters page (moved from 连接与声音 on 11-03)
 }
 async function selectCard(id) {
   await controls.locator('#character-select').selectOption(id);
@@ -121,7 +126,7 @@ async function collectGuard() {
 }
 async function close() {
   await collectGuard(); const child = instance?.process();
-  await instance?.close().catch(error => errors.push(`close: ${error.message}`));
+  { const shut = await closeElectron(instance); if (!shut.closed) errors.push(`close: ${shut.error}`); }
   if (child && child.exitCode === null && child.signalCode === null) {
     try {
       if (process.platform === 'win32') execFileSync(path.join(process.env.SystemRoot ?? 'C:/Windows', 'System32/taskkill.exe'),
@@ -147,7 +152,7 @@ async function launch(origin, { legacy = false, faultStates = null, delayId = nu
       if (!decision) { errors.push(`Unexpected ${dialog.type()} confirmation`); await dialog.dismiss(); }
       else if (decision === 'accept') await dialog.accept(); else await dialog.dismiss(); });
   };
-  instance.on('window', watch); await instance.firstWindow();
+  instance.on('window', watch); await instance.firstWindow(); await waitForAppStarted(instance); // stand-ins go in only after the app registered its own handlers
   assert.equal(path.resolve(await instance.evaluate(({ app }) => app.getPath('userData'))), profile);
   await instance.evaluate(async ({ session, ipcMain, shell, desktopCapturer }, fixture) => {
     const q = globalThis.__responseQA = { kind: fixture.kind, remote: [], permissions: [], external: [], captures: 0, taskExecutions: [],

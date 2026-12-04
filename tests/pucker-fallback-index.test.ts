@@ -4,6 +4,7 @@
  * but it is WRITTEN to the first name the model has, う: the same index lip-sync flaps on. A full pucker there held う at 0.65 under the flap
  * (max of the two), so the lips stopped following the reading openness. The rule: a named shape's role is the role of the morph it lands on,
  * so on such a model the fallback is an opening and yields to lip-sync as the 'u' slot does; a model with its own funnel morph keeps it.
+ * 2026-12-01 (docs/claude/2026-12-01-pout-talk.md): a pout's own part of う stays by poutRoundTalk and the flap opens あ beside it, never う under it.
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -11,7 +12,8 @@ import { Bone, BufferGeometry, MeshBasicMaterial, Skeleton, SkinnedMesh } from '
 import { UnboundMouth } from '../src/unbound/mouth';
 import { IntentLayer } from '../src/unbound/intent-layer';
 import { REST_TARGETS } from '../src/unbound/motion/generator';
-import { flapCalibration } from '../shared/behaviors/part-mix/mouth';
+import { flapCalibration, talkThroughMouth } from '../shared/behaviors/part-mix/mouth';
+import { PART_MIX_KNOBS } from '../shared/behaviors/part-mix/knobs';
 
 const FUNNEL = 'mouthFunnel|mouth_funnel|う';
 
@@ -32,13 +34,14 @@ function poutFrame(dictionary: Record<string, number>, talk: number): number[] {
   return [...mesh.morphTargetInfluences!];
 }
 
-test('no separate pucker: the pucker lands on う and yields to lip-sync (the lips follow the reading openness again)', () => {
+test('no separate pucker: the pucker lands on う, a share of it stays as the round mouth and the flap opens あ in it (the lips follow the reading openness)', () => {
   const dictionary = { あ: 0, う: 1 };
   const quiet = poutFrame(dictionary, 0), talking = poutFrame(dictionary, 1);
   assert.ok(quiet[1] > 0.6, `not speaking: the pout shows on う (${quiet[1].toFixed(2)})`);
-  assert.ok(talking[1] < 0.05, `speaking: the pucker no longer holds う (${talking[1].toFixed(2)}; before the fix 0.65, a plateau under the flap)`);
-  // What the final morph does with two reading openness values: the flap's う (any value) now decides, max(base, flap) is the flap.
-  for (const flap of [0.2, 0.5]) assert.equal(Math.max(talking[1], flap), flap, `the flap's う ${flap} is what shows`);
+  assert.ok(Math.abs(talking[1] - PART_MIX_KNOBS.poutRoundTalk * 0.65) < 0.02, `speaking: the pout's share of う (${talking[1].toFixed(2)}; before T-258 0.65, then 0)`);
+  // Nothing of the flap goes to う under it (a plateau): it opens あ, which the pout does not touch.
+  assert.equal(talking[0], 0);
+  assert.equal(talkThroughMouth({ pucker: 1, smile: 0, strength: 1, round: { pout: 1, shown: talking[1] } }).vowels.a, 1, 'the flap is what opens the lips');
   const a = flapCalibration(0.45), b = flapCalibration(0.9);
   assert.notEqual(a.gain, b.gain, 'and the calibration still sets the flap by the model (the two openness values differ)');
 });

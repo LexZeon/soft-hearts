@@ -5,7 +5,7 @@
 // exactly where the Unbound page has it: after the "director" (here a script), before her frame.
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { Quaternion, Vector3 } from 'three';
 import { UNITS_PER_M } from '../../src/unbound/figure';
 import { UnboundIdleLayer } from '../../src/unbound/motion/unbound-idle';
@@ -15,7 +15,8 @@ import { geneFigure, TRACKED } from './unbound-gene';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 /** The built page's URL inside this checkout (the loader resolves assets/bundled/ from it, as in the app). */
-export const BUILT_PAGE = new URL(`file:///${ROOT.replace(/\\/g, '/')}/dist/src/unbound/index.html`).href;
+// pathToFileURL: the same file:///C:/... URL on Windows; on macOS the old `file:///${ROOT}` gave four slashes (I-272).
+export const BUILT_PAGE = pathToFileURL(path.join(ROOT, 'dist', 'src', 'unbound', 'index.html')).href;
 /** Reads the checkout's files for the loader (the page's XMLHttpRequest stands in). */
 export const readLocal = async (url: string) => { const b = await readFile(fileURLToPath(url)); return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer; };
 let shipped: Promise<BundledIdle | null> | null = null;

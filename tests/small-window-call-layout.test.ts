@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import { resolve } from './helpers/ui-theme';
 
 const css = readFileSync(new URL('../src/stage/pet.css', import.meta.url), 'utf8');
 
@@ -29,13 +30,10 @@ test('call buttons and hint buttons in the small window take their own width', (
   assert.equal(declarationsFor('.pet-chat button').width, '30px', 'the toolbar buttons stay square');
 });
 
-test('the hint card has a solid dark background and its lines wrap instead of overlapping', () => {
+test('the hint card has a solid background and its lines wrap instead of overlapping', () => {
   const card = declarationsFor('.pet-chat .voice-action-slot .voice-call-devices');
-  const background = /^#([0-9a-f]{6})([0-9a-f]{2})?$/i.exec(card.background ?? '');
-  assert.ok(background, 'a hex background');
-  assert.ok(parseInt(background[2] ?? 'ff', 16) >= 0xe6, 'opaque enough that words behind the transparent window do not show through');
-  const channels = [0, 2, 4].map(at => parseInt(background[1].slice(at, at + 2), 16));
-  assert.ok(Math.max(...channels) < 0x60, 'dark');
+  assert.equal(card.background, 'var(--sh-overlay)');
+  for (const theme of ['light', 'dark'] as const) assert.ok(resolve(theme, '--sh-overlay')[3] >= 0.9, `${theme}: opaque enough that words behind the transparent window do not show through`);
   const line = declarationsFor('.pet-chat .voice-action-slot .voice-call-devices p');
   assert.equal(line.display, 'flex');
   assert.equal(line['flex-wrap'], 'wrap');
@@ -43,5 +41,5 @@ test('the hint card has a solid dark background and its lines wrap instead of ov
 
 test('hanging up stays red in the small window', () => {
   const on = declarationsFor('.pet-chat .voice-action-slot .voice-call-button.is-on');
-  assert.equal(on.background, '#6b2e2e');
+  assert.equal(on.background, 'var(--sh-danger)');
 });

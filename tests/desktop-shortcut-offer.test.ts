@@ -16,6 +16,7 @@ const PRODUCT = EDITION.product;
 const ROOT = path.resolve(import.meta.dirname, '..');
 const POWERSHELL = path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
 const skipPs = process.platform !== 'win32' || !existsSync(POWERSHELL);
+const windowsOnly = { skip: process.platform !== 'win32' && 'Windows only: the desktop shortcut is a Windows .lnk made by PowerShell' };
 const OFFER = path.join(ROOT, 'scripts', 'desktop-shortcut-offer.ps1');
 const CMD = path.join(ROOT, 'start-soft-hearts.cmd');
 
@@ -36,7 +37,7 @@ const offer = (project: string, desktop: string, input: string, language = 'en')
   spawnSync(POWERSHELL, offerArgs(project, desktop, language), { env: { ...process.env, SH_ROOT: project }, input, encoding: 'utf8', windowsHide: true, timeout: 90_000 });
 const state = (project: string) => path.join(project, '.local', 'desktop-shortcut-offer.txt');
 
-test('Enter makes the shortcut, says where it went, and is not asked again', { skip: skipUnlessClaudeEdition() }, () => {
+test('Enter makes the shortcut, says where it went, and is not asked again', { skip: windowsOnly.skip || skipUnlessClaudeEdition() }, () => {
   withProject((project, desktop) => {
     const first = offer(project, desktop, '\r\n');
     assert.equal(first.status, 0, first.stdout + first.stderr);
@@ -79,7 +80,7 @@ test('no answer (input closed) or an unclear answer does nothing and remembers n
   });
 });
 
-test('a shortcut the user made is never overwritten: the maker\'s exit code 2 is reported, nothing changes, and it is not asked again', { skip: skipUnlessClaudeEdition() }, () => {
+test('a shortcut the user made is never overwritten: the maker\'s exit code 2 is reported, nothing changes, and it is not asked again', { skip: windowsOnly.skip || skipUnlessClaudeEdition() }, () => {
   withProject((project, desktop) => {
     const file = path.join(desktop, SOURCE_SHORTCUT_NAME);
     const maker = path.join(path.dirname(desktop), 'make.ps1');
@@ -95,7 +96,7 @@ test('a shortcut the user made is never overwritten: the maker\'s exit code 2 is
   });
 });
 
-test('a zh display language gets the Chinese sentence, with the same Y/n default', { skip: skipUnlessClaudeEdition() }, () => {
+test('a zh display language gets the Chinese sentence, with the same Y/n default', { skip: windowsOnly.skip || skipUnlessClaudeEdition() }, () => {
   withProject((project, desktop) => {
     const run = spawnSync(POWERSHELL, offerArgs(project, desktop, 'zh'),
       { env: { ...process.env, SH_ROOT: project }, input: 'n\r\n', windowsHide: true, timeout: 90_000 });

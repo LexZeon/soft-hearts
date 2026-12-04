@@ -27,7 +27,7 @@
 // English plan" ("Memorial: quote "…" -- purpose … Optional; maybe include. Fine."), and the reply glued to its last
 // sentence ("…Fine.……嗯，…"). See the "plan blocks" section below.
 
-import { DIRECTIVE, LISTENER_NOTE_HINT, LISTENER_OPENERS, LISTENER_WORD, NOTE_LABEL, NOTE_WAIT_FIRST, SELF_NOTE_OPENERS, SELF_QUESTION, USER_NOTE_WORD, noteUnitBounds, withoutQuotes } from './reply-self-note';
+import { CONTEXT_ECHO, DIRECTIVE, LISTENER_NOTE_HINT, STRAY_LEAD_PUNCT, LISTENER_OPENERS, LISTENER_WORD, NOTE_LABEL, NOTE_WAIT_FIRST, SELF_NOTE_OPENERS, SELF_QUESTION, USER_NOTE_WORD, noteUnitBounds, withoutQuotes } from './reply-self-note';
 import { strayMarkBeforeTagLine } from './reply-tag-lead';
 import type { CardLanguage } from '../../shared/foundation/character-card';
 import { getPromptSwitches } from '../../shared/brain/prompt-switches';
@@ -81,7 +81,7 @@ const STRAY_SYMBOL = /[⅐-↏-￰-￿̀-ͯ]/u;
  * character goes; the English run behind it is then judged like any other English start.
  */
 const STRAY_CLOSER = /[】〕］]/u;
-const strayStart = (c: string): boolean => STRAY_SYMBOL.test(c) || STRAY_CLOSER.test(c);
+const strayStart = (c: string): boolean => STRAY_SYMBOL.test(c) || STRAY_CLOSER.test(c) || STRAY_LEAD_PUNCT.test(c);
 const isCjk = (c: string): boolean => CJK.test(c);
 const escapeRegExp = (value: string): string => value.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
 
@@ -218,6 +218,7 @@ const NO_GERUND = /^No\s+(?!(?:kidding|joking|crying|cheating|peeking|worrying|t
 export function isChineseChatNote(unit: string, afterDraft: boolean): boolean {
   const text = unit.trim();
   if (!text || /[　-鿿＀-￯]/u.test(text)) return false;
+  if (CONTEXT_ECHO.test(text)) return true;
   const words = text.split(/\s+/u).filter(Boolean).length;
   // Right behind a draft, a short English line is the rest of it, whatever its words.
   if (afterDraft && words <= 12) return true;

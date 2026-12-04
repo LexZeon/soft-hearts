@@ -21,7 +21,9 @@ import type { BehaviorMotionResource, BodyMotionPlan, BodyMotionResource, BodySt
   HerActionResource } from '../../shared/actions';
 import { createUnboundGamesApi, type UnboundGamesApi } from './games-preload-api'; // batch B: her games out here
 import { createUnboundSenseApi, type UnboundSenseApi } from './sense-preload-api'; // batches D, F: her senses out here (read only)
+import { createUnboundEmojiApi, type UnboundEmojiApi } from './emoji-preload-api'; // 2026-11-30: the standalone emoji
 import { createUnboundCompanyApi, type UnboundCompanyApi } from './company/preload-api'; // I-209 step 1: the others on stage
+import { createUnboundSoftApi, type UnboundSoftApi } from './soft-preload-api'; // 2026-12-01: the soft layer's settings page
 
 export interface UnboundIpc {
   invoke(channel: string, ...args: unknown[]): Promise<unknown>;
@@ -29,7 +31,7 @@ export interface UnboundIpc {
   removeListener(channel: string, listener: (event: unknown, value: unknown) => void): unknown;
 }
 
-export interface UnboundApi extends UnboundGamesApi, UnboundSenseApi, UnboundCompanyApi {
+export interface UnboundApi extends UnboundGamesApi, UnboundSenseApi, UnboundCompanyApi, UnboundEmojiApi, UnboundSoftApi {
   getScene(): Promise<UnboundScene>;
   /** Her model is on screen (or it failed): the host may now show this window and hide the companion. */
   ready(report: UnboundReady): Promise<void>;
@@ -126,6 +128,12 @@ export const UNBOUND_API_KEYS = Object.freeze(['getScene', 'ready', 'loading', '
   'stageFrames', // 2026-11-24: her frame times once a minute (docs/claude/2026-11-24-stage-smooth.md)
   'stageMouth', // 2026-11-25: her mouth while she read one reply (docs/claude/2026-11-25-stage-mouth-height.md)
   'onStage',
+  // 2026-11-30 (emoji-preload-api.ts UNBOUND_EMOJI_API_KEYS): the standalone emoji.
+  'onEmoji',
+  'emojiShown',
+  // 2026-12-01 (soft-preload-api.ts UNBOUND_SOFT_API_KEYS): the soft layer's settings page.
+  'onSoftTry',
+  'softReport',
 ] as const);
 
 export function createUnboundApi(ipc: UnboundIpc): UnboundApi {
@@ -180,6 +188,8 @@ export function createUnboundApi(ipc: UnboundIpc): UnboundApi {
     ...createUnboundGamesApi((channel, ...args) => ipc.invoke(channel, ...args), subscribe), // batch B: her games out here
     ...createUnboundSenseApi((channel, ...args) => ipc.invoke(channel, ...args), subscribe), // batches D, F: her senses out here (read only)
     ...createUnboundCompanyApi((channel, ...args) => ipc.invoke(channel, ...args), subscribe), // I-209 step 1
+    ...createUnboundEmojiApi((channel, ...args) => ipc.invoke(channel, ...args), subscribe), // 2026-11-30: the standalone emoji
+    ...createUnboundSoftApi((channel, ...args) => ipc.invoke(channel, ...args), subscribe), // 2026-12-01: the soft layer's settings page
   };
   return Object.freeze(api);
 }

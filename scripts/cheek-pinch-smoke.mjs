@@ -12,6 +12,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { _electron as electron } from 'playwright';
 import { navigateControlPage } from './lib/control-navigation.mjs';
+import { petControl } from './lib/ui-drive.mjs'; // no-pet-ok: an existing element id or the script variable of the companion window
 import { createClaudeIsolation } from './lib/claude-smoke-fixture.mjs';
 
 const harness = fileURLToPath(import.meta.url);
@@ -34,7 +35,7 @@ let phase = 'preflight';
 const privatePaths = [workspace];
 const safe = value => {
   let result = String(value);
-  for (const entry of [...privatePaths].sort((a, b) => b.length - a.length)) if (entry) result = result.split(entry).join('<isolated-path>');
+  for (const entry of [...privatePaths].filter(Boolean).sort((a, b) => b.length - a.length)) if (entry) result = result.split(entry).join('<isolated-path>');
   return result;
 };
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -136,6 +137,8 @@ async function outside() {
   await pet.mouse.move(target.x, target.y);
 }
 async function reveal(selector) {
+  // I-264: a button of the strip or the 「更多」 panel is reached through them (ui-drive.mjs); the talk box is in the bottom bar and needs the old hover reservation.
+  if (/^#(?:pet-|ub-)[\w-]+$/.test(selector) && await pet.locator(selector).count()) { await petControl(pet, selector.slice(1)); return; } // no-pet-ok: an existing element id or the script variable of the companion window
   const rect = await pet.locator(selector).evaluate(element => element.getBoundingClientRect().toJSON());
   assert.ok(rect.width > 0 && rect.height > 0, `${selector} has a retained hover reservation.`);
   await pet.mouse.move(rect.x + rect.width / 2, rect.y + rect.height / 2);

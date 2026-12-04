@@ -13,6 +13,7 @@ import { app, BrowserWindow, nativeTheme, screen } from 'electron';
 import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { hostThemeCss, windowBackground } from '../../shared/foundation/theme-tokens';
 import { currentUiLanguage } from '../../shared/foundation/ui-language';
 import { QUIT_WAIT, QUIT_WAIT_COPY } from '../foundation/quit-wait/knobs';
 import { clearQuitMarker, quitMarkerToWrite, readQuitMarker, runStartupLock, tasklistImage, waitForOldExit, windowsProcessPresent, writeQuitMarker,
@@ -119,8 +120,8 @@ function waitThenRelaunch(profile: string, marker: QuitMarker, startedAt: number
 
 const escapeHtml = (text: string) => text.replace(/[&<>"']/g, ch => `&#${ch.charCodeAt(0)};`);
 const noticePage = (text: string) => `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'"><title>soft hearts</title><style>`
-  + ':root{color-scheme:light dark;--bg:#fff7f3;--fg:#5b4a48}@media (prefers-color-scheme:dark){:root{--bg:#2b2523;--fg:#f3e6e2}}'
-  + 'html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font:14px "Microsoft YaHei UI","Segoe UI",sans-serif;'
+  + hostThemeCss(['bg', 'text'])
+  + 'html,body{margin:0;height:100%;background:var(--sh-bg);color:var(--sh-text);font:14px "Microsoft YaHei UI","Segoe UI",sans-serif;'
   + 'display:flex;align-items:center;justify-content:center;user-select:none;cursor:default}</style></head><body>'
   + escapeHtml(text) + '</body></html>';
 
@@ -130,7 +131,7 @@ function showNotice(text: string): { say(text: string): void } {
   const { workArea } = screen.getPrimaryDisplay();
   const win = new BrowserWindow({ width, height, x: workArea.x + workArea.width - width - 16, y: workArea.y + workArea.height - height - 16,
     frame: false, resizable: false, movable: false, minimizable: false, maximizable: false, fullscreenable: false, closable: false,
-    skipTaskbar: true, focusable: false, alwaysOnTop: true, show: false, backgroundColor: nativeTheme.shouldUseDarkColors ? '#2b2523' : '#fff7f3', title: 'soft hearts',
+    skipTaskbar: true, focusable: false, alwaysOnTop: true, show: false, backgroundColor: windowBackground(nativeTheme.shouldUseDarkColors), title: 'soft hearts',
     webPreferences: { javascript: false, sandbox: true, contextIsolation: true, nodeIntegration: false, spellcheck: false } });
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   win.webContents.on('will-navigate', event => { event.preventDefault(); });

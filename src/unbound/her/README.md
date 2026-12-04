@@ -13,6 +13,7 @@
 |---|---|
 | `index.ts` | 公开页：下面这些，加上窗口批次做的那几层（`../window-mode/window-face.ts` 等，暂时还在那里，见记录里的"挪文件"一步） |
 | `face-goals.ts` | `layFace`：她的脸的目标叠在"现在驱动她身体的那个"上（头、上身、脖子、髋相加；表情位取大的；手：脸有就用脸的）。窗口的 `window-body.ts` 和全屏都用它 |
+| （I-269） | 待着时头的节奏：全屏没有鼠标可跟，站着、没人用头、没人要她看哪里时才有；走路、别人要她看（凑镜头、她自己的生活）、聊天时让开；代码和小窗同一份（`../window-mode/window-head-rhythm.ts`），眼睛的补偿加在最后的视线上（`out-face.ts`） |
 | `head-region.ts` | `headRegion`：头顶、嘴、脸颊在屏幕上的区域（摸头、喂食、捏脸读它），哪个相机都行（像素大小由调用者给）。窗口的 `window-view.ts` 和全屏都用它 |
 | `out-face.ts` | 全屏的脸：`HerOutFace`，窗口同一个 `WindowFace` + 眨眼和眼皮（`WindowLife`）+ 眼泪的时间线，每帧叠在驱动者（凑镜头、她自己的生活、边说边演、小动作，或没有）最后给的目标上；`faceLook` 决定她的脸能不能定视线 |
 | `drop-zone.ts` | 全屏时拖进的图片只有在她身体（加 28 像素边）上才算零食，别处页面不接、松手不发生任何事；范围由页面的 `bodyDistance` 给（`out-page.ts` → `out-touch.ts` → 触摸输入的 `acceptsDrop`），桌宠窗口不设范围 |

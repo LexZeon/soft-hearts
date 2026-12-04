@@ -6,6 +6,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { CLAUDE_CODE_STAND_IN, checkStandIn } from '../scripts/lib/smoke-stand-in.mjs';
+const windowsOnly = { skip: process.platform !== 'win32' && 'Windows only: the pretrial work folder is checked as a Windows absolute path (D:\\ strings)' };
 
 const load = (relative: string) => import(new URL(relative, import.meta.url).href) as Promise<any>;
 const helper = await load('../scripts/lib/smoke-isolation.mjs');
@@ -43,7 +44,7 @@ test('the stand-in field: checked, carried to the interposer\'s expectations; th
   assert.equal('workPlaceVariable' in helper.standInExpectations(null), false);
 });
 
-test('the pretrial: the work folder inside the run\'s own folder; the Claude edition\'s environment is the same object', () => {
+test('the pretrial: the work folder inside the run\'s own folder; the Claude edition\'s environment is the same object', windowsOnly, () => {
   const env = { PATH: 'x', CLAUDE_PATH: 'p' };
   assert.equal(pretrialEnvironment(env, null, 'p'), env);
   assert.equal(pretrialWorkPlace(null, 'D:\\homes\\one\\run'), null);

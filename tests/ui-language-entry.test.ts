@@ -4,8 +4,6 @@ import fs from 'node:fs';
 import ts from 'typescript';
 import { createHash } from 'node:crypto';
 import { setUiLanguage } from '../shared/foundation/ui-language';
-import { effectiveWindowUi, readWindowUi, windowUiStorage } from '../shared/stage';
-import { handWrittenToolbarMarkup } from '../src/stage/window-controls/legacy-toolbar';
 import { SENSE_DOTS_MARKUP, morePanelMarkup, toolbarInnerMarkup } from '../src/stage/window-controls/registry';
 import { uiHtml, uiMarkup, uiTemplate, uiText } from '../src/foundation/ui-language';
 import { ipcGuardSource, wiringNodes, wiringSource } from './helpers/wiring-source';
@@ -17,7 +15,7 @@ function renderer(file: string, name: string): (app: {innerHTML:string}) => void
   const declarations=tree.statements.filter(ts.isFunctionDeclaration).filter(n=>
     ['button','toggle','number','range',name].includes(n.name?.text??'')).map(n=>n.getText(tree).replace(/^export /,''));
   const body=ts.transpileModule(declarations.join('\n')+`\nreturn ${name};`,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText;
-  return Function('icon','renderControlNavigation','uiText','uiHtml','uiMarkup','uiTemplate','effectiveWindowUi','readWindowUi','windowUiStorage','handWrittenToolbarMarkup','toolbarInnerMarkup','SENSE_DOTS_MARKUP','morePanelMarkup',body)(()=>'',()=>'',uiText,uiHtml,uiMarkup,uiTemplate,effectiveWindowUi,readWindowUi,windowUiStorage,handWrittenToolbarMarkup,toolbarInnerMarkup,SENSE_DOTS_MARKUP,morePanelMarkup); // I-259: renderPet draws its toolbar through the control registry // no-pet-ok: the existing function name
+  return Function('icon','renderControlNavigation','renderPanelNavigation','uiText','uiHtml','uiMarkup','uiTemplate','toolbarInnerMarkup','SENSE_DOTS_MARKUP','morePanelMarkup',body)(()=>'',()=>'',()=>'',uiText,uiHtml,uiMarkup,uiTemplate,toolbarInnerMarkup,SENSE_DOTS_MARKUP,morePanelMarkup); // I-259: renderPet draws its toolbar through the control registry // no-pet-ok: the existing function name
 }
 
 test('actual controls and companion render an English entry with unchanged action IDs', () => {

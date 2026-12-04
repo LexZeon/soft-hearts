@@ -5,7 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { ALL_ON, smallWindow } from './helpers/i259-small-window';
+import { smallWindow } from './helpers/i259-small-window';
 import { HINT_GAP_PX, hintRowOwner, paintHintOffset } from '../src/stage/window-controls/hint-above';
 import { callStatusLine } from '../src/voice/voice-call/call-status-line';
 import { CallDeviceBar } from '../src/voice/voice-call/call-devices-card';
@@ -39,13 +39,9 @@ test('the room the row takes is its owner\'s, so a panel rises above whichever s
   assert.equal(paintHintOffset(dom(null, null), body), 0);
 });
 
-test('the level line moves into the bar\'s hint row with the step on', t => {
+test('the level line moves into the bar\'s hint row', t => {
   const on = smallWindow(t);
   assert.equal(on.byId('pet-voice-state').parent, on.byId('chat-form').parent, 'it is a child of the bar now');
-});
-test('the level line stays where it was with the step off', t => {
-  const off = smallWindow(t, { ...ALL_ON, hintAbove: false });
-  assert.notEqual(off.byId('pet-voice-state').parent, off.byId('chat-form').parent, 'with the hint step off it is where it was');
 });
 
 test('the level line and the call hint do not show together: the hint wins, the level line comes back when it is gone', t => {
@@ -66,17 +62,17 @@ test('the level line and the call hint do not show together: the hint wins, the 
 });
 
 test('the stylesheet: the level line is in the hint\'s grid area with the hint\'s look, does not catch clicks, and a busy row hides it; the old floating rule is untouched', () => {
-  const rule = panelsCss.split('}').find(block => /body\.ub-hint \.pet-chat\.ub-bar>#pet-voice-state\s*\{/.test(block))!;
+  const rule = panelsCss.split('}').find(block => /body\.pet-mode \.pet-chat\.ub-bar>#pet-voice-state\s*\{/.test(block))!;
   assert.ok(rule, 'a rule for the level line inside the bar');
-  assert.match(rule, /grid-area:hint/); assert.match(rule, /background:#15222c/, 'the hint\'s solid background'); assert.match(rule, /pointer-events:none/, 'as before, it never catches a click');
+  assert.match(rule, /grid-area:hint/); assert.match(rule, /background:var\(--sh-surface\)/, 'the hint\'s solid background'); assert.match(rule, /pointer-events:none/, 'as before, it never catches a click');
   assert.match(rule, /bottom:auto/, 'no longer 82 px up in the middle');
-  assert.match(panelsCss, /body\.ub-hint\.ub-hint-busy \.pet-chat\.ub-bar>#pet-voice-state\s*\{\s*display:none/);
+  assert.match(panelsCss, /body\.pet-mode\.ub-hint-busy \.pet-chat\.ub-bar>#pet-voice-state\s*\{\s*display:none/);
   assert.match(petCss, /\.pet-voice-state\s*\{\s*position:absolute;\s*bottom:82px/, 'pet.css (the old look) is not changed');
 });
 
 test('the level line\'s own logic did not change: in a call the quiet line still goes through, and listening or her turn stay in the talk box', () => {
   const quiet = tr('voice.capture.quiet');
-  const base = { merge: true, herTurnText: tr('voice.capture.callReading'), listeningText: tr('voice.capture.listening'), waitingText: tr('voice.capture.waiting'), foldWaiting: true };
+  const base = { merge: true, herTurnText: tr('voice.capture.callReading'), listeningText: tr('voice.capture.listening'), waitingText: tr('voice.capture.waiting') };
   assert.equal(callStatusLine({ ...base, message: quiet }).show, quiet, 'it still shows');
   assert.equal(callStatusLine({ ...base, message: tr('voice.capture.listening') }).show, '');
   assert.equal(callStatusLine({ ...base, message: tr('voice.capture.waiting') }).show, '');

@@ -1,3 +1,4 @@
+import { closeElectron } from "./lib/electron-cleanup.mjs";
 import assert from "node:assert/strict";
 import { navigateControlPage } from "./lib/control-navigation.mjs";
 import { createClaudeIsolation } from "./lib/claude-smoke-fixture.mjs";
@@ -167,6 +168,8 @@ async function launch() {
   assert.ok(Number.isInteger(petContentsId));
   await Promise.all([controls.reload(), pet.reload()]);
   await controls.waitForFunction(() => typeof window.desktop?.previewMotion === "function");
+  // A hidden controls window does not render its stage (see pet-recovery-smoke): show it the way the companion's settings key does. no-pet-ok: names the existing element ids and the script variable of the companion window
+  await instance.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find(window => { try { return !new URL(window.webContents.getURL()).searchParams.has("pet") && /index\.html/.test(window.webContents.getURL()); } catch { return false; } })?.show()); // no-pet-ok: an existing element id or the script variable of the companion window
   await navigateControlPage(controls, "appearance");
   await controls.waitForSelector("#motion-filter-category");
   await poll(controls, async () => {
@@ -319,5 +322,5 @@ try {
   throw error;
 } finally {
   try { await writeFile(path.join(output, "report.json"), JSON.stringify(report ?? { status: "FAILED", phase, checked, errors }, null, 2) + "\n"); }
-  finally { if (instance) await instance.close(); }
+  finally { const shut = await closeElectron(instance); if (!shut.closed) { process.exitCode = 1; console.error(`close: ${shut.error}`); } }
 }

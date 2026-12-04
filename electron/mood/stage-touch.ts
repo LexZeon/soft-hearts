@@ -51,6 +51,7 @@ export class StageTouchMood {
       this.ports.event({ type: 'phase', id: randomUUID(), phase: input.phase }, characterId);
       return this.ports.view(characterId);
     }
+    if (input.type === 'cheek-step') return this.ports.view(characterId); // I-256: she has no touch brain here: no face to pick again, nothing to refuse
     if (!session || session.id !== input.sessionId || typeof input.id !== 'string' || !ID.test(input.id)) throw new Error('互动事件已过期。');
     const activeMs = Number(input.activeMs);
     if (input.type === 'rua') {

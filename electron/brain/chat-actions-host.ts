@@ -40,7 +40,7 @@ export interface ChannelActionResult { word: ChatActionWord; played: boolean; st
 /** What the character page reads for the current model, as the input of the shared "can she do it" rule (null: no profile yet). */
 export function modelOfRead(read: { view: ModelCapabilityView; fits: MotionFitRecord | null } | null | undefined): ChatActionModel | null {
   if (!read?.view.modelKey || !read.view.profile) return null;
-  return { support: herActionSupport(read.view.profile, read.view.record?.haiku?.bones ?? {}, read.view.record?.haiku?.morphs ?? {}),
+  return { support: herActionSupport(read.view.profile, read.view.record?.haiku?.bones ?? {}, read.view.record?.haiku?.morphs ?? {}, { puff: read.view.record?.softPuff === true }),
     fits: read.fits, stamp: MOTION_SCORE_STAMP, choices: read.view.record?.choices };
 }
 

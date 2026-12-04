@@ -16,6 +16,7 @@ import { onSecondInstance } from '../electron/graceful-quit';
 import { DEVELOPMENT_PROFILE_FOLDER, PROFILE_FOLDER, profileDirectoryFor } from '../electron/profile';
 
 import { EDITION } from '../shared/foundation/edition.mjs';
+const windowsOnly = { skip: process.platform !== 'win32' && 'Windows only: the quit wait uses Windows executable paths' };
 /** I-246 step 4: the product's names come from the edition file (scripts/dev/edition-literals.mjs). */
 const PRODUCT = EDITION.product;
 const SELF = 4242, OLD = 1717;
@@ -169,7 +170,7 @@ test('every moment of an old instance\'s life: a new launch never starts on the 
   }
 });
 
-test('the marker: what the lock holder writes, read back, cleared; a broken file is no marker', async () => {
+test('the marker: what the lock holder writes, read back, cleared; a broken file is no marker', windowsOnly, async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'soft-quit-wait-'));
   try {
     const files = { readFileSync: fs.readFileSync, writeFileSync: fs.writeFileSync, rmSync: fs.rmSync } as Parameters<typeof readQuitMarker>[0];

@@ -11,13 +11,14 @@
  * their own clocks). The user's touch, pull and window moves come first. Hidden, or the model going away: everything stops at once.
  * Only the host port (host-ports.ts) reaches the host. The maintainer QA stand (a developer check of the old stage) is not here.
  */
-import { AnimationClip, type SkinnedMesh } from 'three';
-import { MMDLoader } from 'three/examples/jsm/loaders/MMDLoader.js';
+import type { AnimationClip, SkinnedMesh } from 'three';
 import { BehaviorBodyPlayer, BehaviorMotionPlayer, BodyMotionController, FACE_EXCLUSIVE_START_WAIT_S, FaceExclusive, bodyMotionTarget, faceTracksByName,
-  faceWriteTracks, resolveFaceMorphs, universalTarget, withKeyframeInterpolation, type BodyStageGates, type HerLifeStageGates, type StageModelProfile } from '../../stage';
+  faceWriteTracks, resolveFaceMorphs, universalTarget, type BodyStageGates, type HerLifeStageGates, type StageModelProfile } from '../../stage';
 import type { StageMotionRetarget } from '../../actions';
 import { smoothCapturedClip } from '../../senses';
-import { createVmdParser, type VmdDataTransform } from '../../foundation/vmd';
+import type { VmdDataTransform } from '../../foundation/vmd';
+import { loadLibraryClip, loadVmd } from './window-motion-load';
+import { puffPlan, puffShapes } from '../../stage';
 import { HER_ACTION_DETAILS, HER_ACTION_PART_NAMES, HER_ACTION_SPECS, canonicalVmdClipDuration, herActionMissing, isHerActionCue,
   type BodyMotionResource, type ChatGestureCue, type HerActionCue, type HerActionHow, type HerActionMode, type HerActionSpec, type HerActionStatus,
   type StandardBone } from '../../../shared/actions';
@@ -87,17 +88,7 @@ export interface WindowMotionModel {
 export interface HerActionInfo { cueId: string; action: string; status: HerActionStatus; missing: string[]; detail: string }
 
 const UNFIT = '这个动作不适合当前模型';
-const loadVmd = (url: string): Promise<{ morphs?: { morphName: string; frameNum: number; weight: number }[] }> => {
-  const loader = new MMDLoader() as unknown as { parser: object; loadVMD(url: string, onLoad: (vmd: never) => void, onProgress?: unknown, onError?: (error: unknown) => void): void };
-  loader.parser = createVmdParser();
-  return new Promise((resolve, reject) => loader.loadVMD(url, resolve, undefined, reject));
-};
-/** A library VMD as a clip for this mesh, the stage's way (keyframe interpolation, the retarget); `frames` hears its source length. */
-export function loadLibraryClip(url: string, mesh: SkinnedMesh, transform: VmdDataTransform | undefined, frames?: (count: number) => void): Promise<AnimationClip> {
-  const loader = withKeyframeInterpolation(new MMDLoader());
-  loader.parser = createVmdParser(report => frames?.(report.durationFrames), transform);
-  return new Promise((resolve, reject) => loader.loadAnimation(url, mesh, value => resolve(value as AnimationClip), undefined, reject));
-}
+export { loadLibraryClip };
 
 export class WindowMotions {
   private model: WindowMotionModel | null = null;
@@ -345,6 +336,7 @@ export class WindowMotions {
       if (cancel.mouth === 'speech') this.mouth.speechTakes(face.getState().mouth?.id ?? null, this.now()); // I-175: a pout carries on as the expression
     }
     face.frame(delta, { key: this.scopeKey(), cancel }, mesh.morphTargetInfluences, this.faceLayers);
+    this.model?.figure.setPuffAction(face.virtual('puff'), face.virtual('pout')); // the cheek-puff action's shape (a model with none of its own) and a pout action's strength: the soft layer reads them, next frame
     if (this.faceLayers.length) this.model?.standardFace?.present(); // I-164: a VRM shows what the face shape wrote this frame
   }
   /**
@@ -505,7 +497,9 @@ export class WindowMotions {
     const profile = model.profile?.profile ?? null, mesh = model.mesh;
     const resolved = resolveFaceMorphs(faceSpec, { names: mesh.morphTargetDictionary, count: mesh.morphTargetInfluences?.length ?? 0,
       slot: slot => profile ? profile.morphs[slot]?.index ?? -1 : null, displaces: index => face.displaced(index).length > 0 });
-    if (resolved.missing.length) { report('missing', resolved.missing); return; }
+    // No cheekPuff shape of its own: the soft layer swells the cheeks instead, when it is on here and found them (近似; the model's own shape is always first).
+    const plan = puffPlan(faceSpec, resolved.missing.length > 0, model.figure.softPuffReady), soft = plan.soft;
+    if (resolved.missing.length && !soft) { report('missing', resolved.missing); return; }
     const busy = this.faceBusy(scope);
     // I-175: while she speaks, a pout talks through (her face shows it, lip-sync opens on top); a closed-mouth shape loads and waits for a pause.
     // Read-aloud off, mid-sentence (T-258 C01): nobody holds the mouth, but a closed-mouth shape still waits for the sentence end.
@@ -525,14 +519,16 @@ export class WindowMotions {
       }
       const vmd = await pending;
       if (stale()) return;
-      const tracks = faceWriteTracks(resolved.writes, faceTracksByName(vmd.morphs ?? []));
-      if (!tracks.length) { report('failed', [], HER_ACTION_DETAILS.noTracks); return; }
+      const keys = faceTracksByName(vmd.morphs ?? []), tracks = faceWriteTracks(resolved.writes, keys);
+      // The clip's own key also tells the soft layer how far the swelling or the pout is: no morph to write, it reads the value (face exclusive virtual shapes).
+      const virtual = puffShapes(plan, faceSpec.morphs[0].track, keys);
+      if (!tracks.length && !virtual.length) { report('failed', [], HER_ACTION_DETAILS.noTracks); return; }
       const still = this.faceBusy(scope), kind = this.mouthWaits(scope, still, this.env()) ? this.mouth.kind(cue.action) : null;
       if (kind === 'talk-through') { this.talkThrough(cue.action, spec, report); return; }
       // A natural blink in progress: the lids' shape waits for it to open (at most the companion's wait).
       const delay = scope === 'eyelids' && this.env().blink > 0 ? 0.2 : 0;
       const scales = model.profile?.scales, duration = spec.durationFrames / 30;
-      const request = { id: cue.id, scope, key, duration, tracks, delay, calibrate: (index: number, value: number) => calibratedWeight(scales, index, value) };
+      const request = { id: cue.id, scope, key, duration, tracks, virtual, delay, calibrate: (index: number, value: number) => calibratedWeight(scales, index, value) };
       if (kind === 'closed') { // I-175: waits for the next pause or the end of the reading (window-mouth-actions.ts); dropped 3 s after, or with a cancelled reply
         this.mouth.queue.push({ request, face, played: () => this.mouth.granted(cue.id, cue.action, this.now() + duration * 1000) }, this.now() / 1000);
         report('played', [], HER_ACTION_DETAILS.queued); return;
@@ -540,7 +536,7 @@ export class WindowMotions {
       if (still) { if (!hold(still)) report('busy', [], still); return; }
       if (delay > FACE_EXCLUSIVE_START_WAIT_S) { report('busy', [], HER_ACTION_DETAILS.blinking); return; }
       const granted = face.request(request);
-      if (granted === true) { this.mouth.granted(cue.id, cue.action, this.now() + duration * 1000); report('played', [], resolved.approximations.length ? HER_ACTION_DETAILS.approximate : ''); }
+      if (granted === true) { this.mouth.granted(cue.id, cue.action, this.now() + duration * 1000); report('played', [], resolved.approximations.length || soft ? HER_ACTION_DETAILS.approximate : ''); }
       else report(granted === 'busy' ? 'busy' : 'failed', [], granted === 'busy' ? HER_ACTION_DETAILS.previousFace : HER_ACTION_DETAILS.noTracks);
     } catch {
       if (!stale()) report('failed', [], HER_ACTION_DETAILS.load);

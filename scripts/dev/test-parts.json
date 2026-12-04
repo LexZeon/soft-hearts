@@ -728,6 +728,15 @@
    "foundation"
   ]
  },
+ "tests/call-cold-turns.test.ts": {
+  "owner": "brain",
+  "parts": [
+   "memory",
+   "brain",
+   "voice",
+   "foundation"
+  ]
+ },
  "tests/call-her-voice.test.ts": {
   "owner": "voice",
   "parts": [
@@ -1909,6 +1918,157 @@
    "actions"
   ]
  },
+ "tests/deform-box-figure.test.ts": {
+  "owner": "stage",
+  "parts": [
+   "stage",
+   "unbound"
+  ]
+ },
+ "tests/deform-box-real.test.ts": {
+  "owner": "stage",
+  "parts": [
+   "stage"
+  ]
+ },
+ "tests/deform-box-wiring.test.ts": {
+  "owner": "unbound",
+  "parts": [
+   "stage",
+   "mood",
+   "unbound",
+   "voice"
+  ]
+ },
+ "tests/deform-box.test.ts": {
+  "owner": "stage",
+  "parts": [
+   "stage"
+  ]
+ },
+ "tests/deform-figure.test.ts": {
+  "owner": "stage",
+  "parts": [
+   "stage",
+   "mood",
+   "unbound"
+  ]
+ },
+ "tests/deform-hook.test.ts": {
+  "owner": "stage",
+  "parts": [
+   "stage"
+  ]
+ },
+ "tests/deform-layer.test.ts": {
+  "owner": "stage",
+  "parts": [
+   "stage"
+  ]
+ },
+ "tests/deform-page.test.ts": {
+  "owner": "stage",
+  "parts": [
+   "settings",
+   "stage",
+   "unbound",
+   "safety",
+   "foundation"
+  ]
+ },
+ "tests/deform-parts-real.test.ts": {
+  "owner": "stage",
+  "parts": [
+   "stage"
+  ]
+ },
+ "tests/deform-parts.test.ts": {
+  "owner": "stage",
+  "parts": [
+   "stage"
+  ]
+ },
+ "tests/deform-puff-gene.test.ts": {
+  "owner": "unbound",
+  "parts": [
+   "stage",
+   "unbound"
+  ]
+ },
+ "tests/deform-puff-real.test.ts": {
+  "owner": "stage",
+  "parts": [
+   "stage"
+  ]
+ },
+ "tests/deform-puff-record.test.ts": {
+  "owner": "stage",
+  "parts": [
+   "stage",
+   "brain"
+  ]
+ },
+ "tests/deform-puff-shape.test.ts": {
+  "owner": "stage",
+  "parts": [
+   "stage"
+  ]
+ },
+ "tests/deform-puff-wiring.test.ts": {
+  "owner": "stage",
+  "parts": [
+   "stage",
+   "mood",
+   "brain",
+   "unbound",
+   "actions"
+  ]
+ },
+ "tests/deform-puff.test.ts": {
+  "owner": "stage",
+  "parts": [
+   "stage"
+  ]
+ },
+ "tests/deform-real.test.ts": {
+  "owner": "stage",
+  "parts": [
+   "stage"
+  ]
+ },
+ "tests/deform-rules.test.ts": {
+  "owner": "stage",
+  "parts": [
+   "stage"
+  ]
+ },
+ "tests/deform-spot-figure.test.ts": {
+  "owner": "stage",
+  "parts": [
+   "stage",
+   "mood",
+   "unbound"
+  ]
+ },
+ "tests/deform-spot-real.test.ts": {
+  "owner": "stage",
+  "parts": [
+   "stage",
+   "mood"
+  ]
+ },
+ "tests/deform-spot.test.ts": {
+  "owner": "stage",
+  "parts": [
+   "stage"
+  ]
+ },
+ "tests/deform-spring.test.ts": {
+  "owner": "stage",
+  "parts": [
+   "stage"
+  ]
+ },
  "tests/desktop-api-callers.test.ts": {
   "owner": "none",
   "parts": []
@@ -1950,6 +2110,14 @@
  "tests/dev-build-candidate.test.mjs": {
   "owner": "none",
   "parts": []
+ },
+ "tests/device-slow.test.ts": {
+  "owner": "voice",
+  "parts": [
+   "memory",
+   "unbound",
+   "voice"
+  ]
  },
  "tests/diary-panel.test.ts": {
   "owner": "memory",
@@ -2056,7 +2224,7 @@
   ]
  },
  "tests/edition-lacks.test.ts": {
-  "owner": "safety",
+  "owner": "settings",
   "parts": [
    "settings",
    "initiative",
@@ -2112,6 +2280,15 @@
  "tests/electron-cleanup.test.ts": {
   "owner": "none",
   "parts": []
+ },
+ "tests/emoji-journal.test.ts": {
+  "owner": "stage",
+  "parts": [
+   "stage",
+   "memory",
+   "brain",
+   "foundation"
+  ]
  },
  "tests/emotional-voice.test.ts": {
   "owner": "voice",
@@ -2517,6 +2694,31 @@
    "mood"
   ]
  },
+ "tests/head-rhythm-gene.test.ts": {
+  "owner": "stage",
+  "parts": [
+   "stage",
+   "unbound",
+   "foundation"
+  ]
+ },
+ "tests/head-rhythm-setting.test.ts": {
+  "owner": "settings",
+  "parts": [
+   "settings",
+   "stage",
+   "unbound",
+   "safety",
+   "foundation"
+  ]
+ },
+ "tests/head-rhythm.test.ts": {
+  "owner": "unbound",
+  "parts": [
+   "stage",
+   "unbound"
+  ]
+ },
  "tests/her-action-host.test.ts": {
   "owner": "actions",
   "parts": [
@@ -2642,6 +2844,14 @@
    "foundation"
   ]
  },
+ "tests/home-panel.test.mjs": {
+  "owner": "settings",
+  "parts": [
+   "settings",
+   "mood",
+   "foundation"
+  ]
+ },
  "tests/hover-visibility.test.ts": {
   "owner": "stage",
   "parts": [
@@ -2716,6 +2926,7 @@
   "owner": "safety",
   "parts": [
    "settings",
+   "stage",
    "brain",
    "safety",
    "foundation"
@@ -4368,9 +4579,47 @@
   ]
  },
  "tests/i259-window-talk-bar.test.ts": {
+  "owner": "voice",
+  "parts": [
+   "stage",
+   "voice",
+   "foundation"
+  ]
+ },
+ "tests/i262-she-keeps-you.test.ts": {
+  "owner": "brain",
+  "parts": [
+   "brain",
+   "foundation"
+  ]
+ },
+ "tests/i265-emoji-by-haiku.test.ts": {
   "owner": "stage",
   "parts": [
    "stage",
+   "memory",
+   "brain",
+   "foundation"
+  ]
+ },
+ "tests/i265-emoji-by-her-tail.test.ts": {
+  "owner": "memory",
+  "parts": [
+   "stage",
+   "memory",
+   "mood",
+   "brain",
+   "voice",
+   "foundation"
+  ]
+ },
+ "tests/i266-emoji-density.test.ts": {
+  "owner": "memory",
+  "parts": [
+   "stage",
+   "memory",
+   "mood",
+   "brain",
    "voice",
    "foundation"
   ]
@@ -4414,6 +4663,10 @@
   "parts": [
    "actions"
   ]
+ },
+ "tests/idle-rhythm-metrics.test.mjs": {
+  "owner": "none",
+  "parts": []
  },
  "tests/image-depth-step1.test.ts": {
   "owner": "brain",
@@ -4836,6 +5089,12 @@
    "wiring"
   ]
  },
+ "tests/leftover-test-apps.test.mjs": {
+  "owner": "foundation",
+  "parts": [
+   "foundation"
+  ]
+ },
  "tests/link-path-identity-x449.test.ts": {
   "owner": "safety",
   "parts": [
@@ -5134,6 +5393,16 @@
    "mood"
   ]
  },
+ "tests/mac-port.test.ts": {
+  "owner": "stage",
+  "parts": [
+   "stage",
+   "senses",
+   "brain",
+   "unbound",
+   "foundation"
+  ]
+ },
  "tests/media-input.test.ts": {
   "owner": "senses",
   "parts": [
@@ -5147,6 +5416,12 @@
   "owner": "senses",
   "parts": [
    "senses",
+   "voice"
+  ]
+ },
+ "tests/media-wake.test.ts": {
+  "owner": "voice",
+  "parts": [
    "voice"
   ]
  },
@@ -5939,6 +6214,13 @@
    "wiring"
   ]
  },
+ "tests/panel-registry.test.ts": {
+  "owner": "settings",
+  "parts": [
+   "settings",
+   "foundation"
+  ]
+ },
  "tests/part-health-notice.test.ts": {
   "owner": "safety",
   "parts": [
@@ -6393,6 +6675,16 @@
    "foundation"
   ]
  },
+ "tests/pinch-strength.test.ts": {
+  "owner": "mood",
+  "parts": [
+   "stage",
+   "memory",
+   "mood",
+   "unbound",
+   "foundation"
+  ]
+ },
  "tests/pmx-utf8.test.ts": {
   "owner": "stage",
   "parts": [
@@ -6526,6 +6818,27 @@
   "owner": "senses",
   "parts": [
    "senses"
+  ]
+ },
+ "tests/pout-fit.test.ts": {
+  "owner": "unbound",
+  "parts": [
+   "unbound"
+  ]
+ },
+ "tests/pout-still-same.test.ts": {
+  "owner": "none",
+  "parts": []
+ },
+ "tests/pout-still.test.ts": {
+  "owner": "none",
+  "parts": []
+ },
+ "tests/pout-talk.test.ts": {
+  "owner": "unbound",
+  "parts": [
+   "stage",
+   "unbound"
   ]
  },
  "tests/preinstalled-six-characters.test.ts": {
@@ -7260,6 +7573,13 @@
    "foundation"
   ]
  },
+ "tests/reply-context-echo.test.ts": {
+  "owner": "brain",
+  "parts": [
+   "mood",
+   "brain"
+  ]
+ },
  "tests/reply-continuity.test.ts": {
   "owner": "settings",
   "parts": [
@@ -7785,13 +8105,22 @@
   ]
  },
  "tests/setup-platform.test.mjs": {
-  "owner": "none",
-  "parts": []
+  "owner": "brain",
+  "parts": [
+   "brain"
+  ]
  },
  "tests/she-chooses.test.ts": {
   "owner": "foundation",
   "parts": [
    "foundation"
+  ]
+ },
+ "tests/single-emoji-both-places.test.ts": {
+  "owner": "stage",
+  "parts": [
+   "stage",
+   "unbound"
   ]
  },
  "tests/single-emoji-controls.test.ts": {
@@ -7928,6 +8257,10 @@
    "stage"
   ]
  },
+ "tests/smoke-bounded-close.test.ts": {
+  "owner": "none",
+  "parts": []
+ },
  "tests/smoke-entry-gates.test.ts": {
   "owner": "none",
   "parts": []
@@ -7984,6 +8317,21 @@
  "tests/soak.test.mjs": {
   "owner": "none",
   "parts": []
+ },
+ "tests/soft-layer-page.test.ts": {
+  "owner": "stage",
+  "parts": [
+   "settings",
+   "stage"
+  ]
+ },
+ "tests/soft-pull-strength.test.ts": {
+  "owner": "stage",
+  "parts": [
+   "stage",
+   "mood",
+   "unbound"
+  ]
  },
  "tests/source-desktop-shortcut.test.ts": {
   "owner": "none",
@@ -8777,6 +9125,26 @@
   "owner": "settings",
   "parts": [
    "settings"
+  ]
+ },
+ "tests/ui-theme-scan.test.ts": {
+  "owner": "stage",
+  "parts": [
+   "stage",
+   "senses",
+   "brain",
+   "unbound",
+   "initiative",
+   "foundation",
+   "wiring"
+  ]
+ },
+ "tests/ui-theme.test.ts": {
+  "owner": "settings",
+  "parts": [
+   "settings",
+   "unbound",
+   "foundation"
   ]
  },
  "tests/unbound-autonomy-body.test.ts": {

@@ -94,7 +94,7 @@ async function poutRun(fps: number, pout: boolean) {
 }
 
 for (const fps of [60, 30]) {
-  test(`Gene window, ${fps} fps: a pout asked mid-reading shows while she reads, the mouth keeps moving on う at ≤ 0.6× the flap`, async () => {
+  test(`Gene window, ${fps} fps: a pout asked mid-reading shows while she reads, the mouth keeps moving in the round う at ≤ 0.6× the flap`, async () => {
     const plain = await poutRun(fps, false), pouted = await poutRun(fps, true);
     const during = (rows: typeof plain) => rows.filter(r => r.t >= 2.6 && r.t <= 4.2);
     const p = during(pouted), q = during(plain);
@@ -107,8 +107,9 @@ for (const fps of [60, 30]) {
     assert.ok(poutPeak <= MOUTH_TALK_THROUGH * flapPeak + 0.02, `at most 0.6× the flap without the pout (${poutPeak.toFixed(3)} vs ${flapPeak.toFixed(3)})`);
     const settled = p.filter(r => r.t >= 3 && r.held);
     assert.ok(settled.every(r => Math.abs(r.scale - MOUTH_TALK_THROUGH) < 1e-6), 'under the full pout the amplitude is exactly the knob');
-    assert.ok(settled.every(r => r.shares.u >= r.shares.a), 'the flap opens う (the pout\'s vowel), not あ');
-    assert.ok(Math.max(...settled.map(r => r.u)) > 0.1, 'Gene\'s う moves');
+    // 2026-12-01 (tests/pout-talk.test.ts): the pout itself holds う while she speaks and the flap opens あ in it (before: the flap alone put up to 0.29 on う, nothing held).
+    assert.ok(settled.every(r => r.shares.u === 0 && r.shares.a > 0), 'the flap opens あ in the round mouth');
+    assert.ok(settled.every(r => r.u > 0.3), 'the pout\'s う is held');
     // Eased: no morph jumps (the opening hands over to the pout's base and back).
     const step = (key: 'pucker' | 'u' | 'a') => Math.max(...pouted.slice(1).map((r, i) => Math.abs(r[key] - pouted[i][key])));
     for (const key of ['pucker'] as const) assert.ok(step(key) < (fps === 60 ? 0.08 : 0.16), `${key} eases: largest step ${step(key).toFixed(3)}`);

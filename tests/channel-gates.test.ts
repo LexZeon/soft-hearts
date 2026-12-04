@@ -228,10 +228,10 @@ test('the settings page: a switch for each gate, saved through the host, in Chin
   new ChannelGatesPanel(root as unknown as HTMLElement, { get: async () => view, set: async (id, on) => { calls.push([id, on]); view = channelGatesView({ [id]: on }, 'stable'); return view; } });
   await settle();
   const labels = root.children.filter(child => child.children.length === 2);
-  assert.equal(labels.length, 4, 'one switch per gate shown here (speech beats has its own page)');
+  assert.equal(labels.length, 3, 'one switch per gate shown here (speech beats has its own page; 碰了才软 moved to 软软的, docs/claude/2026-12-01-deform-page.md)');
   const inputs = labels.map(label => label.children[1]);
-  assert.deepEqual(inputs.map(input => input.id), ['channel-gate-unbound-entry', 'channel-gate-three-on-stage', 'channel-gate-chime-in', 'channel-gate-touch-soft']);
-  assert.deepEqual(inputs.map(input => input.checked), [true, true, true, true], 'stable: every switch on by default');
+  assert.deepEqual(inputs.map(input => input.id), ['channel-gate-unbound-entry', 'channel-gate-three-on-stage', 'channel-gate-chime-in']);
+  assert.deepEqual(inputs.map(input => input.checked), [true, true, true], 'stable: every switch on by default');
   assert.match(labels[2].children[0].children.map(c => c.textContent).join(' '), new RegExp(`她们都能接话.*haiku.*一直接下去.*三次 ${SLOT_AGENTS.chat.name} 和三份朗读.*只有你点的那位回你`));
   inputs[0].checked = false; inputs[0].onchange?.();
   await settle();

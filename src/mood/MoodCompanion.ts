@@ -89,6 +89,8 @@ export interface MoodCompanionOptions {
   onError?(message: string): void;
   /** I-136 step 5a 拉她 (companion window): the stage and the host report (pet-pull.ts). */
   pull?: import("./pet-pull").PetPullOptions;
+  /** I-256: how far the held cheek went in the pinch that ends now (0–1), for its one release report; null: none. */
+  pinchStrength?(): number | null;
   /** Developer comparison switch for procedural small motions and expression (runtime only, default on). */
   onProceduralLife?(enabled: boolean): void;
   api?: MoodCompanionAPI;
@@ -223,6 +225,7 @@ export class MoodCompanion {
       onCancel: reason => this.reset(reason),
       config: this.interactionConfig,
       pull: this.options.pull,
+      pinchStrength: this.options.pinchStrength,
     });
     this.touchChannel = new MoodTouchChannel({
       isPet: this.options.isPet,

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { navigateControlPage } from './lib/control-navigation.mjs';
+import { navigateControlPage, openChatPanel } from './lib/control-navigation.mjs';
 import { createClaudeFixture } from './lib/claude-smoke-fixture.mjs';
 import { execFile } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, readdir, realpath, writeFile } from 'node:fs/promises';
@@ -221,6 +221,7 @@ async function launch() {
     });
     return !!controls && !!pet;
   }, 'both app windows');
+  await openChatPanel(controls); // I-264: the control window opens on the home page
   for (const window of [controls, pet]) {
     window.setDefaultTimeout(12_000);
     await window.waitForFunction(() => typeof window.desktop?.getVisionRuntime === 'function');

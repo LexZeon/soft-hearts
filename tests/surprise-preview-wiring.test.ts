@@ -56,7 +56,7 @@ test('E1: the preview card buttons play the model-agnostic show on any model, na
 test('actual controls layout exposes distinct surprise and shy buttons and one stop',async()=>{
  const tree=parse('layout.ts',await readFile(new URL('../src/settings/layout.ts',import.meta.url),'utf8'));
  const definitions=['button','toggle','number','range','renderControls'].map(name=>fn(tree,name).getText(tree).replace(/^export\s+/,''));
- const render=evaluate<(app:{innerHTML:string})=>void>(`${definitions.join('\n')}\nreturn renderControls;`,{icon:()=>'',renderControlNavigation:()=>''});
+ const render=evaluate<(app:{innerHTML:string})=>void>(`${definitions.join('\n')}\nreturn renderControls;`,{icon:()=>'',renderControlNavigation:()=>'',renderPanelNavigation:()=>''});
  const app={innerHTML:''};render(app);
  for(const id of ['surprise-preview','shy-preview','surprise-stop'])assert.equal((app.innerHTML.match(new RegExp(`id="${id}"`,'g'))??[]).length,1);
  assert.match(app.innerHTML,/害羞试作/);assert.match(app.innerHTML,/惊喜试作/);

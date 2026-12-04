@@ -31,8 +31,15 @@ export function visualPreviewBlocked(env: WindowMotionEnv): boolean {
     || !view?.expressions || (view.snapshot?.intensity?.expression ?? 0) <= 0;
 }
 
+/** The floor grid: a see-through grey, so it is as quiet on the light preview card as on the dark one (I-264). */
+function quietGrid(): GridHelper {
+  const grid = new GridHelper(60, 30, 0x7b819b, 0x7b819b);
+  for (const material of [grid.material].flat()) { material.transparent = true; material.opacity = 0.28; }
+  return grid;
+}
+
 export class WindowPreviewMode {
-  readonly grid = new GridHelper(60, 30, 0x344452, 0x263440);
+  readonly grid = quietGrid();
   readonly body: WindowBodyPreview;
   readonly visual: WindowVisualPreview;
   /** The window is hidden: the model was let go; it is loaded again when the window shows. */

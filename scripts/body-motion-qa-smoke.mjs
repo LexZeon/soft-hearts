@@ -3,6 +3,7 @@
 // Required: MMD_TEST_APP_DIR=frozen-source MMD_TEST_EXE=isolated-package BODY_QA_RECIPE=neutral|proud|confirm
 // One invocation launches one candidate/one fresh Temp profile. No normal data,
 // user assets, launcher, ASR, chat, media, captures or direct motion activation.
+import { closeElectron } from './lib/electron-cleanup.mjs';
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
@@ -284,8 +285,7 @@ try {
   console.error(error);
 } finally {
   const cleanup = { appClosed: false };
-  try { if (app) await app.close(); cleanup.appClosed = true; }
-  catch (error) { process.exitCode = 1; cleanup.error = String(error); }
+  { const shut = await closeElectron(app); cleanup.appClosed = shut.closed; if (!shut.closed) { process.exitCode = 1; cleanup.error = shut.error; } }
   // Preserve the isolated evidence and profile. Never clean unrelated processes,
   // remove a computed directory tree or touch the normal desktop application.
   report = { ...report, ...(cleanup.error ? { status: 'failed-cleanup' } : {}), cleanup };

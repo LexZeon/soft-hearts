@@ -14,20 +14,19 @@ export interface CallStatusInput {
   listeningText: string;
   /** I-259 step 1: the talk box takes the 「等待麦克风就绪…」 of the moment the call connects (it is the call's one status place). */
   waitingText?: string;
-  foldWaiting?: boolean;
 }
 export interface CallStatusLine {
   /** What the voice status line shows (empty: hidden). */
   show: string;
   /** She is speaking now (the beside-the-button line says so). */
   herTurn: boolean;
-  /** The microphone is not ready yet and the talk box says so (only with foldWaiting; the line below the chat stays quiet). */
+  /** The microphone is not ready yet and the talk box says so (the line below the chat stays quiet). */
   waiting?: true;
 }
 
 export function callStatusLine(input: CallStatusInput): CallStatusLine {
   if (!input.merge) return { show: input.message, herTurn: false };
   const herTurn = input.message === input.herTurnText;
-  const waiting = input.foldWaiting === true && input.waitingText !== undefined && input.message === input.waitingText;
+  const waiting = input.waitingText !== undefined && input.message === input.waitingText;
   return { show: herTurn || waiting || input.message === input.listeningText ? '' : input.message, herTurn, ...(waiting ? { waiting } : {}) };
 }

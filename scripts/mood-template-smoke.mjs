@@ -1,3 +1,4 @@
+import { closeElectron } from './lib/electron-cleanup.mjs';
 import assert from 'node:assert/strict';
 import { navigateControlPage } from './lib/control-navigation.mjs';
 import { createClaudeFixture } from './lib/claude-smoke-fixture.mjs';
@@ -253,6 +254,6 @@ try {
   report = { status: 'failed', phase, error: String(error.stack ?? error), checks, errors, diagnostic, profile, appDirectory, runtimeHash, appIdentity, packagedAsarHash };
   process.exitCode = 1; console.error(`${phase}: ${error.message}`);
 } finally {
-  try { if (instance) await instance.close(); } finally { const closed = await claude.close(); if (report) report.fakeClaude = closed; }
+  try { const shut = await closeElectron(instance); if (!shut.closed) { process.exitCode = 1; console.error(`close: ${shut.error}`); } } finally { const closed = await claude.close(); if (report) report.fakeClaude = closed; }
   await writeFile(path.join(output, 'report.json'), JSON.stringify(report, null, 2));
 }

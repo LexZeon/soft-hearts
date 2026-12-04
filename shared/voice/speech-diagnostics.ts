@@ -10,7 +10,7 @@
  * `scheduled` (source.start called) is not `playbackStart` (the audio clock
  * reached the first sample, or the system engine reported its start).
  */
-import { READING_CANCEL_BYS, type ReadingCancelBy } from './journal-entries';
+import { READING_CANCEL_BYS, TEXT_FIRSTS, type ReadingCancelBy, type TextFirst } from './journal-entries';
 
 export const SPEECH_DIAGNOSTIC_STAGES = [
   /** The text was accepted for playback (renderer). */
@@ -79,6 +79,13 @@ export interface SpeechDiagnosticRecord {
   pitchScale?: number;
   /** I-150: the first sound waited this long for the wake tone on a cold output (counted in playbackStart; absent when not held). */
   wakeHoldMs?: number;
+  /**
+   * 2026-12-01, only on a reply's first sentence (src/voice/device-watch.ts): ms from the reading being asked until the audio device's clock was seen
+   * running (a lower bound; 0 = it already ran), and whether her words went first: 'device' (the device did not run in time), 'synth' (the voice was
+   * overdue though the device ran), 'none' (her words followed her voice, as usual). Both absent when the watch did not run (system voice, older record).
+   */
+  deviceMs?: number;
+  textFirst?: TextFirst;
   /** 2026-11-24: only with outcome 'cancelled': who cancelled it, a closed word the window gives where it stops a reading ('unlogged' when a path gave none). */
   cancelBy?: ReadingCancelBy;
 }
@@ -96,7 +103,7 @@ const plain = (value: unknown): value is Record<string, unknown> =>
 
 /** Strict copy of a renderer record; anything unexpected rejects the whole record. */
 export function validateSpeechDiagnosticRecord(value: unknown): SpeechDiagnosticRecord | null {
-  const allowed: readonly string[] = [...KEYS, ...PAUSE_KEYS, ...SCALE_KEYS, 'wakeHoldMs', 'cancelBy'];
+  const allowed: readonly string[] = [...KEYS, ...PAUSE_KEYS, ...SCALE_KEYS, 'wakeHoldMs', 'deviceMs', 'textFirst', 'cancelBy'];
   if (!plain(value) || Object.keys(value).some(key => !allowed.includes(key)) || KEYS.some(key => !Object.hasOwn(value, key))) return null;
   for (const group of [PAUSE_KEYS, SCALE_KEYS] as const)
     if (group.some(key => Object.hasOwn(value, key)) && !group.every(key => Object.hasOwn(value, key))) return null;
@@ -120,6 +127,8 @@ export function validateSpeechDiagnosticRecord(value: unknown): SpeechDiagnostic
   if (cancelBy && (r.outcome !== 'cancelled' || !(READING_CANCEL_BYS as readonly unknown[]).includes(r.cancelBy))) return null;
   const woke = Object.hasOwn(r, 'wakeHoldMs');
   if (woke && !(ms(r.wakeHoldMs) && r.wakeHoldMs! <= 10_000)) return null;
+  const device = Object.hasOwn(r, 'deviceMs'), first = Object.hasOwn(r, 'textFirst');
+  if ((device && !ms(r.deviceMs)) || (first && !(TEXT_FIRSTS as readonly unknown[]).includes(r.textFirst))) return null;
   const t: SpeechDiagnosticRecord['t'] = {};
   for (const stage of SPEECH_DIAGNOSTIC_STAGES) if (r.t[stage] !== undefined) t[stage] = Math.round(r.t[stage]!);
   const round = (item: number | null) => item === null ? null : Math.round(item);
@@ -130,7 +139,7 @@ export function validateSpeechDiagnosticRecord(value: unknown): SpeechDiagnostic
     interSegmentGapMs: round(r.interSegmentGapMs), stalls: r.stalls, quickEnd: r.quickEnd,
     ...(paused ? { feedPauses: r.feedPauses!, feedPausedMs: Math.round(r.feedPausedMs!), pauseFallbacks: r.pauseFallbacks! } : {}),
     ...(scaled ? { rateScale: Math.round(r.rateScale! * 1000) / 1000, pitchScale: Math.round(r.pitchScale! * 1000) / 1000 } : {}),
-    ...(woke ? { wakeHoldMs: Math.round(r.wakeHoldMs!) } : {}), ...(cancelBy ? { cancelBy: r.cancelBy! } : {}) };
+    ...(woke ? { wakeHoldMs: Math.round(r.wakeHoldMs!) } : {}), ...(device ? { deviceMs: Math.round(r.deviceMs!) } : {}), ...(first ? { textFirst: r.textFirst! } : {}), ...(cancelBy ? { cancelBy: r.cancelBy! } : {}) };
 }
 
 /** The status-line view of one record: per-stage durations on the renderer clock, plus the host duration. */

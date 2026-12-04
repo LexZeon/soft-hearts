@@ -12,6 +12,7 @@ import { clearQuitMarker, quitMarkerPath, quitMarkerToWrite, readQuitMarker, run
 import { wiringFunction } from './helpers/wiring-source';
 
 import { EDITION } from '../shared/foundation/edition.mjs';
+const windowsOnly = { skip: process.platform !== 'win32' && 'Windows only: the quit-wait wiring uses a Windows executable path' };
 /** I-246 step 4: the product's names come from the edition file (scripts/dev/edition-literals.mjs). */
 const PRODUCT = EDITION.product;
 const CODE = ts.transpileModule(`let holdsProfileLock = false;\n${wiringFunction('takeStartupLock')}\n${wiringFunction('noteQuitStarted')}\nreturn { takeStartupLock, noteQuitStarted };`,
@@ -38,7 +39,7 @@ function fixture(profile: string, oldAlive: () => boolean) {
   return { ...made, log, quit: () => { for (const listener of quitListeners) listener(); } };
 }
 
-test('the lock holder clears the last marker after taking the lock, and writes its own when its quit begins', async () => {
+test('the lock holder clears the last marker after taking the lock, and writes its own when its quit begins', windowsOnly, async () => {
   const profile = await mkdtemp(path.join(os.tmpdir(), 'soft-quit-wait-wiring-'));
   try {
     // The last instance crashed while quitting: its marker is still there, its pid is gone.

@@ -14,7 +14,7 @@
  */
 import { BrowserWindow } from 'electron';
 import path from 'node:path';
-import { applyPetTopmost, raisePet } from '../stage'; // no-pet-ok: the stage part's existing function names
+import { applyPetTopmost, joinEverySpace, raisePet } from '../stage'; // no-pet-ok: the stage part's existing function names
 import type { Rect } from '../../shared/unbound/world';
 import { UNBOUND_PAGE, UNBOUND_PRELOAD, unboundWindowOptions } from './window-options';
 
@@ -36,6 +36,7 @@ export function createUnboundWindow(bounds: Rect, source: UnboundPageSource): Br
   win.webContents.on('will-navigate', event => event.preventDefault());
   win.webContents.on('will-attach-webview', event => event.preventDefault());
   win.setIgnoreMouseEvents(true, { forward: true });
+  joinEverySpace(win); // I-272: macOS only
   applyPetTopmost(win, true);
   return win;
 }

@@ -46,8 +46,6 @@ export interface CallControlsOptions {
   askDevices?(devices: { inputs: string[]; outputs: string[] }): Promise<unknown>;
   /** I-259: the call's state for the new talk bar (the status goes into the talk box). Absent: nothing. */
   onBarState?(state: { inCall: boolean; herTurn: boolean; waiting: boolean }): void;
-  /** I-259 step 1: the new talk bar shows 「等待麦克风就绪…」 itself, so the line below the chat does not. */
-  foldWaiting?(): boolean;
 }
 
 /** The short sounds in her current voice: cached clips (a paid voice) or the free system voice saying the fixed text. */
@@ -289,7 +287,7 @@ export class CallControls {
    */
   voiceLine(message: string): string {
     const line = callStatusLine({ merge: this.inCall && this.options.windowKind === 'pet', message, herTurnText: t('voice.capture.callReading'), listeningText: t('voice.capture.listening'), // no-pet-ok: the window-kind value
-      waitingText: t('voice.capture.waiting'), foldWaiting: this.options.foldWaiting?.() === true });
+      waitingText: t('voice.capture.waiting') });
     if (this.inCall && (this.herTurn !== line.herTurn || this.waiting !== (line.waiting === true))) { this.herTurn = line.herTurn; this.waiting = line.waiting === true; this.render(); }
     return line.show;
   }

@@ -1,5 +1,7 @@
+import { closeElectron } from './lib/electron-cleanup.mjs';
 import assert from 'node:assert/strict';
 import { navigateControlPage } from './lib/control-navigation.mjs';
+import { petControl } from './lib/ui-drive.mjs'; // no-pet-ok: an existing element id or the script variable of the companion window
 import { createClaudeIsolation } from './lib/claude-smoke-fixture.mjs';
 import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -34,8 +36,7 @@ const sampleState = () => pet.evaluate(() => ({
   nativeRequests: window.__audioQA.nativeRequests,
 }));
 async function toggle() {
-  await pet.mouse.move(30, 30);
-  await pet.locator('#pet-system-audio-sharing').click({ force: true });
+  await (await petControl(pet, 'pet-system-audio-sharing')).click(); // I-264: the 「一起听」 key is in the sense strip // no-pet-ok: an existing element id or the script variable of the companion window
 }
 async function released() {
   await poll(async () => !(await state()).active);
@@ -217,7 +218,7 @@ try {
     };
   });
   await pet.mouse.move(30, 30);
-  await pet.locator('#pet-voice-input').click({ force: true });
+  await (await petControl(pet, 'pet-voice-input')).click(); // I-264: the microphone key is in the 「更多」 panel // no-pet-ok: an existing element id or the script variable of the companion window
   await poll(async () => (await pet.evaluate(() => window.desktop.getRuntimeState())).voiceInput);
   await poll(async () => (await pet.locator('#pet-voice-state').textContent()).includes('正在聆听'));
   await toggle();
@@ -238,7 +239,7 @@ try {
   await pet.waitForTimeout(1000);
   assert.ok((await pet.locator('#pet-voice-state').textContent()).includes('正在聆听'), 'zero input must remain below the VAD threshold');
   await toggle();
-  await pet.locator('#pet-voice-input').click({ force: true });
+  await (await petControl(pet, 'pet-voice-input')).click(); // I-264: the microphone key is in the 「更多」 panel // no-pet-ok: an existing element id or the script variable of the companion window
   await poll(async () => {
     const runtime = await pet.evaluate(() => window.desktop.getRuntimeState());
     return !runtime.voiceInput && runtime.voiceOwner === null;
@@ -266,7 +267,7 @@ finally {
     finally { await window.__audioQA.restoreMicrophone(); }
   }).catch(() => {});
   if (controls && !controls.isClosed()) await controls.evaluate(async () => { await window.__testMusic?.close(); }).catch(() => {});
-  if (instance) await instance.close().catch(() => {});
+  await closeElectron(instance);
   await writeFile(path.join(output, 'report.json'), JSON.stringify(report, null, 2));
   console.log(JSON.stringify(report, null, 2));
 }

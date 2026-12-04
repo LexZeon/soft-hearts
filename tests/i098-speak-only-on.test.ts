@@ -372,7 +372,7 @@ test('an unusable or superseded book still writes its line (no numbers)', async 
 
 test('journal: the mood-book line keeps closed values and numbers only, and reads in both languages', () => {
   const at = Date.UTC(2026, 10, 12, 10, 0, 0);
-  const judged = judgeBookInput('gene', { kind: 'judged', ms: 912.4, via: 'warm', raw: '秘密的原文', judgment: { appraisal: { context: 'positive', delta: { D: 2, E: 1.25 }, reason: '原因原文', gesture: 'none' }, userState: null, chatAction: null } });
+  const judged = judgeBookInput('gene', { kind: 'judged', ms: 912.4, via: 'warm', raw: '秘密的原文', judgment: { appraisal: { context: 'positive', delta: { D: 2, E: 1.25 }, reason: '原因原文', gesture: 'none' }, userState: null, chatAction: null, emoji: null } });
   const entry = buildJournalEntry(judged, at)!;
   assert.ok(entry);
   const text = JSON.stringify(entry);

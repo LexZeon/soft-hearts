@@ -41,6 +41,11 @@ export interface ModelCapabilityRecord {
   haiku: HaikuMatches;
   /** Asked once per model, failures included; null: not asked. */
   asked: ModelCheckAsked | null;
+  /**
+   * The soft layer is on, its puff is on and it found this model's cheeks (shared/stage/soft-puff.ts, the host sets it from the stage's reports): the
+   * cheek-puff action of a model without that shape then counts as 「近似」 for her pick and the card. Absent: no (as before).
+   */
+  softPuff?: boolean;
   updatedAt: number;
 }
 /** The host's view for the current model; `profile` is its cached A1 profile, so a page can tell the record is its stage's model. */
@@ -303,7 +308,7 @@ export function acceptCapabilityRecord(value: unknown): ModelCapabilityRecord | 
       asked = { at: raw.at, outcome: raw.outcome as HaikuOutcome, slots: raw.slots as number, candidates };
     }
     return { checkVersion: value.checkVersion as number, checkedAt: value.checkedAt as number | null,
-      choices: { ...value.choices } as ModelCapabilityRecord['choices'], haiku, asked, updatedAt: value.updatedAt };
+      choices: { ...value.choices } as ModelCapabilityRecord['choices'], haiku, asked, ...(value.softPuff === true ? { softPuff: true } : {}), updatedAt: value.updatedAt };
   } catch { return null; }
 }
 

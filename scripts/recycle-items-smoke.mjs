@@ -7,7 +7,8 @@
 // Screenshots go to .local/recycle-items-smoke/ (git-ignored).
 //   node scripts/dev/heavy.mjs --label recycle-items-smoke -- node scripts/recycle-items-smoke.mjs      (after vite build + build-electron)
 import { _electron as electron } from 'playwright';
-import { navigateControlPage } from './lib/control-navigation.mjs';
+import { navigateControlPage, openChatPanel } from './lib/control-navigation.mjs';
+import { openHeaderMenu } from './lib/ui-drive.mjs';
 import { createClaudeFixture } from './lib/claude-smoke-fixture.mjs';
 import { armSmokeWatchdog, closeElectron } from './lib/electron-cleanup.mjs';
 import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
@@ -46,6 +47,7 @@ async function launch() {
     pet = instance.windows().find(page => page.url().includes('index.html') && new URL(page.url()).searchParams.has('pet'));
     return controls && pet;
   }, 'both windows');
+  await openChatPanel(controls); // I-264: the control window opens on the home page
   for (const page of [controls, pet]) { page.setDefaultTimeout(20000); page.on('pageerror', error => errors.push(error.message)); }
   await controls.waitForFunction(() => !!window.desktop?.getRecycleBin);
   await waitFor(async () => (await controls.evaluate(() => window.desktop.getRecycleBin())).ready, 'the recycle bin loaded');
@@ -133,6 +135,7 @@ try {
   const toggle = controls.locator('#user-profile-toggle');
   let viaPanel = false;
   if (await toggle.count()) {
+    await openHeaderMenu(controls).catch(() => {}); // I-264: the profile key moved into the header's 「…」 menu
     await toggle.click().catch(() => {});
     const list = controls.locator('#user-profile-panel [data-recycle=recently-deleted]').first();
     try {

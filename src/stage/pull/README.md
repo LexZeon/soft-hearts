@@ -12,6 +12,7 @@
 | `pull-layer.ts` | 身体层：手、胳膊（上臂摆 + 手肘伸直，余下的力给上身）、身体（腰以上倾）、头（头和脖子小转）、腿脚（膝绕胯—脚踝线摆，脚踝保持原朝向）；两级临界阻尼，不跳 |
 | `soft-touch.ts` | 哪些碰触交给果冻第 3 层的「碰了才软」（拉、捏脸），什么时候按、按住、松手 |
 | `../mmd/pull.ts` | `MmdStage` 的方法：`pullHit`、`pullStart`、`pullTo`、`pullEnd`、`framePull`…… |
+| `../deform/spot/` | 软层的「先软后动」（I-256，默认关）：按下那一块先跟手，再到这里的骨头；只改画出来的样子，接手的地方不再踢碰了才软（`src/unbound/figure-soft.ts`） |
 | `../../mood/pet-pull.ts` | 桌宠窗口的输入：`PetInteraction` 把不是脸颊的按下交给它，指针捕获，报告走预加载 `petTouch` |
 
 帧里的位置：在牵手、递东西、猜拳这些叠加层之后，动作过渡桥和连续性守卫之前（`MmdStage.frameTick` 的 `framePull`）。拉着和松手后回来的这段时间（`pullEngaged()`），新的聊天手势、她的动作、自动身体动作不开始，正在做的平滑收住（"禁止"只是不开始新的）。

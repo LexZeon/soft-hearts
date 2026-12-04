@@ -41,6 +41,8 @@ export type Task = { controller: AbortController; owner: number; kind: 'chat' | 
  */
 export function chatWorld(over: { hold?: boolean; longChat?: boolean; attachments?: unknown[]; audioSession?: unknown; ambientRecords?: unknown[];
   command?: boolean; profile?: boolean;
+  /** Which kind of speak-only turn it is (I-098); absent: the judge does not exist. */
+  speakOnly?: 'judge' | 'tail';
   /** 边说边演: the chunks her Claude stream writes (default one 'hi'), the switch, and a turn that shows what its protocol was given. */
   stream?: readonly string[]; beats?: boolean; passThrough?: boolean;
   /** I-166: her closer look around the stream (electron/brain/look-continuation.ts), and the continuation's chunks (null: no warm process). */
@@ -65,6 +67,7 @@ export function chatWorld(over: { hold?: boolean; longChat?: boolean; attachment
     id, scope: { characterId: 'c1', providerScope: 'claude' }, persona: 'PERSONA', relationshipOpening: '', relationshipTag: '', relationshipMemes: true,
     withCurrentRecall: (persona: string) => persona, push: (type: string, text: string) => { log.push(`push ${type} ${text}`); if (over.passThrough && type === 'delta') { shown.push(text); emit?.('delta', text); } },
     finish: async (status: string) => { finishes.push(status); if (env.onFinish) await (env.onFinish as (s: string) => Promise<void>)(status); },
+    ...(over.speakOnly ? { speakOnly: over.speakOnly } : {}),
     emptyReply: () => false, speechMood: () => ({ primary: 'happy' }), lookOffer: () => false, herFileProposal: () => null, settingProposal: () => null,
     profileReplyAccepted: () => false, textMemorialProposal: () => null, shownReply: () => over.passThrough ? shown.join('') : 'hi',
   });

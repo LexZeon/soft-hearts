@@ -77,7 +77,7 @@
       { "from": "shared/safety/agent-channel-catalog.json", "to": "agent-channel/agent-channel-catalog.json" },
       { "from": "shared/foundation", "to": "shared/foundation", "filter": ["edition.json", "edition.mjs", "edition-features.mjs"] },
       { "from": "scripts/editions/deep/harness", "to": "deepseek-harness", "filter": ["chat-only.yml", "soft-hearts-chat.mjs"] },
-      { "from": "docs", "to": "assistant-docs/docs", "filter": ["character-card-guide.md", "character-cards.md", "data-map.md", "knobs.md", "touching-her.md", "voice-design-guide.md", "release-notes/v0.1.0.md", "release-notes/v0.2.0.md", "release-notes/v0.2.1.md"] }
+      { "from": "docs", "to": "assistant-docs/docs", "filter": ["character-card-guide.md", "character-cards.md", "data-map.md", "knobs.md", "touching-her.md", "voice-design-guide.md", "release-notes/v0.1.0.md", "release-notes/v0.2.0.md", "release-notes/v0.2.1.md", "release-notes/v0.2.2.md"] }
     ],
     "win": {
       "target": "portable",

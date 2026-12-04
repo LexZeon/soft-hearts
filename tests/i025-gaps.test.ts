@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { DEFAULT_SETTINGS } from '../shared/foundation/defaults';
 import type { AppSettings } from '../shared/foundation/settings';
 import { AGENT_SETTINGS, AGENT_TOOLS } from '../shared/safety/agent-channel';
+import { defaultDeformSettings, normalizeDeformSettings, type DeformSettings } from '../shared/stage/deform-settings';
 import { CAPABILITIES, capabilityChannel, capabilityGap } from '../shared/settings/capabilities';
 import { AgentToolRegistry, type AgentConfirmRequest } from '../electron/safety/agent-channel/registry';
 import { createAppTools } from '../electron/safety/agent-channel/app-tools';
@@ -18,7 +19,7 @@ const CARD = '0f8fad5b-d9cb-469f-a165-70867728950e', NEW = '7c9e6679-7425-40de-9
 function host(options: { posePhase?: string } = {}) {
   let settings: AppSettings = { ...structuredClone(DEFAULT_SETTINGS), model: { path: 'C:\\m\\aoi.pmx', url: 'local://aoi', name: 'aoi.pmx' } as any };
   const cards = { activeId: CARD, cards: [{ id: CARD, name: '小桃', modelName: 'aoi.pmx' } as any] };
-  let music = { strength: 0.6, alwaysDance: false }, physics = { hair: { enabled: false, strength: 0.65 }, chest: { enabled: false, strength: 0.5 }, quality: 'standard' };
+  let music = { strength: 0.6, alwaysDance: false }, physics: Record<string, unknown> = { hair: { enabled: false, strength: 0.65 }, chest: { enabled: false, strength: 0.5 }, quality: 'standard', deform: defaultDeformSettings() };
   let language = 'system', developer = false, proactive = false, feed = false;
   const runtime = { cameraSharing: false, voiceInput: false, screenSharing: false };
   const pose = { phase: options.posePhase ?? 'not-installed', prompt: false, downloadBytes: 120_000_000, installedBytes: 0, progress: null, route: null, level: null,
@@ -38,7 +39,8 @@ function host(options: { posePhase?: string } = {}) {
     getMusicSettings: () => ({ ...music }),
     setMusicSettings: patch => { calls.push(['setMusicSettings', patch]); music = { ...music, ...patch }; return music; },
     getModelPhysicsSettings: () => structuredClone(physics),
-    setModelPhysicsSettings: next => { calls.push(['setModelPhysicsSettings', next]); physics = structuredClone(next); return physics; },
+    // The real host stores the soft layer's part in its own file, merged into what was there (electron/wiring/physics-lab-wiring.ts acceptDeformSettings).
+    setModelPhysicsSettings: next => { calls.push(['setModelPhysicsSettings', next]); physics = structuredClone({ ...next, deform: normalizeDeformSettings((next as { deform?: unknown }).deform, (physics as { deform?: DeformSettings }).deform) }); return physics; },
     getVisionRuntime: () => ({ proactiveVision: proactive }),
     setVisionOptions: patch => { calls.push(['setVisionOptions', patch]); proactive = patch.proactiveVision; return { proactiveVision: proactive }; },
     getFeedRecognition: () => ({ enabled: feed }),
@@ -103,6 +105,34 @@ test('direct settings change at once through their own control\'s operation, as 
   const value = (id: string) => listed.find(item => item.id === id)?.value;
   assert.deepEqual([value('click_through'), value('voice_rate'), value('ui_language'), value('developer_mode'), value('music_strength'), value('physics_hair'), value('physics_quality'),
     value('voice_first_chunk')], [true, 130, 'en', true, 30, true, 'standard', 'comma']);
+});
+
+test('「软软的」 (2026-12-01): the master switch, the feel, each tool\'s switch, amount and spring-back change what the page changes, one at a time, with no dialog; a value it does not take changes nothing', async () => {
+  const h = host();
+  const set = async (id: string, value: unknown) => { const result = await h.call('set_setting', { id, value }); assert.ok(result.ok, `${id}: ${JSON.stringify(result)}`); return result.result; };
+  const deform = () => (h.state().physics as { deform: DeformSettings }).deform;
+  assert.equal(deform().enabled, false);
+  await set('soft_layer', true); assert.equal(deform().enabled, true);
+  await set('soft_feel', 'toon'); assert.deepEqual([deform().tools.grab.feel, deform().tools.grab.amount], ['toon', 0.3], 'another feel brings its own amount');
+  await set('soft_grab', false); assert.equal(deform().tools.grab.enabled, false);
+  await set('soft_grab_amount', 12); assert.equal(deform().tools.grab.amount, 0.12);
+  await set('soft_grab_rebound', 80); assert.equal(deform().tools.grab.rebound, 0.8);
+  const back = h.undo()!; // (the offer of the last good change, taken before the next call replaces it)
+  assert.equal(deform().enabled, true, 'each setting changed only itself');
+  assert.deepEqual((h.state().physics as { hair: unknown }).hair, { enabled: false, strength: 0.65 }, 'the hair switches were not touched');
+  for (const [id, value] of [['soft_layer', 'yes'], ['soft_feel', 'jelly'], ['soft_grab', 1], ['soft_grab_amount', 99], ['soft_grab_amount', 2], ['soft_grab_amount', 7.5], ['soft_grab_rebound', 120]] as const) {
+    const refused = await h.call('set_setting', { id, value });
+    assert.equal(refused.ok, false, `${id} = ${String(value)} is refused`);
+  }
+  assert.deepEqual(deform().tools.grab, { enabled: false, feel: 'toon', amount: 0.12, rebound: 0.8 }, 'nothing changed by what was refused');
+  assert.deepEqual(h.asked, [], 'no dialog: nothing private, no quota');
+  assert.deepEqual([...h.senders], [11], 'always as the control window');
+  const listed = (await h.call('list_settings', {})).result.settings as Array<{ id: string; value: unknown }>;
+  const value = (id: string) => listed.find(item => item.id === id)?.value;
+  assert.deepEqual(['soft_layer', 'soft_feel', 'soft_grab', 'soft_grab_amount', 'soft_grab_rebound'].map(value), [true, 'toon', false, 12, 80]);
+  assert.match(back.label, /回弹快慢|软软的/);
+  await back.run(() => {});
+  assert.equal(deform().tools.grab.rebound, 0.5, 'the last change goes back');
 });
 
 test('what needs consent (a bigger model, sharing the screen with Claude, sending pictures, a download) needs the user\'s words', async () => {

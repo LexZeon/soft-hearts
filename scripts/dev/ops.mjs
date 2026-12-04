@@ -40,6 +40,7 @@ export const OPS = {
   'stable-status': { kind: 'run', what: '看今晚 1 点要不要更新稳定版（暂存了哪个版本）', command: (a) => [NODE, 'scripts/experience/nightly-stable.mjs', 'status', ...a] },
   backup: { kind: 'run', what: '把真实配置完整备份到私人文件夹（参数：--label <名字>）', watch: '只读配置；她开着时被占用的文件会报出来，最好在她关着时做。', command: (a) => [NODE, 'scripts/experience/backup-profile.mjs', ...a] },
   'tidy-occupancy': { kind: 'run', what: '清掉沟通桥 真机占用.md 里我们留下的过期重活登记（进程没了、pid 被别的程序占了、超过 12 小时）', watch: '只动以「Claude 重活 pid」开头的行，别人的行不碰。', command: (a) => [NODE, 'scripts/dev/presence.mjs', '--tidy', ...a] },
+  'leftover-apps': { kind: 'careful', what: '结束被丢在桌面上的测试应用（临时配置里启动、启动它的程序已经不在了的 electron / soft hearts 进程）', watch: '只动配置文件夹在临时目录里、且没有存活的启动者的进程；用户自己的应用（配置在 AppData）、MCP 通道服务和别的程序不碰。先看列表：直接跑 node scripts/dev/leftover-test-apps.mjs（不带 --go，什么都不结束）。heavy.mjs 在重活结束时也会顺手扫一次。', command: (a) => [NODE, 'scripts/dev/leftover-test-apps.mjs', '--go', ...a] },
   'real-disk': { kind: 'run', what: '在 Claude 包外面、真实磁盘上跑一条命令（参数：-- 程序 参数…）', watch: '命令先过守门钩子。', command: (a) => [NODE, 'scripts/dev/real-disk.mjs', ...a] },
   'deploy-dev': { kind: 'careful', what: '把验证过的候选装进开发版（参数：<候选目录>）', watch: '先确认用户没在用开发版；用户定的：大修搬家和重写接线过了预试用才装。', command: (a) => [NODE, 'scripts/update-desktop.mjs', '--deploy', ...a, '--channel', 'development'] },
   'quit-dev': { kind: 'careful', what: '像托盘「退出」一样关掉开发版', watch: '先确认用户没在看它（11-15 关掉过用户正看着的那个）。', command: (a) => [NODE, 'scripts/experience/quit-app.mjs', '--channel', 'development', ...a] },

@@ -17,6 +17,7 @@ export { clickThroughChange, noteClickThrough, rescueFromTray, toggledVisibility
 export type { ClickThroughJournal, ClickThroughVia } from './click-through';
 // The interface language the user chose.
 export { UiLanguageStore } from './ui-language';
+export { applyAppearance } from './appearance'; // I-264 外观
 export { applyFirstLanguageHint } from './first-language-hint'; // I-219: the first-install language hint
 // Words in chat that change app settings: classifying them, the confirming turn, applying them.
 export { classifyCompanionCommand, formatCompanionCommandReceipt } from './companion-command-intent';

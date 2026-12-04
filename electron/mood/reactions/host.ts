@@ -430,7 +430,8 @@ export class ReactionHost {
     while (this.contacts.size > 64) this.contacts.delete(this.contacts.keys().next().value!);
     const quiet = this.safe(() => this.options.quiet(), null);
     if (quiet === 'asleep' || quiet === 'off') return;
-    this.reactTop(event, note.characterId, 'top', null);
+    // A pinch carries how far the cheek was pulled (no strength: as before).
+    this.reactTop(event, note.characterId, 'top', null, event === 'pinch' && note.strength !== undefined ? { strength: note.strength } : {});
   }
 
   /**

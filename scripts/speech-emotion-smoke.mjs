@@ -1,5 +1,6 @@
+import { closeElectron } from './lib/electron-cleanup.mjs';
 import assert from 'node:assert/strict';
-import { navigateControlPage } from './lib/control-navigation.mjs';
+import { navigateControlPage, openChatPanel } from './lib/control-navigation.mjs';
 import { createClaudeFixture } from './lib/claude-smoke-fixture.mjs';
 import { mkdtemp, mkdir, writeFile } from 'node:fs/promises';
 import os from 'node:os';
@@ -75,6 +76,7 @@ try {
   await poll(async () => {
     const pages = instance.windows();
     controls = pages.find(page => /index\.html(?:\?|$)/.test(page.url()) && !new URL(page.url()).searchParams.has('pet'));
+    await openChatPanel(controls); // I-264: the control window opens on the home page
     pet = pages.find(page => /index\.html(?:\?|$)/.test(page.url()) && new URL(page.url()).searchParams.has('pet'));
     return controls && pet && await controls.evaluate(() => !!window.desktop);
   }, 'trusted windows');
@@ -248,7 +250,7 @@ try {
     realCloudRequests: 0, normalProfileUsed: false, volume: 0, subjectiveEmotionListeningVerified: false };
 } catch (error) { report = { status: 'FAIL', phase, checked, errors, message: error.message }; process.exitCode = 1; }
 finally {
-  if (instance) await instance.close().catch(() => {});
+  await closeElectron(instance);
   report.fakeClaude = await claude.close();
   await writeFile(path.join(output, 'report.json'), JSON.stringify(report, null, 2));
   console.log(JSON.stringify(report));

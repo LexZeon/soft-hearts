@@ -136,7 +136,7 @@ export interface SensesNeeds {
   agentInterconnected: ConstructorParameters<typeof CallOffers>[0]['interconnected'];
   recentLines(): string[];
   /** 大脑 I-134: a voice utterance starts from her archive's window (electron/brain/long-chat/host.ts). */
-  longChatHistory(input: { knobs: unknown; archives: readonly unknown[]; scope: unknown; turnId: string; labels: unknown; language: string }): ChatMessage[] | null;
+  longChatHistory(input: { knobs: unknown; archives: readonly unknown[]; scope: unknown; turnId: string; labels: unknown; language: string; current?: { content: string; createdAt: number | null } }): ChatMessage[] | null;
   mutate<T>(operation: () => Promise<T>): Promise<T>;
   replySurface(): ReplyProofSurface | null;
   herOnScreen(): boolean;

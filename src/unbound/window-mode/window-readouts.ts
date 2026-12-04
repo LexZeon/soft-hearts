@@ -24,6 +24,8 @@ export interface ReadoutSources {
   blink(): number;
   closure(): number;
   pinch(): Record<string, unknown> | null;
+  /** I-256: the soft layer's own state (src/stage/deform/), or null while it was never on. */
+  soft?(): unknown;
   clips(): { chat: Record<string, unknown> | null; behavior: unknown; body: unknown; bridge: unknown };
   /** The hair / chest physics' own readout, or null. */
   physics(): Record<string, unknown> | null;
@@ -33,6 +35,8 @@ export interface ReadoutSources {
   /** The layers' own JSON readouts (strings, as the old stage wrote them), or null before they are loaded; the game's state while it shows. */
   proceduralLife(): string | null;
   herLife(): string | null;
+  /** I-269: the head's rhythm (its state, place, who has her head, the goals in degrees); absent: none. */
+  headRhythm?(): string | null;
   rps(): unknown;
   /** 2026-11-26: the music's state (window-music.ts readout()): hearing, the tier, who the dance yields to, what of it shows and is written. */
   music(): unknown;
@@ -60,6 +64,7 @@ export class WindowReadouts {
     this.set('poseContinuity', s.guard());
     this.set('moodFeedback', mood ? { ...mood, blink: s.blink(), closure: s.closure() } : null);
     this.set('cheekPinch', s.pinch());
+    if (s.soft) this.set('softLayer', s.soft());
     this.set('chatGesture', clips.chat);
     this.set('behaviorMotion', clips.behavior);
     this.set('bodyMotion', clips.body);
@@ -67,6 +72,8 @@ export class WindowReadouts {
     this.set('modelPhysics', s.physics());
     const life = s.proceduralLife(), her = s.herLife(), rps = s.rps();
     if (life !== null) this.canvas.dataset.proceduralLife = life;
+    const rhythm = s.headRhythm?.() ?? null;
+    if (rhythm !== null) this.canvas.dataset.headRhythm = rhythm;
     if (her !== null) this.canvas.dataset.herLife = her;
     if (rps) { this.set('rps', rps); this.rpsShown = true; } else if (this.rpsShown) { this.rpsShown = false; this.canvas.dataset.rps = 'null'; }
     this.set('music', s.music());

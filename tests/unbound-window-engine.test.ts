@@ -123,8 +123,8 @@ test('safety: the port is a new frozen object with the allowed methods only, eac
   assert.deepEqual(Object.keys(host), [...WINDOW_STAGE_HOST_METHODS]);
   assert.equal(await host.isBehaviorModelSupported(), true);
   // Batch 5: what was added is the companion stage's own reads of her motions' grants and her answer to a test command; no sense, no Unbound.
-  assert.deepEqual([...WINDOW_STAGE_HOST_METHODS].sort(), ['getBehaviorBodyPlan', 'getModelProfile', 'getRestStand', 'isBehaviorModelSupported', 'reportHerAction', 'resolveBehaviorBody',
-    'resolveBehaviorMotion', 'resolveChatGesture', 'resolveHerAction', 'resolveHerLifeMotion', 'saveModelProfile']); // batch 6: the held pose's grant; 2026-11-21: her default stand (a read); 2026-11-27: the check-up cache read and its save
+  assert.deepEqual([...WINDOW_STAGE_HOST_METHODS].sort(), ['getBehaviorBodyPlan', 'getModelProfile', 'getRestStand', 'isBehaviorModelSupported', 'reportHerAction', 'reportSoft', 'resolveBehaviorBody',
+    'resolveBehaviorMotion', 'resolveChatGesture', 'resolveHerAction', 'resolveHerLifeMotion', 'saveModelProfile']); // batch 6: the held pose's grant; 2026-11-21: her default stand (a read); 2026-11-27: the check-up cache read and its save; 2026-12-01: reportSoft, what the soft layer can do on this model (a closed report the host checks whole, for the 「软软的」 page)
   for (const name of WINDOW_STAGE_HOST_METHODS) assert.ok(!/perception|screen|voice|audio|face|pose|unbound|runtime/i.test(name.replace('BehaviorModel', '')), `${name} is not a sense or a way out`);
 });
 

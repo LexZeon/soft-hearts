@@ -10,6 +10,7 @@
  */
 import type { PhysicsPart } from "./model-physics";
 import { normalizeJellyTuning, type JellyTuning } from "./jelly-tuning";
+import { normalizeDeformTuning, type DeformTuning } from "./deform-tuning";
 
 export type PhysicsEngine = "ammo" | "spring";
 
@@ -62,6 +63,8 @@ export interface ModelPhysicsTuning {
   groups: Record<string, PhysicsGroupTuning>;
   /** I-147 全身果冻 layers 2 and 3 (shared/stage/jelly-tuning.ts); absent: both off. Never part of the physics signature. */
   jelly?: JellyTuning;
+  /** I-238 + I-256 软层 (shared/stage/deform-tuning.ts); absent: off. Never part of the physics signature. */
+  deform?: DeformTuning;
 }
 
 export const MAX_TUNED_GROUPS = 64;
@@ -135,17 +138,18 @@ export function normalizeModelPhysicsTuning(input: unknown): ModelPhysicsTuning 
       if (GROUP_ID.test(id)) groups[id] = normalizeGroupTuning((raw as Record<string, unknown>)[id], groupPart(id));
     }
   }
-  const collisions = own(input, "collisions"), jelly = own(input, "jelly");
+  const collisions = own(input, "collisions"), jelly = own(input, "jelly"), deform = own(input, "deform");
   const out: ModelPhysicsTuning = {
     version: 1, rig, substepHz: Math.round(clamp(own(input, "substepHz"), TUNING_BOUNDS.substepHz, DEFAULT_SUBSTEP_HZ)),
     collisions: { chestArms: bool(own(collisions, "chestArms"), COLLISIONS_DEFAULT.chestArms), hairBody: bool(own(collisions, "hairBody"), COLLISIONS_DEFAULT.hairBody) },
     groups,
   };
   if (jelly !== undefined && jelly !== null) out.jelly = normalizeJellyTuning(jelly);
+  if (deform !== undefined && deform !== null) out.deform = normalizeDeformTuning(deform);
   return out;
 }
 
-/** True when a tuning changes nothing in the hair/chest physics (its physics then runs exactly as without one; `jelly` is separate). */
+/** True when a tuning changes nothing in the hair/chest physics (its physics then runs exactly as without one; `jelly` and `deform` are separate). */
 export function isNeutralTuning(tuning: ModelPhysicsTuning | null | undefined): boolean {
   if (!tuning) return true;
   if (tuning.substepHz !== DEFAULT_SUBSTEP_HZ || tuning.collisions.chestArms !== COLLISIONS_DEFAULT.chestArms
@@ -157,6 +161,6 @@ export function isNeutralTuning(tuning: ModelPhysicsTuning | null | undefined): 
 /** A stable string for "did the tuning change" (the stage rebuilds its worlds only then). */
 export function tuningSignature(tuning: ModelPhysicsTuning | null | undefined): string {
   if (!tuning || isNeutralTuning(tuning)) return "";
-  const { jelly: _jelly, ...physics } = tuning; // the jelly layers never rebuild the physics worlds
+  const { jelly: _jelly, deform: _deform, ...physics } = tuning; // the jelly and the soft layer never rebuild the physics worlds
   return JSON.stringify(physics);
 }

@@ -96,6 +96,8 @@ const smoothstep = (value: number) => { const t = Math.min(1, Math.max(0, value)
 const plus = (value: number, layer: number) => layer === 0 ? value : value + layer;
 const PLEASANT = /^(亲近|满足|愉快|兴奋|释然|close|comfortable|comfort|happy|excited|reunion|affection|content|relieved)$/;
 const SERIOUS = /^(关切|担心|紧张|失落|不满|伤感|想念|害怕|concerned|disappointed|upset|sad|longing|tense-expectation|afraid)$/;
+/** The labels whose share of the mood's reading reads as sad in her body (the soft layer's slump): their own weight. */
+const SLUMPS: Readonly<Record<string, number>> = Object.freeze({ sad: 1, 伤感: 1, disappointed: 0.8, 失落: 0.8, longing: 0.4, 想念: 0.4 }); // ui-zh-ok: mood labels as data
 const SAD = /^(sad|disappointed|伤感|失落)$/;
 
 /** Local, bounded offsets. Never changes a VMD, camera, window or internal mood. */
@@ -243,7 +245,7 @@ export class MoodFeedback {
     const ack = idle.owns ? idle.smile : 1;
     // I-073: the idle smile (no acknowledgement) is the share of pleasant typical states in the face's reading of the mood;
     // the acknowledgement (a reaction) still follows the label, as quick as before.
-    const idleShare = state.values ? this.pleasantShare(dt, state, primaries) : null;
+    const share = state.values ? this.shares(dt, state, primaries) : null, idleShare = share?.pleasant ?? null;
     let smileTarget = 0, eyeTarget = 0, deepWeight = 0;
     if (!faceBlocked) for (const p of primaries) for (const c of companions) {
       const weight = p.weight * c.weight, pleasant = PLEASANT.test(p.label), grave = SERIOUS.test(p.label), acknowledge = acknowledges(p.label);
@@ -289,6 +291,10 @@ export class MoodFeedback {
     return {
       headX: this.angle.x, headY: this.angle.y, headZ: this.angle.z,
       smile: this.smile, eyelids: this.eyelids, mouth: Math.min(1, this.mouth + chewing), mouthOwner: this.mouthOwner, blush, sadness,
+      // The cheeks chew with the mouth (the soft layer's puff reads this, read only): how big this chew is and where in it she is, on the mouth's own clock; null when not chewing.
+      chew: this.chewWeight > 1e-3 ? { amount: this.chewWeight * eat.chewSize, phase: CHEW_RATE * this.chew } : null,
+      // The soft layer's box reads these two (read only): the mood's reading as typical states, and a hand on her head (its brief exits included).
+      share, patting: active || holding,
       gazeScale: 1 - this.attentionWeight,
       contact: clamp(this.contactAttention, 0, 1),
       eyeYaw: !faceBlocked && state.expressive ? plus(x * 0.025 * number(state.gaze ?? 50, 0, 100) / 50 * (1 - 0.4 * seriousness) * touching, idle.eyeYaw * number(state.gaze ?? 50, 0, 100) / 50 * untouched) : 0,
@@ -297,12 +303,12 @@ export class MoodFeedback {
       eventPositive: positive, eventNegative: negative,
     };
   }
-  /** I-073: how much of the face's reading of the mood is a pleasant typical state (0..1, continuous). */
-  private pleasantShare(dt: number, state: StageMoodState, labels: readonly LabelWeight[]): number {
+  /** I-073: how much of the face's reading of the mood is a pleasant typical state, and a sad one (0..1, continuous). */
+  private shares(dt: number, state: StageMoodState, labels: readonly LabelWeight[]): { pleasant: number; sad: number } {
     const point = this.reading.frame(dt, { values: state.values, longing: state.longing, event: state.event ?? null });
-    let share = 0;
-    for (const entry of anchorWeights(point, labels, this.anchors)) if (PLEASANT.test(entry.label)) share += entry.weight;
-    return Math.min(1, share);
+    let pleasant = 0, sad = 0;
+    for (const entry of anchorWeights(point, labels, this.anchors)) { if (PLEASANT.test(entry.label)) pleasant += entry.weight; sad += entry.weight * (SLUMPS[entry.label] ?? 0); }
+    return { pleasant: Math.min(1, pleasant), sad: Math.min(1, sad) };
   }
   /**
    * R29: the troubled brow eases toward its target (a mood, a companion, the expressions switch or a face block changing it)

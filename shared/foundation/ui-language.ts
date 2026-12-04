@@ -18,6 +18,21 @@ export function registerUiMessages(messages: Readonly<Partial<Record<UiLanguage,
   for (const [language, dictionary] of Object.entries(messages))
     if (dictionary) Object.assign(additionalCopy[language] ??= {}, dictionary);
 }
+/**
+ * I-272 (Mac step 1): her global shortcuts and their names in fixed copy. Windows (and Linux) register CommandOrControl+Alt+<key>,
+ * which is Ctrl+Alt there, exactly as before. On macOS that string would be Command+Option, and a global shortcut wins over every
+ * app: ⌘⌥P and ⌘⌥T are Finder's path bar and toolbar, ⌘⌥U is Safari's page source. So macOS registers Control+Option+<key> and the
+ * copy says ⌃⌥ instead of Ctrl+Alt+ (the PC session's review decision, 2026-12-03; the user can overrule). The copy's platform is
+ * set once per process: the ready chain from process.platform, the control window from navigator.platform. Never set (Windows, and
+ * the tests), the copy is unchanged.
+ */
+export function globalAccelerator(key: string, platform: string = process.platform): string {
+  return `${platform === 'darwin' ? 'Control' : 'CommandOrControl'}+Alt+${key}`;
+}
+let macShortcuts = false;
+export function setShortcutPlatform(platform: string): void { macShortcuts = platform === 'darwin'; }
+export function shortcutKeys(text: string, mac: boolean = macShortcuts): string { return mac ? text.replace(/Ctrl\+Alt\+/g, '⌃⌥') : text; }
+
 /** Fixed UI keys/source copy only. User text bypasses this function. */
 export function t(key: string, params: UiCopyParams = {}): string {
   const registered = additionalCopy[activeUiLanguage] ?? {};
@@ -31,7 +46,7 @@ export function t(key: string, params: UiCopyParams = {}): string {
   // Fourth batch: every written form the key may have come from (open's agent and program share one name), the single guess first.
   const template = find(key) ?? writtenAssistantNameForms(key).map(find).find(found => found !== undefined) ?? key;
   // I-217: the assistant's name is swapped here, on the fixed copy only (params, which may hold user text, are filled in after).
-  return applyAssistantNames(template).replace(/\{([A-Za-z0-9_]+)\}/g, (marker, name: string) =>
+  return shortcutKeys(applyAssistantNames(template)).replace(/\{([A-Za-z0-9_]+)\}/g, (marker, name: string) =>
     Object.hasOwn(params, name) ? String(params[name]) : marker);
 }
 

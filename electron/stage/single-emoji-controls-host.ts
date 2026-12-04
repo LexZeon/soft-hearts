@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto';
 import { getEmoji } from '../../shared/stage/single-emoji';
 import type { EmojiSettingsStore } from './single-emoji-settings';
 import type { SingleEmojiCues } from './single-emoji-cues';
@@ -21,8 +20,8 @@ export function registerSingleEmojiControls(
     ports.publish(saved);
     return saved;
   });
-  register('previewSingleEmoji', (...args) => {
+  register('previewSingleEmoji', async (...args) => {
     if (args.length !== 1 || !getEmoji(args[0])) throw Error('只能预览当前系统表情目录中的一个表情。');
-    return ports.cues()?.offer('preview-' + randomUUID(), getEmoji(args[0])!.id, ports.context()) ?? false;
+    return await ports.cues()?.preview(getEmoji(args[0])!.id, ports.context()) ?? 'hidden';
   });
 }

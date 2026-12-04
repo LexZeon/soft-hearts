@@ -10,7 +10,7 @@ import { fileOrderRenderer } from '../foundation/draw-order';
 import type { UnboundApi } from '../../electron/unbound/preload-api';
 import { InteractiveToggle } from '../../shared/unbound/hit-test';
 import { FigureCatch } from './catch-region';
-import { StagePixelProbe } from '../stage';
+import { SoftReporter, StagePixelProbe } from '../stage'; // SoftReporter: 2026-12-01, the 「软软的」 settings page hears what her stage can do
 import { summarize, type UnboundScene } from '../../shared/unbound/scene';
 import { addStageLights } from '../stage/model-loading';
 import { configureFigurePhysics, physicsSettingsFor, syncFigurePhysics } from './figure-physics'; // her hair and chest physics
@@ -21,6 +21,7 @@ import { UNITS_PER_M, UnboundFigure, loadModel } from './figure';
 import { applyBody, clipsFor, keyOfFigure, keyOfMotion } from './figure-scene';
 import { DebugOverlay } from './overlay';
 import { ReplyBubble, SaidLine, SensesLight } from './bubbles'; // Unbound v1 step 2: the reply bubble, the user's line, the senses light
+import { HerEmoji } from './emoji'; // 2026-11-30: the standalone emoji beside her head
 import { UnboundMouth } from './mouth';
 import { MouthJournal } from './mouth-journal';
 import { sanitizeFillerShape } from '../../shared/voice'; // 2026-11-20: her short sounds in a call
@@ -83,7 +84,7 @@ const perf = new PerfManager({
   onTier: tier => applyTier(tier),
   pin: perfPin === 'high' || perfPin === 'medium' || perfPin === 'low' ? perfPin : null,
   quiet: pageParams.get('perfquiet') !== '0', pace: pageParams.get('pace') !== '0', onPixel: fitPixels,
-  busy: () => loading || speech.active || speechGate.holding > 0 || bubble.shown || said.shown || (mouth?.isSpeaking ?? false) || Object.values(current?.senses ?? {}).some(Boolean),
+  busy: () => loading || speech.active || speechGate.holding > 0 || bubble.shown || said.shown || emoji.shown || (mouth?.isSpeaking ?? false) || Object.values(current?.senses ?? {}).some(Boolean),
 });
 const renderer = fileOrderRenderer(new WebGLRenderer(unboundGlOptions(perf.startTier.antialias)));
 perf.gpu = gpuOfContext(renderer.getContext()); fitPixels();
@@ -99,6 +100,8 @@ const shownReport = new ShownReporter(report => { void api?.shown(report).catch(
 document.addEventListener('visibilitychange', () => shownReport.reset()); // hidden and shown again: the host forgot; say it once more
 const said = new SaidLine(root);
 const lights = new SensesLight(root);
+const softReporter = new SoftReporter('unbound');
+const emoji = new HerEmoji(root, report => { void api?.emojiShown(report).catch(() => {}); }, [bubble, said, lights]);
 let mouth: UnboundMouth | null = null, speakingNow = false, fillerNow: number | null = null;
 const mouthLog = new MouthJournal(api ? e => api.stageMouth(e) : null);
 const debug = new DebugOverlay(scene, root);
@@ -301,6 +304,7 @@ async function reloadMotion(s: UnboundScene): Promise<void> {
 
 function applyScene(s: UnboundScene): void {
   current = s;
+  her.face.headRhythm.set(s.headRhythm); // I-269 「待着时头动得多少」
   frustum = framing.apply(s.world, nearM);
   debug.setVisible(s.debug);
   speech.enabled = s.speechBeat === true;
@@ -342,6 +346,7 @@ const measuredFrames: { ms: number; quiet: boolean; hx: number; hy: number }[] =
 function tick(now: number): void {
   requestAnimationFrame(tick);
   shownReport.flush(); // read-aloud: the frame that placed the bubble has been painted by now
+  softReporter.tick(figure); // 「软软的」 page: what the soft layer can do on this model (most frames: nothing)
   const pace = stage.pace(now); perf.setPace(pace.capFps, pace.lowered); // 三人同框别卡: an idle extra draws at 30 and one tier lower
   if (!perf.admit(now, busyNow(now))) return; // step 1B: the quiet rate and the tier's cap skip ticks; anything that moves draws this very tick
   const raw = lastFrame ? (now - lastFrame) / 1000 : 0;
@@ -393,7 +398,7 @@ function tick(now: number): void {
     peekFrame(raw);
     catching.refresh(); // she may move under a still cursor
     const spot = headSpot(), win = { width: innerWidth, height: innerHeight }, seen = presence > 0.5;
-    bubble.place(spot, win, seen); said.place(spot, win, seen); lights.place(spot, win, seen); // Step 2: beside her head, whole reply, the user's line, the senses light
+    bubble.place(spot, win, seen); said.place(spot, win, seen); lights.place(spot, win, seen); emoji.place(spot, win, seen); // Step 2: beside her head, whole reply, the user's line, the senses light
     shownReport.observe(bubble.state()); her.shown(bubble.state(), speakingNow); // read-aloud: what this frame paints, sent at the next frame; her speaking accents
     if (debug.visible && current) {
       debug.update(figure.placement.xM * UNITS_PER_M, -figure.placement.depthM * UNITS_PER_M, overlayText(figure, framing.world(current.world), meter, perf, frameLog, { fps, toggles, roundTrips, clicks, interactive: toggle.interactive }));
@@ -427,6 +432,8 @@ function figureNow(): UnboundFigure | null { return figure; }
   api.onSaid(text => { if (typeof text === 'string') { said.show(text); her.userSaid(); } else if (typeof text?.notice === 'string') said.showNotice(text.notice); }); // I-159 D: the entry's one line (what was turned on)
   api.onTyping(command => { if (command?.type === 'where' && typeof command.id === 'string') void api.anchor({ id: command.id, head: headSpot() }).catch(() => {}); });
   api.onSenses(senses => lights.set(senses ?? null));
+  api.onEmoji(value => emoji.receive(value));
+  softReporter.connect(report => api.softReport(report)); api.onSoftTry(request => softReporter.answer(request, figure)); // 「软软的」 page (no event, no reward)
   api.onFillerMouth(shape => { fillerNow = sanitizeFillerShape(shape); mouth?.fillerSound(fillerNow); }); // 2026-11-20: her short sounds in a call move her mouth too
   api.onSpeaking(on => { speakingNow = on === true; mouth?.speaking(speakingNow); bubble.voiceSounding(speakingNow); }); // read-aloud: a finished bubble waits while she reads it
   const newer = (next: UnboundScene) => { const shown = sceneNow(); return !shown || next.revision >= shown.revision; };

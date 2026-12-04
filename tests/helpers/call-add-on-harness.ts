@@ -18,6 +18,12 @@ import { DEFAULT_SETTINGS } from '../../shared/foundation/defaults';
 import type { VoiceConversationEvent } from '../../shared/voice/voice-conversation';
 import type { HeldKind, InterruptBy } from '../../shared/behaviors/interrupt/judge';
 import { fakeClaudeStream } from './fake-claude-stream';
+import type { ClaudeTimingObserver } from '../../electron/brain/claude-session';
+import { longChatHistory } from '../../electron/brain/long-chat/host';
+import { LONG_CHAT_KNOBS } from '../../shared/behaviors/long-chat/knobs';
+import { recordReplyCut } from '../../electron/brain/speech-beats/cuts';
+import type { MemoryScope } from '../../shared/memory';
+import type { CutRecord } from '../../shared/foundation/reply-cut';
 
 const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch { return false; } };
 /**
@@ -80,7 +86,15 @@ export interface CallWorld {
   records(): any[];
 }
 
-export async function callWorld(run: (w: CallWorld) => Promise<void>): Promise<void> {
+/**
+ * Options (2026-12-01, docs/claude/2026-12-01-call-cold-turns.md): `longChat` gives the host the app's I-134 window (her archive, read
+ * through the companion's cut-marked window, electron/wiring/senses-voice-input-wiring.ts) and files a barge-in's cut record the app's way
+ * (recordReplyCut); `chatLog` / `timing` see the persistent chat's close lines and each turn's process kind; `turnNote` is the call's
+ * private line for the next utterance (in the app VoiceCallHost.turnNote: the I-204 cut note after a barge-in).
+ */
+export interface CallWorldOptions { longChat?: boolean; chatLog?: (line: string) => void; timing?: ClaudeTimingObserver; turnNote?: () => string; /** false: no longChatCurrent port (the build before 2026-12-01). */ lead?: boolean }
+
+export async function callWorld(run: (w: CallWorld) => Promise<void>, options: CallWorldOptions = {}): Promise<void> {
   const directory = await mkdtemp(path.join(os.tmpdir(), 'soft-i197-call-'));
   const claude = await fakeClaudeStream();
   const service = new CompanionService(directory, () => {});
@@ -92,7 +106,8 @@ export async function callWorld(run: (w: CallWorld) => Promise<void>): Promise<v
   service.mood.event = (...args) => { rewards.push(args[0].type); original(...args); };
   const chatTimers = chatProcessTimers();
   const chat = new PersistentClaudeChat({ enabled: true, binary: async () => process.execPath, binaryArgs: [claude.script],
-    provider: () => settings.provider, chattedBefore: () => false, interruptGraceMs: 3000, log: () => {}, timers: chatTimers.timers });
+    provider: () => settings.provider, chattedBefore: () => false, interruptGraceMs: 3000, log: options.chatLog ?? (() => {}), timers: chatTimers.timers,
+    ...(options.timing ? { timing: options.timing } : {}) });
   const events: VoiceConversationEvent[] = [], journal: AddOnJournalRow[] = [], held: { kind: HeldKind; overHer: boolean }[] = [], interrupts: InterruptBy[] = [];
   const read = new Map<string, string>(), cancelled: string[] = [], completed: string[] = [], timers: CallWorld['timers'] = [];
   const media = { voiceInput: true, voiceOwner: 'controls' as const };
@@ -131,6 +146,13 @@ export async function callWorld(run: (w: CallWorld) => Promise<void>): Promise<v
       cancel: id => { cancelled.push(id); if (holding === id) holding = null; },
     },
     addOn,
+    ...(options.longChat ? {
+      longChatHistory: (groupId: string) => longChatHistory({ knobs: { ...LONG_CHAT_KNOBS, enabled: true }, archives: [service.cutMarkedWindow() ?? service.memory], scope: service.currentScope(), turnId: groupId }),
+      cut: (scope: MemoryScope, turnId: string, cut: CutRecord) => { void recordReplyCut(directory, scope, turnId, cut); },
+      ...(options.lead === false ? {} : { longChatCurrent: (groupId: string, text: string) => { const scope = service.currentScope(); return longChatHistory({ knobs: { ...LONG_CHAT_KNOBS, enabled: true },
+        archives: [service.cutMarkedWindow() ?? service.memory], scope, turnId: groupId, current: { content: text, createdAt: service.memory.turnStartedAt(scope, groupId) } })?.at(-1)?.content ?? null; } }),
+    } : {}),
+    ...(options.turnNote ? { turnNote: options.turnNote } : {}),
   });
   const asr: string[] = [];
   const binding = host.open(77, 'controls');

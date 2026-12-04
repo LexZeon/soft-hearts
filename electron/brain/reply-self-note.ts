@@ -10,6 +10,18 @@
 // Quoted words (the text on the user's screen the notes quote, "骗你们的我才不吃香菜呢。") never count, and a full stop inside
 // a quotation does not end the sentence. These helpers depend on the text only, never on how the stream was cut.
 
+/**
+ * A line of Claude Code's own context echoed as her reply (2026-12-01, a call with Mumi: the whole reply was "、Today's date:
+ * December 1, 2026.", shown and read aloud). In a Chinese chat an English line that starts this way is never said to the user;
+ * ReplyDraftGuard counts it as a note to itself (isChineseChatNote), so a reply that is nothing else takes the emptied-reply path.
+ */
+export const CONTEXT_ECHO = /^#?\s*(?:today['’]?s\s+date|current\s?date|the\s+(?:current\s+)?date\s+(?:is|has\s+changed))\b/iu;
+/**
+ * Punctuation that never begins her reply (the same reply began with "、"): only that character goes, as with a stray closer. Not "，":
+ * the guard's own cuts leave a reply that begins with it ("，你来啦。" after a dropped note, tests/reply-draft-guard.test.ts).
+ */
+export const STRAY_LEAD_PUNCT = /、/u;
+
 /** Where the first sentence of such a block can begin (Chinese chat). A one-character first chunk that can begin one waits for the next chunk. */
 export const SELF_NOTE_OPENERS: readonly string[] = ['拿到', '已知', '信息：', '信息:', '分析', '思路'];
 /** The one-character first chunks that wait for the next chunk (the others begin too many ordinary replies). */

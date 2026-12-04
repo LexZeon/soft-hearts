@@ -11,6 +11,7 @@
 import { count, finite, has, round, type JournalTranslate } from '../foundation/journal-fields';
 import { GPU_PROCESS_ENDS, GPU_RESET_EVENTS, type GpuProcessEnd, type GpuResetEvent } from '../foundation/gpu-reset';
 import { HER_LIFE_ACTIVITIES, type HerLifeActivity } from './her-life';
+import { emojiReason, emojiRowFrom, emojiWords, type EmojiRow } from './emoji-journal';
 import { frameTimeFrom, frameTimeReason, frameTimeWords, gpuStartFrom, gpuStartReason, gpuStartWords, type FrameTimeRow, type GpuStartRow } from './smooth-journal';
 
 /**
@@ -115,7 +116,7 @@ const INTERRUPTED_LABEL: Readonly<Record<InterruptedAction, string>> = { kiss: '
 const INTERRUPTED_BY_LABEL: Readonly<Record<(typeof INTERRUPTED_BY)[number], string>> = { pull: '用力拉开', click: '点了她' };
 
 /** The journal entry types of this part, in JOURNAL_TYPES order (shared/memory/journal.ts dispatches by it). */
-export const STAGE_JOURNAL_TYPES = ['her-life', 'motion', 'topmost-fix', 'launch-time', 'mouth-reading', 'gpu-reset', 'close-beat-skipped', 'action-interrupted', 'go-beat', 'place-moved', 'default-place', 'gpu-start', 'frame-time', 'close-beat'] as const;
+export const STAGE_JOURNAL_TYPES = ['her-life', 'motion', 'topmost-fix', 'launch-time', 'mouth-reading', 'gpu-reset', 'close-beat-skipped', 'action-interrupted', 'go-beat', 'place-moved', 'default-place', 'gpu-start', 'frame-time', 'close-beat', 'emoji'] as const;
 
 /** What a caller hands to the writer for this part's types (shared/memory/journal.ts JournalInput joins every part's). */
 export type StageJournalInput =
@@ -152,7 +153,9 @@ export type StageJournalInput =
   | ({ type: 'gpu-start'; characterId: string | null } & GpuStartRow)
   | ({ type: 'frame-time'; characterId: string | null } & FrameTimeRow)
   /** 2026-11-25: a kiss or a hug her reply wrote, once its fate is known: played or not, why not (closed words); never a word of chat. */
-  | { type: 'close-beat'; characterId: string | null; kind: (typeof CLOSE_BEAT_SKIP_KINDS)[number]; outcome: (typeof CLOSE_BEAT_OUTCOMES)[number]; why: CloseBeatJournalWhy | null; arms?: 'still' };
+  | { type: 'close-beat'; characterId: string | null; kind: (typeof CLOSE_BEAT_SKIP_KINDS)[number]; outcome: (typeof CLOSE_BEAT_OUTCOMES)[number]; why: CloseBeatJournalWhy | null; arms?: 'still' }
+  /** 2026-12-01 (docs/claude/2026-12-01-emoji-not-shown.md): every standalone emoji she wanted to send, or you previewed: it showed, or why not. Catalogue ids and closed words. */
+  | ({ type: 'emoji'; characterId: string | null } & EmojiRow);
 
 // ---------------------------------------------------------------- the fixed plain-language reasons
 
@@ -171,6 +174,7 @@ export function stageJournalReason(entry: StageJournalInput): string {
     case 'place-moved': return entry.by === 'go-word' ? '她按回复里写的走到了新的位置' : '她自己换了个地方站';
     case 'gpu-start': return gpuStartReason(entry);
     case 'frame-time': return frameTimeReason();
+    case 'emoji': return emojiReason(entry);
     case 'default-place': return entry.action === 'keep' ? '她把站的地方记成了你给她定的出场位置' : '她清掉了你给她定的出场位置';
     case 'close-beat': if (entry.outcome === 'played') return entry.kind === 'kiss' ? '她回复里写的亲亲，亲到了' : '她回复里写的抱抱，抱到了';
       return entry.kind === 'kiss' ? '她回复里写的亲亲，没亲成' : '她回复里写的抱抱，没抱成';
@@ -260,6 +264,7 @@ export function buildStageJournalEntry(type: string, v: Record<string, unknown>,
       break;
     case 'gpu-start': { const row = gpuStartFrom(v); if (!row) return null; body = { type, characterId, ...row }; break; }
     case 'frame-time': { const row = frameTimeFrom(v); if (!row) return null; body = { type, characterId, ...row }; break; }
+    case 'emoji': { const row = emojiRowFrom(v); if (!row) return null; body = { type, characterId, ...row }; break; }
     case 'default-place':
       if (!has(DEFAULT_PLACE_ACTIONS, v.action) || !has(DEFAULT_PLACE_OUTCOMES, v.outcome)) return null;
       body = { type, characterId, action: v.action, outcome: v.outcome };
@@ -304,6 +309,7 @@ export function describeStageJournalEntry(entry: StageJournalInput, reason: stri
     case 'place-moved': body = tr('{0}：{1}，{2}（走了 {3} 米）', reason, tr(PLACE_SIDE_LABEL[entry.side]), tr(PLACE_RANGE_LABEL[entry.range]), String(entry.metres)); break;
     case 'gpu-start': body = gpuStartWords(entry, reason, tr); break;
     case 'frame-time': body = frameTimeWords(entry, reason, tr); break;
+    case 'emoji': body = emojiWords(entry, reason, tr); break;
     case 'default-place': body = tr('{0}（{1}）', reason, tr(DEFAULT_PLACE_OUTCOME_LABEL[entry.outcome])); break;
     case 'action-interrupted': body = tr('{0}：{1}（{2}）', reason, tr(INTERRUPTED_LABEL[entry.action]), tr(INTERRUPTED_BY_LABEL[entry.by])); break;
     case 'mouth-reading': body = tr('{0}：{1}', reason, entry.sentences.map(s => tr(s.floor ? '{0} {1}（托底）' : s.ceiling ? '{0} {1}（封顶）' : '{0} {1}', tr(MOUTH_WORD_LABEL[s.word]), s.peak.toFixed(2))).join(tr('、'))); break;

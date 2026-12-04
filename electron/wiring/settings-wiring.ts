@@ -10,7 +10,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { app, dialog, safeStorage, screen, type BrowserWindow } from 'electron';
 import path from 'node:path';
-import { setUiLanguage, t } from '../../shared/foundation/ui-language';
+import { setShortcutPlatform, setUiLanguage, t } from '../../shared/foundation/ui-language';
 import { DEFAULT_SETTINGS } from '../../shared/settings';
 import { compileCharacterPersona } from '../../shared/cards';
 import type { AppSettings } from '../../shared/contracts';
@@ -27,6 +27,9 @@ import { memoryProviderScope } from '../foundation/memory-provider-scope';
 import type { PartIpc } from './ipc-wiring';
 import { stepAs, type PartHandle } from './parts-wiring';
 import { broadcast, windows } from './shell-wiring';
+import { showTheme } from './theme-wiring';
+import { setHeadRhythmChannel } from '../foundation/head-rhythm';
+import { currentChannel } from './channel-gates-wiring';
 import { wireChatModelFallback } from './chat-model-fallback-wiring';
 import type { SensesProvides } from './senses-wiring';
 import type { VoiceProvides } from './voice-wiring';
@@ -93,9 +96,12 @@ export let uiLanguage: UiLanguageStore;
 
 /** Ready-chain step (设置): the interface language, right after the settings load and before the cards (an English interface starts with English Gene). */
 export async function startUiLanguage(store: SettingsStore): Promise<void> {
+  showTheme(store.current); // I-264 「外观」: before any window exists, so every one opens in the chosen theme
+  setHeadRhythmChannel(currentChannel()); // I-269 「待着时头动得多少」: what nothing chosen means in this install
   uiLanguage = new UiLanguageStore(path.join(store.directory, 'ui-language-settings.json'), app.getLocale());
   await applyFirstLanguageHint(app.getAppPath(), store.directory, uiLanguage); // I-219: a first-install language choice becomes the saved preference, once
   setUiLanguage((await uiLanguage.load()).language);
+  setShortcutPlatform(process.platform); // I-272: ⌃⌥ in the copy on macOS; nothing changes elsewhere
   // L-02 #2: a settings.json this run could not read was set aside or left alone (electron/settings/unreadable-settings.ts): say so once.
   tellUnreadableSettings(store, t, notice => { void dialog.showMessageBox({ type: 'warning', title: `soft hearts · ${notice.title}`,
     message: notice.title, detail: notice.detail, buttons: [t('知道了')], noLink: true }).catch(() => {}); });
@@ -390,6 +396,7 @@ export function wireSettings(needs: SettingsNeeds): PartHandle<SettingsProvides>
       companionReadoutVolumeRevision++;
     companionReadoutVolumeObserved = s.voice.volume;
     companionCommands?.refresh();
+    showTheme(s); // I-264 「外观」: every open window follows at once
     for (const step of syncSteps) step(s, exclude); // each part's reaction, in the order electron/main.ts gave (wireSettingsSync)
   }
   function fitSettingsScale(settings: AppSettings): AppSettings {

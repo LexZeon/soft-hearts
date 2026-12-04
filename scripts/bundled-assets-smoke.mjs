@@ -1,3 +1,4 @@
+import { closeElectron } from "./lib/electron-cleanup.mjs";
 import assert from "node:assert/strict";
 import { navigateControlPage } from "./lib/control-navigation.mjs";
 import { createClaudeIsolation } from "./lib/claude-smoke-fixture.mjs";
@@ -280,7 +281,7 @@ try {
     }, optionalModel);
     await modelReady();
     assert.deepEqual(await remoteAttempts(), []);
-    await instance.close();
+    if (!(await closeElectron(instance)).closed) throw new Error('the app did not close for the restart');
     instance = null;
     await launch();
     await modelReady();
@@ -320,5 +321,5 @@ try {
   throw error;
 } finally {
   await writeFile(path.join(output, "report.json"), JSON.stringify(report ?? { status: "FAILED", phase, checked, errors }, null, 2));
-  if (instance) await instance.close();
+  const shut = await closeElectron(instance); if (!shut.closed) { process.exitCode = 1; console.error(`close: ${shut.error}`); }
 }

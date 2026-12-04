@@ -29,7 +29,7 @@ import { runtime, systemAudioInput } from './senses-wiring';
 import { petUI } from './pet-window-wiring';
 import { bubbleFollow } from './bubble-follow-wiring'; // I-165
 import { overHerHeld } from './user-attention-wiring'; // I-189 #2
-import { callBarState, foldCallWaiting } from './window-controls-wiring'; // I-259 step 1
+import { callBarState } from './window-controls-wiring'; // I-259 step 1
 export const voiceUiGroups = new Map<string, { epoch: string; seq: number; message: ChatMessage; node: HTMLElement }>();
 export let voiceContinuationStatus: VoiceContinuationStatus | null = null;
 export const voiceReplyIds = new Set<string>();
@@ -69,7 +69,7 @@ export async function startVoiceInput(): Promise<void> {
   wirePushToTalk(window, () => mediaInput);
   callControls = new CallControls({ windowKind, api: window.desktop, audio: windowAudio, voice: () => settings.voice, media: () => mediaInput,
     replyBusy: () => voicePlaybackActive || speechPreparing, mouth: shape => fillerMouth(shape), notify,
-    askDevices: devices => window.desktop.callDevicesAsk(devices), onBarState: callBarState, foldWaiting: foldCallWaiting }); // I-259: the new talk bar // I-177 batch 2: Claude's judgement of a new device set (host: electron/voice/call-device-judge.ts)
+    askDevices: devices => window.desktop.callDevicesAsk(devices), onBarState: callBarState }); // I-259: the new talk bar // I-177 batch 2: Claude's judgement of a new device set (host: electron/voice/call-device-judge.ts)
   void callControls.init($('voice-action-slot'));
   if (!isPet) mountCallDevicesPanel(document.getElementById('providers-voice'), callControls.advisor, message => notify(message), sinkSupported()); // I-177: the two priority lists (batch 2: the output one routes her voice) // no-pet-ok: isPet is the window-kind flag
   window.desktop.onVoiceConversation(receiveVoiceConversation);

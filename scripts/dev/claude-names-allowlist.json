@@ -66,6 +66,11 @@
    "class": "t-call",
    "why": "the string is the key of a t()/tr() call: the English dictionary is keyed by this exact text, and t() swaps the name itself"
   },
+  "shared/foundation/ui-copy.panel.en.ts": {
+   "count": 18,
+   "class": "t-dictionary",
+   "why": "English dictionary keyed by the Chinese source text; t() swaps the name when the screen text is built (shared/foundation/ui-language.ts)"
+  },
   "shared/foundation/ui-copy.assistant.en.ts": {
    "count": 10,
    "class": "t-dictionary",
@@ -308,6 +313,16 @@
   },
   "src/settings/control-navigation-state.ts": {
    "count": 4,
+   "class": "t-window",
+   "why": "window text that reaches the screen through uiText()/t()/uiHtml(), which swap the name"
+  },
+  "src/settings/home.ts": {
+   "count": 5,
+   "class": "t-window",
+   "why": "window text that reaches the screen through uiText()/t()/uiHtml(), which swap the name"
+  },
+  "src/settings/panel-registry.ts": {
+   "count": 5,
    "class": "t-window",
    "why": "window text that reaches the screen through uiText()/t()/uiHtml(), which swap the name"
   },

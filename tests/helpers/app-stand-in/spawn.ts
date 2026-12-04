@@ -58,7 +58,9 @@ export async function runStandIn(options: { failPart?: string; methods?: readonl
     child.stderr.on('data', chunk => { err += chunk; });
     const code = await new Promise<number | null>(resolve => {
       const timer = setTimeout(() => { child.kill(); resolve(null); }, STAND_IN_DEADLINE_MS);
-      child.on('exit', value => { clearTimeout(timer); resolve(value); });
+      // 'close', not 'exit': 'close' comes after stdout is drained. On macOS a pipe holds less, and at 'exit' the long report line was
+      // still cut (JSON ended at 44883 characters, I-272).
+      child.on('close', value => { clearTimeout(timer); resolve(value); });
     });
     const line = out.split(/\r?\n/).find(text => text.startsWith('STAND-IN-REPORT '));
     if (!line) throw new Error(`the stand-in app printed no report (exit ${code}): ${(err || out).slice(-1500)}`);

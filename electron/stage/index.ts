@@ -10,6 +10,8 @@ export { initialPetPosition } from './pet-placement';
 export { fittedPetScale, petRecovery, petViewSettings, scaledPetBounds, sizedPetBounds } from './pet-view';
 export { applyPetTopmost, PET_TOPMOST_LEVEL, PetTopmostGuard, raisePet } from './pet-topmost'; // no-pet-ok: the existing module and names (raisePet added for I-199)
 export { PetWindowDrag } from './pet-window-drag';
+export { floatingWindowOptions, joinEverySpace } from './mac-window'; // I-272: her windows on macOS (panels on every Space); nothing elsewhere
+export { companionWindowOptions } from './companion-window';
 export { PetPointerInput } from './pet-pointer-input';
 export { applyPetWindowSettings, keepPetInWorkArea } from './pet-window-settings';
 export { PetPresentation } from './pet-restore';

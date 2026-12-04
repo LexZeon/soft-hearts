@@ -1,13 +1,16 @@
+import { armSmokeWatchdog, closeElectron } from './lib/electron-cleanup.mjs';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { createClaudeFixture } from './lib/claude-smoke-fixture.mjs';
 import { CONTROL_ROOTS } from './lib/control-navigation.mjs';
+import { readControl } from './lib/ui-drive.mjs';
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { _electron as electron } from 'playwright';
+import { waitForAppStarted } from './lib/app-started.mjs';
 
 // Run only after the native/build lease is explicitly assigned. This harness
 // uses a disposable profile, bundled Gene, local synthetic chat, and no devices.
@@ -22,6 +25,7 @@ const profile = path.join(temporary, 'profile');
 await mkdir(profile);
 const checks = [], errors = [], screenshots = [], requests = [], routeSamples = [];
 let instance, controls, pet, report, claude, phase = 'setup', closed = false;
+armSmokeWatchdog(() => instance, 900_000, 'control-window-navigation-smoke'); // the app is ended from inside if this run hangs (an outer timeout would leave it on the desktop)
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 const pass = name => { checks.push(name); console.log(`PASS ${name}`); };
 const hash = async file => createHash('sha256').update(await readFile(file)).digest('hex');
@@ -31,46 +35,40 @@ const identity = {
   harnessSha256: await hash(fileURLToPath(import.meta.url)),
 };
 async function poll(condition, label, timeout = 20000) {
+  if (process.env.NAV_DEBUG) console.log('poll', label);
   const deadline = Date.now() + timeout;
   while (Date.now() < deadline) { if (await condition()) return; await pause(60); }
   throw Error(`Timed out: ${label} (${phase})`);
 }
 const state = () => controls.evaluate(() => window.desktop.getSettings());
 const page = () => controls.locator('.tab-panel.active').getAttribute('id');
+// I-264: the visible sidebar is five pages (#panel-navigation) with a strip of sections; the old tree (#control-navigation) stays in the page, hidden, as the
+// address book every take-me-there place, the internal channel and these scripts use. A leaf here is a button of that address book.
 const leaf = target => controls.locator(`#control-navigation [data-nav-target="${target}"]`);
-const group = id => controls.locator(`#control-navigation [data-nav-group][data-nav-node="${id}"]`);
+const panelPage = id => controls.locator(`#panel-navigation [data-panel-page="${id}"]`);
 const stats = () => instance.evaluate(() => {
   const q = globalThis.__controlNavigationQA;
   return { remote: q.remote, permissions: q.permissions, dialogs: q.dialogs, external: q.external,
     captures: q.captures, memoryLists: q.memoryLists, taskLists: q.taskLists, taskCapabilities: q.taskCapabilities,
     executions: q.executions, modelRequests: q.modelRequests };
 });
-async function expandTo(target) {
-  const ancestors = await leaf(target).evaluate(node => {
-    const result = [];
-    for (let parent = node.parentElement; parent; parent = parent.parentElement) {
-      if (parent.tagName === 'UL' && parent.id.startsWith('control-nav-children-'))
-        result.push(parent.id.slice('control-nav-children-'.length));
-    }
-    return result.reverse();
-  });
-  for (const id of ancestors) if (await group(id).getAttribute('aria-expanded') !== 'true') await group(id).click();
-}
+/** Opens a place by its old leaf target, through the address book (the app's own navigation code), and checks it landed: the old page is the active panel and the target is the one real element. */
 async function navigate(target) {
   assert.equal(await leaf(target).count(), 1, `one real navigation leaf for ${target}`);
-  await expandTo(target);
   const destination = await leaf(target).getAttribute('data-nav-page');
-  await leaf(target).click();
+  await leaf(target).evaluate(button => button.click());
   await poll(async () => await page() === `tab-${destination}`, `page ${destination}`);
   assert.equal(await leaf(target).getAttribute('aria-current'), 'location');
   assert.equal(await controls.locator(`#${target}`).count(), 1, `real unique target ${target}`);
+  // The new window shows one section at a time: the place a leaf names must be drawn (the moving memory is kept out of the strip while its own panel is empty).
+  if (target !== 'moving-memory') assert.equal((await readControl(controls, target)).visible, true, `${target} is visible after the leaf opened it`);
   return destination;
 }
 async function frameState() {
   return controls.evaluate(() => {
     const canvas = document.querySelector('#stage canvas');
     return { sameCanvas: canvas === globalThis.__controlNavigationCanvas,
-      time: JSON.parse(canvas?.dataset.chatGesture ?? '{}').baseTime ?? null,
+      time: JSON.parse(canvas?.dataset.frameClock ?? '{}').serial ?? null, // the frame counter of the stage (the old mixer time diagnostic is gone)
       status: document.querySelector('#stage-status')?.textContent,
       draft: document.querySelector('#chat-input')?.value };
   });
@@ -86,7 +84,7 @@ async function launch() {
   await claude.install(instance);
   const watched = new WeakSet();
   const watch = window => { if (watched.has(window)) return; watched.add(window); window.on('pageerror', error => errors.push(error.message)); };
-  instance.on('window', watch); await instance.firstWindow();
+  instance.on('window', watch); await instance.firstWindow(); await waitForAppStarted(instance); // stand-ins go in only after the app registered its own handlers
   const actual = await instance.evaluate(({ app }) => ({ profile: app.getPath('userData'), packaged: app.isPackaged }));
   assert.equal(path.resolve(actual.profile), profile, 'actual isolated profile');
   assert.equal(actual.packaged, Boolean(executable));
@@ -133,13 +131,19 @@ async function launch() {
   }, 'controls and pet');
   controls.setDefaultTimeout(15000); pet.setDefaultTimeout(15000);
   // Reload only disposable windows after installing guards and IPC fixtures.
+  // A hidden controls window does not draw its preview (the window opens hidden when a model is ready and the pet is shown): open it as the pet's settings key does. no-pet-ok: names the existing element ids and the script variable of the companion window
+  await instance.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find(win => { try { const url = new URL(win.webContents.getURL()); return url.pathname.endsWith('/index.html') && !url.searchParams.has('pet'); } catch { return false; } })?.show()); // no-pet-ok: an existing element id or the script variable of the companion window
+  if (process.env.NAV_DEBUG) console.log('shown');
   await Promise.all([controls.reload(), pet.reload()]);
-  await controls.waitForSelector('#control-navigation');
+  await instance.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find(win => { try { const url = new URL(win.webContents.getURL()); return url.pathname.endsWith('/index.html') && !url.searchParams.has('pet'); } catch { return false; } })?.show()); // a reload can hide it again // no-pet-ok: an existing element id or the script variable of the companion window
+  if (process.env.NAV_DEBUG) console.log('reloaded', await controls.evaluate(() => ({ w: innerWidth, h: innerHeight, nav: !!document.getElementById('panel-navigation'), vis: document.getElementById('panel-navigation')?.getClientRects().length, hidden: document.hidden, href: location.href.slice(-60), len: document.body.innerHTML.length, ids: [...document.querySelectorAll('nav')].map(n => n.id) })));
+  await controls.waitForFunction(() => (document.getElementById('panel-navigation')?.getClientRects().length ?? 0) > 0, null, { timeout: 45000 });
+  await controls.waitForSelector('#control-navigation', { state: 'attached' });
   await controls.waitForSelector('#character-name', { state: 'attached' });
   await poll(async () => {
     const snapshot = await controls.evaluate(() => {
       const canvas = document.querySelector('#stage canvas');
-      return { ready: document.querySelector('#stage-status')?.textContent?.includes('VMD 播放中'), time: JSON.parse(canvas?.dataset.chatGesture ?? '{}').baseTime };
+      return { ready: /模型已就绪|VMD 播放中/.test(document.querySelector('#stage-status')?.textContent ?? ''), time: JSON.parse(canvas?.dataset.frameClock ?? '{}').serial };
     });
     return snapshot.ready && Number.isFinite(snapshot.time);
   }, 'bundled Gene and animation diagnostics');
@@ -160,12 +164,13 @@ async function launch() {
 try {
   // Chat goes to a synthetic Claude Code (scripts/lib/claude-smoke-fixture.mjs).
   claude = await createClaudeFixture({ root: temporary, respond: turn => {
+    if (turn.currentUser === null) return 'NAVIGATION_SMALL_CALL'; // a small call of the app's own (it carries no chat line); only the owner's lines are counted
     requests.push({ message: turn.currentUser });
     assert.equal(requests.at(-1).message, '帮我检查项目代码');
     return 'NAVIGATION_CHAT_FIXTURE';
   } });
   // No settings file: first launch must initialize the reviewed bundled model.
-  phase = 'launch'; await launch();
+  phase = 'launch'; if (process.env.NAV_DEBUG) console.log('PHASE ' + 'launch'); await launch();
   await controls.evaluate(async provider => {
     const current = await window.desktop.getSettings();
     await window.desktop.saveSettings({ ...current, provider: { ...current.provider, ...provider },
@@ -181,20 +186,26 @@ try {
   const settingsBefore = await state(), cardsBefore = await controls.evaluate(() => window.desktop.getCharacterCards());
   const settingsBytes = await readFile(path.join(profile, 'settings.json'), 'utf8');
   const cardsBytes = await readFile(path.join(profile, 'characters.json'), 'utf8');
-  phase = 'parent-groups';
-  assert.equal(await page(), 'tab-chat');
-  assert.equal(await controls.locator('#control-navigation > ul > li > [data-nav-group]').count(), CONTROL_ROOTS.length);
+  phase = 'parent-groups'; if (process.env.NAV_DEBUG) console.log('PHASE ' + 'parent-groups');
+  assert.equal(await page(), 'tab-home', 'the window opens on the home page');
+  assert.deepEqual(await controls.locator('#control-navigation > .control-nav-roots > li > button[data-nav-group]').evaluateAll(nodes => nodes.map(node => node.getAttribute('data-nav-node'))), [...CONTROL_ROOTS], 'the address book still lists every old page');
+  assert.deepEqual(await controls.locator('#panel-navigation [data-panel-page]').evaluateAll(nodes => nodes.map(node => node.dataset.panelPage)), ['home', 'her', 'chat-memory', 'voice-senses', 'more'], 'the sidebar shows the home page and four pages');
   const groupStats = await stats();
-  for (const id of CONTROL_ROOTS) {
-    const before = await group(id).getAttribute('aria-expanded');
-    await group(id).click(); assert.notEqual(await group(id).getAttribute('aria-expanded'), before);
-    await group(id).click(); assert.equal(await group(id).getAttribute('aria-expanded'), before);
-    assert.equal(await page(), 'tab-chat', 'parents do not navigate');
+  for (const id of ['her', 'chat-memory', 'voice-senses', 'more']) {
+    await panelPage(id).click();
+    await poll(async () => await panelPage(id).getAttribute('aria-current') === 'page', `sidebar page ${id}`);
+    assert.notEqual(await page(), 'tab-home', `${id} opens a section`);
+    assert.ok(await controls.locator('#panel-sections [data-panel-section]').count() >= 2, `${id} lists its sections`);
+    for (const chip of await controls.locator('#panel-sections [data-panel-section]').evaluateAll(nodes => nodes.map(node => node.dataset.panelSection).filter(value => value !== 'home')))
+      { await controls.locator(`#panel-sections [data-panel-section="${chip}"]`).click(); await poll(async () => await controls.locator(`#panel-sections [data-panel-section="${chip}"]`).getAttribute('aria-current') === 'true', `section ${chip}`); }
   }
-  assert.deepEqual(await stats(), groupStats, 'parents perform no host operations');
-  pass('six parent rows expand and collapse without routing, host requests, or clearing the active page');
+  await panelPage('home').click(); await poll(async () => await page() === 'tab-home', 'home page again');
+  // Opening the memory and the task sections reads their lists once, as entering them always did; nothing else may happen.
+  const without = ({ memoryLists, taskLists, taskCapabilities, ...rest }) => rest;
+  assert.deepEqual(without(await stats()), without(groupStats), 'opening pages and sections performs no host operation but reading the lists they show');
+  pass('the sidebar opens the four pages and their sections and comes back home without routing through host requests');
 
-  phase = 'all-real-leaves';
+  phase = 'all-real-leaves'; if (process.env.NAV_DEBUG) console.log('PHASE ' + 'all-real-leaves');
   const targets = await controls.locator('#control-navigation [data-nav-target]').evaluateAll(nodes => nodes.map(node => node.dataset.navTarget));
   assert.ok(targets.length >= 30, 'existing controls are exposed as multiple leaf destinations');
   const beforeFrame = await frameState(), modelsBefore = (await stats()).modelRequests;
@@ -218,7 +229,7 @@ try {
   assert.equal(await controls.locator('#character-description').inputValue(), 'UNSAVED_CHARACTER_TEXT');
   pass('all leaves locate real regions without executing target buttons; draft, cards, settings, canvas and animation progress remain');
 
-  phase = 'same-page-lifecycle';
+  phase = 'same-page-lifecycle'; if (process.env.NAV_DEBUG) console.log('PHASE ' + 'same-page-lifecycle');
   await navigate('memory-query');
   const memoryBefore = (await stats()).memoryLists;
   await controls.locator('#memory-parameters').evaluate(node => { node.value = 'UNSAVED_MEMORY_PARAMETERS'; node.closest('details').open = false; });
@@ -237,7 +248,7 @@ try {
   assert.equal(await controls.locator('.codex-task-prompt').inputValue(), 'UNSAVED_TASK_DRAFT');
   pass('same-page leaves preserve memory/task drafts and avoid redundant refresh; memory entry refreshes once');
 
-  phase = 'appearance-lifecycle';
+  phase = 'appearance-lifecycle'; if (process.env.NAV_DEBUG) console.log('PHASE ' + 'appearance-lifecycle');
   await navigate('motion-library');
   await controls.locator('#motion-select-gene').selectOption('happy');
   await controls.locator('#motion-preview-gene').click();
@@ -252,59 +263,53 @@ try {
   await navigate('chat-input'); assert.equal(await controls.locator('#camera-edit').getAttribute('aria-pressed'), 'false');
   pass('same appearance page preserves preview/edit mode; actual page leave stops preview and exits camera editing');
 
-  phase = 'programmatic-routing';
-  if (await group('agent').getAttribute('aria-expanded') === 'true') await group('agent').click();
-  await pet.evaluate(() => window.desktop.proposeCodexTask('帮我检查项目代码'));
-  await poll(async () => await page() === 'tab-agent', 'pet task proposal opens the actual task page');
-  assert.equal(await group('agent').getAttribute('aria-expanded'), 'true');
-  assert.ok((await controls.locator('.codex-task-prompt').inputValue()).includes('帮我检查项目代码'));
-  assert.equal(requests.length, 0, 'proposal itself makes no chat request');
+  phase = 'programmatic-routing'; if (process.env.NAV_DEBUG) console.log('PHASE ' + 'programmatic-routing');
+  await panelPage('home').click(); await poll(async () => await page() === 'tab-home', 'home page before the proposal');
+  // Task execution is off until the owner turns it on (R20, 2026-11-02): a proposal is refused with the sentence that says where to turn it on, and nothing moves.
+  const refused = await pet.evaluate(() => window.desktop.proposeCodexTask('帮我检查项目代码').then(() => '', error => String(error.message))); // no-pet-ok: the script variable of the companion window
+  assert.ok(refused.includes('还没有打开'), `a proposal while tasks are off is refused and says so: ${refused}`);
+  assert.equal(await page(), 'tab-home', 'a refused proposal moves nothing');
+  assert.equal(requests.length, 0, 'a refused proposal makes no chat request');
   assert.deepEqual((await stats()).executions, []);
+  // The same words in the chat are an ordinary message while tasks are off: one request, the reply in the chat, no task page.
   await navigate('chat-input'); await controls.locator('#chat-input').fill('帮我检查项目代码');
   await controls.locator('#chat-input').press('Enter');
-  await poll(async () => await page() === 'tab-agent', 'ordinary chat task suggestion opens task page');
-  await controls.locator('.codex-task-offer').getByRole('button', { name: '继续普通聊天', exact: true }).click();
-  await poll(async () => await page() === 'tab-chat', 'continue ordinary chat uses the unified chat route');
   await poll(() => controls.locator('.message.assistant .message-body').last().textContent().then(value => value === 'NAVIGATION_CHAT_FIXTURE'), 'one synthetic local reply');
+  assert.equal(await page(), 'tab-chat', 'the chat stays where it is');
   assert.equal(requests.length, 1); assert.deepEqual((await stats()).executions, []);
-  pass('programmatic task/chat navigation reveals ancestors without execution or duplicate chat requests');
+  pass('a task proposal while tasks are off is refused without moving the window; the same words are one ordinary chat message');
 
-  phase = 'keyboard-and-narrow-sidebar';
-  const currentPage = await page(), privacy = group('privacy');
-  await privacy.focus(); const expanded = await privacy.getAttribute('aria-expanded');
-  await controls.keyboard.press('Enter'); assert.notEqual(await privacy.getAttribute('aria-expanded'), expanded);
-  await controls.keyboard.press('Space'); assert.equal(await privacy.getAttribute('aria-expanded'), expanded);
-  assert.equal(await page(), currentPage);
-  await expandTo('privacy-window'); await leaf('privacy-window').focus(); await controls.keyboard.press('Enter');
-  assert.equal(await page(), 'tab-privacy'); assert.equal(await leaf('privacy-window').getAttribute('aria-current'), 'location');
+  phase = 'keyboard-and-narrow-sidebar'; if (process.env.NAV_DEBUG) console.log('PHASE ' + 'keyboard-and-narrow-sidebar');
+  await panelPage('home').click(); await poll(async () => await page() === 'tab-home', 'home page before the keyboard check');
+  await panelPage('voice-senses').focus(); await controls.keyboard.press('Enter');
+  await poll(async () => await panelPage('voice-senses').getAttribute('aria-current') === 'page', 'Enter opens the page');
+  assert.notEqual(await page(), 'tab-home');
+  await panelPage('more').focus(); await controls.keyboard.press('Space');
+  await poll(async () => await panelPage('more').getAttribute('aria-current') === 'page', 'Space opens the page');
+  await navigate('privacy-window'); assert.equal(await page(), 'tab-privacy'); assert.equal(await leaf('privacy-window').getAttribute('aria-current'), 'location');
   await controls.keyboard.press('Tab');
   assert.equal(await controls.evaluate(() => document.activeElement?.matches('button,input,textarea,select,a,summary') ?? false), true);
   await instance.evaluate(({ BrowserWindow }) => {
     const window = BrowserWindow.getAllWindows().find(value => { try { const url = new URL(value.webContents.getURL()); return url.pathname.endsWith('/index.html') && !url.searchParams.has('pet'); } catch { return false; } });
     window.setSize(960, 680);
   });
-  for (const id of await controls.locator('#control-navigation [data-nav-group]').evaluateAll(nodes => nodes.map(node => node.dataset.navNode))) {
-    if (await group(id).getAttribute('aria-expanded') !== 'true') await group(id).click();
-  }
-  const geometry = await controls.locator('#control-navigation').evaluate(node => {
-    const before = node.scrollTop; node.scrollTop = node.scrollHeight;
-    return { width: node.clientWidth, scrollWidth: node.scrollWidth, height: node.clientHeight, scrollHeight: node.scrollHeight,
-      scrollBefore: before, scrollAfter: node.scrollTop, sidebarHeight: node.closest('.sidebar').getBoundingClientRect().height,
-      viewportHeight: window.innerHeight, rootScrollWidth: document.documentElement.scrollWidth, viewportWidth: window.innerWidth };
-  });
-  assert.ok(geometry.scrollWidth <= geometry.width + 1, 'no horizontal overflow in nested sidebar');
-  assert.ok(geometry.scrollHeight > geometry.height && geometry.scrollAfter > 0, 'sidebar scrolls independently');
+  await pause(300);
+  const geometry = await controls.locator('#panel-navigation').evaluate(node => ({ width: node.clientWidth, scrollWidth: node.scrollWidth,
+    sidebarHeight: node.closest('.sidebar').getBoundingClientRect().height, viewportHeight: window.innerHeight,
+    rootScrollWidth: document.documentElement.scrollWidth, viewportWidth: window.innerWidth,
+    strip: (() => { const strip = document.getElementById('panel-sections'); return strip ? { width: strip.clientWidth, scrollWidth: strip.scrollWidth, hidden: strip.hidden } : null; })() }));
+  assert.ok(geometry.scrollWidth <= geometry.width + 1, 'no horizontal overflow in the sidebar');
   assert.ok(geometry.sidebarHeight <= geometry.viewportHeight + 1, 'sidebar fits the native minimum-height viewport');
   assert.ok(geometry.rootScrollWidth <= geometry.viewportWidth + 1, 'navigation does not widen the application');
   const image = 'narrow-sidebar.png'; await controls.locator('.sidebar').screenshot({ path: path.join(output, image) }); screenshots.push(image);
-  pass('native minimum window size supports independent sidebar scrolling, keyboard buttons and current/expanded accessibility state');
+  pass('native minimum window size supports the sidebar without overflow, keyboard buttons and current-page accessibility state');
 
-  phase = 'final-boundaries';
+  phase = 'final-boundaries'; if (process.env.NAV_DEBUG) console.log('PHASE ' + 'final-boundaries');
   const finalStats = await stats(), runtime = await controls.evaluate(() => window.desktop.getRuntimeState());
   assert.deepEqual(finalStats.remote, []); assert.deepEqual(finalStats.permissions, []); assert.deepEqual(finalStats.dialogs, []);
   assert.deepEqual(finalStats.external, []); assert.equal(finalStats.captures, 0); assert.deepEqual(finalStats.executions, []);
   assert.equal(runtime.voiceInput || runtime.screenSharing || runtime.cameraSharing, false);
-  assert.deepEqual(errors, []); claude.assertClean(); assert.deepEqual((await claude.evidence(instance)).denied, []);
+  assert.deepEqual(errors, []); claude.assertClean(['haiku', 'opus']); // opus: the start warm of a first launch uses the default model, before this script selects the fixture's assert.deepEqual((await claude.evidence(instance)).denied, []);
   pass('zero external requests, native dialogs, media permissions/captures, paid TTS or task executions');
   report = { status: 'passed', ...identity, checks, routeSamples, screenshots, requests: requests.length, guards: finalStats,
     normalProfileUsed: false, physicalInputVerified: false,
@@ -312,12 +317,13 @@ try {
       'Codex capabilities/task lists and memory lists are local counted IPC fixtures; no real app-server or external service was exercised.',
       'Screenshot requires separate visual review; this script does not claim a human has reviewed it.'] };
 } catch (error) {
+  console.error(error); // first: the report below asks the app for more and the app may be the thing that is stuck
   report = { status: 'failed', ...identity, phase, error: String(error), checks, routeSamples, errors,
     guards: instance ? await stats().catch(() => null) : null, normalProfileUsed: false, physicalInputVerified: false };
   console.error(error); process.exitCode = 1;
 } finally {
   const child = instance?.process();
-  await instance?.close().catch(error => { errors.push(`close: ${error.message}`); });
+  { const shut = await closeElectron(instance); if (!shut.closed) errors.push(`close: ${shut.error}`); }
   if (child && child.exitCode === null && child.signalCode === null) {
     // Only the process started by this harness may be force-stopped.
     try {

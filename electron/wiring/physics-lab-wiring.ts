@@ -10,9 +10,11 @@ import path from 'node:path';
 import type { ModelPhysicsSettings } from '../../shared/stage/model-physics';
 import type { PhysicsLabModel } from '../../shared/stage/physics-lab';
 import type { ModelPhysicsTuning } from '../../shared/stage/physics-tuning';
+import { currentUiLanguage } from '../../shared/foundation/ui-language';
 import { PhysicsLabWindow } from '../stage/physics-lab-window';
 import { labAllowed } from '../stage/physics-lab-guard';
 import { PhysicsTuningStore } from '../stage/physics-tuning-store';
+import { DeformSettingsStore } from '../stage/deform-settings-store';
 import type { PartIpc } from './ipc-wiring';
 import { broadcast } from './shell-wiring';
 import { blushCalibrations } from './mood-wiring';
@@ -22,6 +24,8 @@ import { syncUnbound } from './unbound-wiring';
 import { channelGates, onChannelGatesChanged } from './channel-gates-wiring';
 
 export let physicsTuning: PhysicsTuningStore | null = null;
+/** I-238 + I-256 软层: the app's one set of soft-layer settings (deform-settings.json); the settings page and the lab write this one. */
+export let deformSettings: DeformSettingsStore | null = null;
 let lab: PhysicsLabWindow | null = null;
 /** The last answer for the model the store's settings point at (Unbound reads it synchronously). */
 let cached: { path: string; tuning: ModelPhysicsTuning | null } | null = null;
@@ -38,8 +42,20 @@ function touchSoftFor(tuning: ModelPhysicsTuning | null): { enabled: boolean; st
 export async function startPhysicsTuning(directory: string): Promise<void> {
   physicsTuning = new PhysicsTuningStore(directory);
   await physicsTuning.load();
+  deformSettings = new DeformSettingsStore(directory);
+  await deformSettings.load();
   onChannelGatesChanged(() => void publish()); // the 「碰了才软」 switch in settings reaches the windows like a lab save
 }
+
+/** The soft layer's part of a physics update (`deform`), validated and stored; anything else is the switches' own. */
+export async function acceptDeformSettings(input: unknown): Promise<void> {
+  if (!input || typeof input !== 'object' || !Object.hasOwn(input, 'deform')) return;
+  await deformSettings?.persist((input as { deform: unknown }).deform);
+  deformChanged?.();
+}
+/** The soft layer's settings changed (the model's record of what she can do follows them: soft-link-wiring.ts). */
+let deformChanged: (() => void) | null = null;
+export function setDeformChangedHook(hook: (() => void) | null): void { deformChanged = hook; }
 
 async function currentKey(): Promise<{ path: string; key: string } | null> {
   const model = needs.store.current.model;
@@ -58,7 +74,7 @@ export async function physicsWithTuning(settings: ModelPhysicsSettings): Promise
     tuning = current ? physicsTuning?.get(current.key) ?? null : null;
     cached = current ? { path: current.path, tuning } : null;
   } catch { tuning = null; }
-  return { ...switches, tuning, touchSoft: touchSoftFor(tuning) };
+  return { ...switches, tuning, touchSoft: touchSoftFor(tuning), ...(deformSettings ? { deform: deformSettings.current } : {}) };
 }
 
 /** Synchronous, for Unbound's scene: the switches plus the last known tuning of the model the settings point at. */
@@ -67,7 +83,7 @@ export function physicsForWindows(): ModelPhysicsSettings | undefined {
   if (!settings) return undefined;
   const path = needs?.store.current.model?.path;
   const tuning = cached && cached.path === path ? cached.tuning : null;
-  return { ...settings, ...(tuning ? { tuning } : {}), touchSoft: touchSoftFor(tuning) };
+  return { ...settings, ...(tuning ? { tuning } : {}), touchSoft: touchSoftFor(tuning), ...(deformSettings ? { deform: deformSettings.current } : {}) };
 }
 
 async function publish(): Promise<void> {
@@ -81,7 +97,7 @@ function labModel(): Promise<PhysicsLabModel> {
     const settings = modelPhysicsSettings.current;
     const withTuning = await physicsWithTuning(settings);
     const { tuning: _ignored, ...switches } = settings;
-    return { modelUrl: needs.store.current.model?.url ?? null, settings: switches, tuning: withTuning.tuning };
+    return { modelUrl: needs.store.current.model?.url ?? null, settings: switches, tuning: withTuning.tuning, language: currentUiLanguage(), ...(deformSettings ? { deform: deformSettings.current } : {}) };
   })();
 }
 
@@ -98,6 +114,14 @@ export function registerPhysicsLabHandlers(host: PartIpc['host']): void {
         if (!current || !physicsTuning) throw new Error('没有当前模型，无法保存物理调参。');
         const stored = await physicsTuning.set(current.key, input);
         await publish();
+        return stored;
+      },
+      deform: async input => {
+        labAllowed(!!needs.companion?.mood.isDeveloperMode());
+        if (!deformSettings) throw new Error('软层设置还没有准备好。'); // ui-zh-ok: the developer lab's own error line
+        const stored = await deformSettings.persist(input);
+        broadcast('desk:model-physics-settings', await physicsWithTuning(modelPhysicsSettings.current));
+        syncUnbound(); // the lab itself is not told to load again: its own change
         return stored;
       },
       clear: async () => {

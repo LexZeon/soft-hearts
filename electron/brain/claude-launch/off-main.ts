@@ -51,7 +51,11 @@ function act(message) {
       // What electron/brain/claude.ts terminateClaude did on the main thread: the tree on Windows, a plain kill if it still has not closed.
       if (!entry || entry.closed) return;
       if (process.platform === 'win32' && entry.child.pid) taskkill(entry.child.pid, () => { if (!entry.closed) { try { entry.child.kill(); } catch {} } });
-      else { try { entry.child.kill(); } catch {} }
+      else {
+        // I-272 (macOS, Linux): signals instead of taskkill: SIGTERM (it ends what it started), SIGKILL if it has not closed in 1.5 s.
+        try { entry.child.kill('SIGTERM'); } catch {}
+        setTimeout(() => { if (!entry.closed) { try { entry.child.kill('SIGKILL'); } catch {} } }, 1500).unref();
+      }
       return;
     case 'taskkill': taskkill(Number(message.pid), () => post({ type: 'taskkilled', id })); return;
   }

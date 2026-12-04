@@ -7,6 +7,7 @@ import { MOOD_GUIDE_COMPACT } from '../../../shared/foundation/mood-guide';
 import { isChatGestureIntent } from '../../../shared/actions';
 import { CHAT_ACTION_WORDS, isChatActionWord, type ChatActionWord } from '../../../shared/brain/chat-actions';
 import { parseUserStateField, type UserStateJudgment } from '../../../shared/senses';
+import { emojiFieldSentence, pickedEmoji, type EmojiChoice, type EmojiId, type EmojiManner } from '../../../shared/stage';
 import { chatGestureSentence, type MoodAppraisal } from '../../mood';
 
 /** haiku's fixed system prompt (constant app text). */
@@ -22,6 +23,13 @@ export const SPEAK_ONLY_JUDGE_SYSTEM =
 export const SPEAK_ONLY_USER_STATE_RULE =
   '第六字段user写用户自己此刻的状态：用户这句话明显透露了他累、烦、低落、开心、兴奋，或者从不好的状态缓过来了，就一定要写，例如{"state":"tired","confidence":0.8,"reason":"加班晚了"}；'
   + 'state只能是tired/annoyed/low(情绪低落)/happy/excited/calm(缓过来了)；confidence同样是0到1的把握度，低于0.75的这一项不算；看不出来或拿不准就不写user。';
+
+/**
+ * I-265 (the plan's text approved "可以，做"): whether she sends an emoji after this
+ * line, and which. Asked only while the standalone emoji are on (the ones ticked, the words of the settings page); none offered: not one word
+ * of the prompt changes. Most lines get none.
+ */
+export const speakOnlyEmojiRule = (emoji: readonly JudgeEmoji[], manner?: EmojiManner): string => emojiFieldSentence(emoji, '她', manner);
 
 /**
  * I-098 on, the judge as a second step on the reactions' warm haiku (electron/brain/speak-only/route.ts): that process was started with
@@ -52,6 +60,9 @@ export function personalitySection(persona: string): string | null {
   return null;
 }
 
+/** One emoji the judge may pick: its id and the word the settings page shows for it. */
+export type JudgeEmoji = EmojiChoice;
+
 export interface SpeakOnlyJudgeInput {
   userText: string;
   /** Her reply exactly as shown (after the opening marker and the draft filter). */
@@ -64,6 +75,11 @@ export interface SpeakOnlyJudgeInput {
   fullPersonality?: boolean;
   /** The small actions this turn offers (only the ones this model can do now). */
   actions?: readonly ChatActionWord[];
+  /** I-265: the emoji she may send after this line (none: not asked). */
+  emoji?: readonly JudgeEmoji[];
+  /** I-266: how often, and only in a playful exchange (this call then judges that too); whose lines are counted. */
+  emojiManner?: EmojiManner;
+  characterId?: string;
 }
 
 const escape = (value: unknown) => JSON.stringify(value).replace(/[<>&]/g, c => ({ '<': '\\u003c', '>': '\\u003e', '&': '\\u0026' })[c]!);
@@ -78,7 +94,7 @@ export function speakOnlyJudgePrompt(input: SpeakOnlyJudgeInput): string {
     + '用户工作烦恼应认真关切，可用concern和consider，不能误用offense。回忆旧事不重发旧奖励。没有新变化用neutral和空delta。'
     + `${chatGestureSentence(actions)}gesture仅为她说话时的表演意图，由应用决定是否执行。请求表演开心可选upbeat但不能因此伪造快乐delta；认真或难过的话题优先consider或none。`
     + 'confidence是0到1的把握度；低于0.75的整条会被忽略，所以拿不准时用neutral和空delta，不要用低confidence表达不确定。'
-    + SPEAK_ONLY_USER_STATE_RULE;
+    + SPEAK_ONLY_USER_STATE_RULE + speakOnlyEmojiRule(input.emoji ?? [], input.emojiManner);
   const data = escape({
     persona: (input.fullPersonality ? personalitySection(input.persona) : null) ?? cut(input.persona, SPEAK_ONLY_JUDGE_LIMITS.persona),
     user: cut(input.userText, SPEAK_ONLY_JUDGE_LIMITS.user),
@@ -92,6 +108,8 @@ export interface SpeakOnlyJudgment {
   userState: UserStateJudgment | null;
   /** One of the offered small actions she would do (the appraisal's gesture is then 'none'), else null. */
   chatAction: ChatActionWord | null;
+  /** I-265: the offered emoji it picked, or null (most lines). */
+  emoji: EmojiId | null;
 }
 
 const ALLOWED_KEYS = ['context', 'delta', 'reason', 'confidence', 'gesture', 'user'];
@@ -106,11 +124,12 @@ function objectIn(text: string): unknown {
 
 /**
  * haiku's answer, read with the tail's rules: unknown fields, a context outside the list, a delta key other than D/O/E/N/C or
- * beyond ±6, a confidence below 0.75, a gesture outside the allowed values: the whole answer is ignored (null).
+ * beyond ±6, a confidence below 0.75, a gesture outside the allowed values: the whole answer is ignored (null). `emoji` (I-265) is a field only
+ * while some are offered.
  */
-export function parseSpeakOnlyJudgment(text: string, actions: readonly ChatActionWord[] = []): SpeakOnlyJudgment | null {
+export function parseSpeakOnlyJudgment(text: string, actions: readonly ChatActionWord[] = [], emoji: readonly JudgeEmoji[] = []): SpeakOnlyJudgment | null {
   const raw = objectIn(text) as Record<string, unknown> | null;
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw) || Object.keys(raw).some(key => !ALLOWED_KEYS.includes(key))
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw) || Object.keys(raw).some(key => !ALLOWED_KEYS.includes(key) && !(key === 'emoji' && emoji.length > 0))
     || !(MOOD_CONTEXTS as readonly unknown[]).includes(raw.context) || typeof raw.confidence !== 'number' || !Number.isFinite(raw.confidence)
     || raw.confidence < 0.75 || raw.confidence > 1 || !raw.delta || typeof raw.delta !== 'object' || Array.isArray(raw.delta)
     || (raw.gesture !== undefined && !isChatGestureIntent(raw.gesture) && !isChatActionWord(raw.gesture))) return null;
@@ -126,5 +145,6 @@ export function parseSpeakOnlyJudgment(text: string, actions: readonly ChatActio
       gesture: action ? 'none' : (raw.gesture as MoodAppraisal['gesture']) ?? 'none' },
     userState: parseUserStateField(raw.user),
     chatAction: action && offered.includes(action) ? action : null,
+    emoji: pickedEmoji(raw.emoji, emoji), // anything else: none (the mood's answer still counts)
   };
 }

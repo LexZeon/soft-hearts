@@ -4,10 +4,10 @@
 .her-folder-actions li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 13px; }
 .her-folder-actions li span { flex: 1 1 220px; min-width: 0; overflow-wrap: anywhere; }
 .her-folder-note { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.her-folder-note__text { font-size: 12px; color: #d8e8df; overflow-wrap: anywhere; }
+.her-folder-note__text { font-size: 12px; color: var(--sh-text); overflow-wrap: anywhere; }
 /* I-247: the card beside her when she asked for a folder of her own (reuses the take-me-there box and button). */
 .her-own-folder-card { display: grid; gap: 6px; }
-.her-own-folder-card p { margin: 0; font-size: 12px; color: #d8e8df; overflow-wrap: anywhere; }
+.her-own-folder-card p { margin: 0; font-size: 12px; color: var(--sh-text); overflow-wrap: anywhere; }
 .her-own-folder-card__title { font-weight: 600; }
 .her-own-folder-card__path { word-break: break-all; }
 .her-own-folder-card__actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }

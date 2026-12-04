@@ -96,6 +96,23 @@ export async function discoverAgentProgram(command: string, spec: { places?: rea
 }
 
 /**
+ * I-272 (Mac step 1): an app started from the Dock or Finder on macOS gets launchd's short PATH (/usr/bin:/bin:/usr/sbin:/sbin), not
+ * the shell's. An agent that is a Node script (`#!/usr/bin/env node`: what npm installs, DeepSeek Harness's `dsh`) then stops with
+ * "env: node: No such file or directory" (seen on the Mac, 2026-12-03). So on macOS and Linux the program's own folder (npm links
+ * `node` next to it) and the usual install folders are added to the END of PATH when missing: the user's own PATH order still wins,
+ * and a terminal start, which already has them, is unchanged. Windows: the environment is returned as it is.
+ */
+export function withProgramFolders(env: NodeJS.ProcessEnv, program: string, options: { platform?: NodeJS.Platform; home?: string } = {}): NodeJS.ProcessEnv {
+  const platform = options.platform ?? process.platform;
+  if (platform === 'win32') return env;
+  const home = options.home ?? env.HOME ?? os.homedir();
+  const have = (env.PATH ?? '').split(':').filter(Boolean);
+  const wanted = [path.posix.dirname(program), path.posix.join(home, '.local', 'bin'), ...(platform === 'darwin' ? ['/opt/homebrew/bin'] : []), '/usr/local/bin', '/usr/bin', '/bin'];
+  const added = wanted.filter((folder, index) => path.posix.isAbsolute(folder) && !have.includes(folder) && wanted.indexOf(folder) === index);
+  return added.length ? { ...env, PATH: [...have, ...added].join(':') } : env;
+}
+
+/**
  * The environment of an agent program the shared code starts for a block with no environment of its own: the user's own, minus the
  * app's (ELECTRON_RUN_AS_NODE) and another agent's plumbing (every CLAUDE* and ANTHROPIC_* variable), with colours off.
  */

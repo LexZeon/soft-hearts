@@ -83,6 +83,7 @@ const SAMPLES: JournalInput[] = [
   { type: 'action-interrupted', characterId: 'gene', action: 'kiss', by: 'pull' },
   { type: 'close-beat', characterId: 'gene', kind: 'hug', outcome: 'not-played', why: 'game' }, // 2026-11-25 (tests/close-moments-1626.test.ts has the boundary checks)
   // 2026-11-24 (tests/stage-smooth-journal.test.ts has the boundary checks)
+  { type: 'emoji', characterId: 'gene', emoji: 'heart', by: 'reply', where: 'small', outcome: 'missed', why: 'paint', way: null, ms: 2600 }, // 2026-12-01 (tests/emoji-journal.test.ts has the boundary checks)
   { type: 'gpu-start', characterId: null, kind: 'hardware', vendor: 'nvidia', secondChip: 'no', asked: true, fellBack: false },
   { type: 'frame-time', characterId: 'gene', tier: 'high', onStage: 3, withYou: false, fps: 30, medianMs: 33.3, p95Ms: 34.9, frames: 1802, idlePct: 97 },
   // 2026-11-23 (tests/i193-walk-log.test.ts has the boundary checks)

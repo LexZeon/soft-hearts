@@ -32,7 +32,7 @@ export async function speakOnlyJudgment(ports: SpeakOnlyJudgmentPorts, judge: Sp
   persona: string; actions: readonly ChatActionWord[]; expressionToken: string; current: () => boolean }): Promise<SpeakOnlyOutcome> {
   const { id, characterId } = turn, { mood, chatActions } = ports;
   let outcome: SpeakOnlyOutcome;
-  try { outcome = await judge.judge(id, { userText: turn.userText, reply: turn.reply, moodNow: ports.moodNow(), persona: turn.persona, ...(getPromptSwitches().situation ? { fullPersonality: true } : {}), actions: turn.actions }); }
+  try { outcome = await judge.judge(id, { userText: turn.userText, reply: turn.reply, moodNow: ports.moodNow(), persona: turn.persona, characterId, ...(getPromptSwitches().situation ? { fullPersonality: true } : {}), actions: turn.actions }); }
   catch { outcome = { kind: 'failed', ms: 0 }; }
   // I-098: the journal's mood-book line (closed values and numbers only), with the outcome as it was used.
   const book = (used: SpeakOnlyOutcome) => { try { ports.note(judgeBookInput(characterId, used, id)); } catch { /* the journal never changes her mood */ } };
@@ -51,7 +51,7 @@ export async function speakOnlyJudgment(ports: SpeakOnlyJudgmentPorts, judge: Sp
       mood.moments.tailless(characterId, id);
       return outcome;
     }
-    const { appraisal, userState, chatAction } = outcome.judgment;
+    const { appraisal, userState, chatAction, emoji } = outcome.judgment;
     mood.event({ type: 'appraisal', id: `appraisal-${id}`, responseTo: id, ...appraisal }, characterId, { expressions: turn.expressionToken === mood.get().token });
     mood.requestChatGesture(id, appraisal, turn.expressionToken);
     const view = mood.get();
@@ -59,6 +59,9 @@ export async function speakOnlyJudgment(ports: SpeakOnlyJudgmentPorts, judge: Sp
       try { chatActions?.request(chatAction); } catch { /* the stage simply does not get it */ }
     else if (chatAction) { try { chatActions?.noted?.(chatAction, 'held'); } catch { /* journal only */ } }
     else { try { chatActions?.noted?.(null, null); } catch { /* journal only */ } }
+    if (judge.emojiOffered().length) judge.emojiLine(id, characterId); // I-266
+    if (emoji && view.token === turn.expressionToken) try { judge.sendEmoji(id, emoji); } catch { /* cosmetic only */ } // I-265
+    else if (emoji) judge.dropEmoji?.(emoji);
     ports.userState.note(characterId, userState);
     ports.dayRead.noteSaid(userState?.state);
     if ((userState && userState.state !== 'calm' && userState.state !== 'unknown') || appraisal.context === 'concern' || appraisal.context === 'support')

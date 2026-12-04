@@ -58,7 +58,7 @@ export { PoseSensingHost } from './pose/host';
 export { POSE_ARCHIVES, POSE_COMPONENT_VERSION, POSE_GENERATED_FILES, POSE_PACKS, POSE_RUNTIME_ENTRY, posePlatform } from '../foundation/pose-manifest';
 export type { ManifestArchive, PoseManifest } from '../foundation/pose-manifest';
 export { createPoseQuitGate } from './pose/quit-gate';
-export { CameraTrayEye, trayBitmap } from './pose/tray';
+export { CameraTrayEye, trayBitmap, trayImageSpec } from './pose/tray';
 // Proactive vision and the screen: capture frames, the proactive look, screen glances and snapshots, the selected visual image.
 export { captureProactiveFrames } from './proactive-capture';
 export { ProactiveVision } from './proactive-vision';

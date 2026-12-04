@@ -1,4 +1,5 @@
 import { normalizeModelPhysicsTuning, type ModelPhysicsTuning } from "./physics-tuning";
+import { normalizeDeformSettings, type DeformSettings } from "./deform-settings";
 
 export type PhysicsPart = "hair" | "chest";
 export type PhysicsQuality = "low" | "standard" | "high";
@@ -28,6 +29,8 @@ export interface ModelPhysicsSettings {
    * persisted with these switches. Absent: off.
    */
   touchSoft?: { enabled: boolean; strength: number };
+  /** The soft layer's settings (deform-settings.ts), added by the host for the windows; stored in their own file. Absent: off. */
+  deform?: DeformSettings;
 }
 
 /** Trial output strengths; original model springs and damping remain unchanged. */
@@ -131,5 +134,8 @@ export function normalizeModelPhysicsSettings(input: unknown, previous?: unknown
   const touch = ownField(input, "touchSoft"), touchEnabled = ownField(touch, "enabled"), touchStrength = ownField(touch, "strength");
   if (typeof touchEnabled === "boolean") settings.touchSoft = { enabled: touchEnabled,
     strength: typeof touchStrength === "number" && Number.isFinite(touchStrength) ? Math.min(2, Math.max(0, touchStrength)) : 1 };
+  // The soft layer's: from the value itself too (the host sends them with every update), validated and clamped every time.
+  const deform = ownField(input, "deform");
+  if (deform !== undefined && deform !== null) settings.deform = normalizeDeformSettings(deform);
   return settings;
 }

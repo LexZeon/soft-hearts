@@ -421,7 +421,7 @@ export const ENGLISH_CHARACTER_UI_COPY: Readonly<Record<string, string>> = {
   // Universal skeleton step 2: an action built from the model's own near shapes (the card's 近似 line) and what they are.
   '{0}是近似的：没有{1}，用{2}拼的，会轻一点。': '{0} is an approximation: without {1}, it is built from {2} and looks a little lighter.',
   '{0}是近似的：没有{1}，用{2}代替。': '{0} is an approximation: without {1}, {2} is used instead.',
-  '口型“う”': 'the “う” mouth shape', '嘴角下压的表情': 'a mouth-corners-down shape', '右眼单独闭的表情（ウィンク右）': 'a right-eye-only closing shape (ウィンク右)',
+  '软层把脸颊从里往外鼓': 'the soft layer swelling the cheeks from inside', '口型“う”': 'the “う” mouth shape', '嘴角下压的表情': 'a mouth-corners-down shape', '右眼单独闭的表情（ウィンク右）': 'a right-eye-only closing shape (ウィンク右)',
   // I-067: reminders when a card is imported or updated (shared/cards/character-card-lint.ts); never blocking.
   '提醒（不影响导入）：': 'Heads-up (the import went ahead): ',
   '已经有一张叫「{0}」的卡；如果是想改她，请用「更新」，不要新建，否则聊天、日记和熟悉度都接不上。': 'There is already a card called “{0}”. To change her, use “Update” instead of importing a new card, or her chats, diary and familiarity will not connect.',

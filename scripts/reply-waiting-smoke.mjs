@@ -1,5 +1,6 @@
+import { closeElectron } from './lib/electron-cleanup.mjs';
 import assert from 'node:assert/strict';
-import { navigateControlPage } from './lib/control-navigation.mjs';
+import { navigateControlPage, openChatPanel } from './lib/control-navigation.mjs';
 import { _electron as electron } from 'playwright';
 import { createClaudeFixture } from './lib/claude-smoke-fixture.mjs';
 import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
@@ -109,6 +110,7 @@ try {
     pet = instance.windows().find(page => /index\.html(?:\?|$)/.test(page.url()) && new URL(page.url()).searchParams.has('pet'));
     return controls && pet;
   }, 'two trusted windows');
+  await openChatPanel(controls); // I-264: the control window opens on the home page
   assert.equal(path.resolve(await instance.evaluate(({ app }) => app.getPath('userData'))), path.resolve(profile));
   // Chat runs through the fake Claude Code process, so no HTTP is allowed at all.
   await instance.evaluate(({ session }) => {
@@ -119,7 +121,7 @@ try {
   });
   for (const page of [controls, pet]) {
     page.on('pageerror', error => errors.push(error.message));
-    await page.waitForSelector('#chat-input');
+    await openChatPanel(page); // I-264: the control window opens on the home page
     await page.evaluate(() => { window.__waitingIds = []; window.__waitingEvents = []; window.desktop.onChatStarted(chat => window.__waitingIds.push(chat.id)); window.desktop.onStream(event => window.__waitingEvents.push(event)); });
   }
   await controls.evaluate(() => window.desktop.useBundledModel());
@@ -198,7 +200,7 @@ try {
   report = { ok: true };
 } catch (error) { report = { ok: false, phase, failure: error.stack ?? String(error) }; console.error(error); process.exitCode = 1; }
 finally {
-  if (instance) await instance.close().catch(error => { errors.push(`owned close: ${error.message}`); process.exitCode = 1; });
+  { const shut = await closeElectron(instance); if (!shut.closed) { errors.push(`owned close: ${shut.error}`); process.exitCode = 1; } }
   const fakeClaude = await claude.close();
   Object.assign(report ??= { ok: false }, { checks, errors, fakeClaude, timings, identities, requests: requests.map(({ prompt, id, completed, aborted }) => ({ prompt, id, completed, aborted })), limits: ['Controlled Electron/CDP input is not physical mouse/keyboard acceptance.', 'Speech remained disabled at volume zero; existing TTS playback regression is a separate smoke.', 'No desktop screenshots, private model, normal profile or physical devices used.'] });
   await writeFile(path.join(output, 'report.json'), JSON.stringify(report, null, 2) + '\n');

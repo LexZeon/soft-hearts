@@ -80,7 +80,7 @@ export class ModelCapabilitySync {
   get state(): ModelCapabilitySyncState {
     const profile = this.source?.namedProfile ?? null;
     // The same names and haiku matches as the card (derive below); the stage applies the same rule before it plays an action.
-    const adaptation = profile ? modelAdaptation(profile, this.modelKey ? this.record?.haiku ?? {} : {}) : null;
+    const adaptation = profile ? modelAdaptation(profile, this.modelKey ? this.record?.haiku ?? {} : {}, { puff: this.modelKey ? this.record?.softPuff === true : false }) : null;
     return { modelKey: this.modelKey, targetKey: this.targetKey, card: this.card, record: this.record ? structuredClone(this.record) : null,
       checking: this.checking, loaded: !!profile, settled: this.settledRead,
       waitingForReload: !!this.modelKey && !!this.source && matchesWaiting(this.record, this.source.fromHaiku), adaptation };
