@@ -24,6 +24,7 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import os from 'node:os';
 import { createClaudeFixture } from '../lib/claude-smoke-fixture.mjs';
+import { openChatPanel } from '../lib/control-navigation.mjs';
 
 const workspace = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const output = path.join(workspace, '.local', 'bubble-follow-measure');
@@ -176,7 +177,7 @@ async function run(mode, stage) {
       return Promise.resolve(!!controls && !!companion);
     }, 'control and companion windows');
     await instance.evaluate(({ session }) => session.defaultSession.webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*'] }, (_request, callback) => callback({ cancel: true })));
-    for (const page of [controls, companion]) await page.waitForSelector('#chat-input');
+    for (const page of [controls, companion]) await openChatPanel(page); // I-264
     await controls.evaluate(() => window.desktop.useBundledModel());
     await waitFor(() => companion.evaluate(() => /模型已就绪|VMD 播放中/.test(document.getElementById('pet-status')?.textContent || '')), 'bundled Gene ready', 60000); // no-pet-ok: the app's own names (the ?pet window query, #pet-status, settings.pet, updatePetReply, PetUI)
     if (stage === 'unbound-window') {

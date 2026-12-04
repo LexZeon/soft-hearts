@@ -224,7 +224,8 @@ test('L-04: for every complete form a window can send, the save reader gives wha
   add(form => { form.camera.yaw = 999; form.pet.breath = -1; form.voice.rate = 'fast'; }); // out-of-range inside a section: as before (clamped or default); no-pet-ok: the settings field is named pet
   add(form => { form.pet = { ...form.pet, scale: 1.5 }; delete form.pet.size; form.selfLook = true; form.proactiveTalk = 'more'; form.innerLoop = true; }); // no-pet-ok: the settings field is named pet
   for (const [index, form] of variants.entries())
-    assert.deepEqual(validateSettingsSave(structuredClone(form), store.current), validateSettings(structuredClone(form), store.current), `variant ${index}`);
+    // I-269: 「待着时头动得多少」 is the one exception: the default a window was shown stays "not chosen" (tests/head-rhythm-setting.test.ts).
+    assert.deepEqual(validateSettingsSave(structuredClone(form), store.current), validateSettings({ ...structuredClone(form), headRhythm: undefined }, store.current), `variant ${index}`);
 });
 
 test('L-04: the save reader leaves the form it was given as it was', async t => {

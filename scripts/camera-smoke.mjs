@@ -1,5 +1,6 @@
 import { _electron as electron } from "playwright";
 import { navigateControlPage } from "./lib/control-navigation.mjs";
+import { petControl } from "./lib/ui-drive.mjs"; // no-pet-ok: an existing element id or the script variable of the companion window
 import { createClaudeIsolation } from "./lib/claude-smoke-fixture.mjs";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -250,6 +251,8 @@ async function enter(window = page, selector = "#camera-edit") {
   );
 }
 async function approachPetControl(selector) {
+  // I-264: the small window's buttons are in the sense strip or the 「更多」 panel; reach it first, like a user (ui-drive.mjs).
+  if (/^#[\w-]+$/.test(selector) && await pet.locator(selector).count()) { await petControl(pet, selector.slice(1)); return; } // no-pet-ok: an existing element id or the script variable of the companion window
   const point = await pet.locator(selector).evaluate(element => {
     const rect = element.getBoundingClientRect();
     return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };

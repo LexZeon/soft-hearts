@@ -23,4 +23,14 @@ const forward = signal => { try { child.kill(signal); } catch { /* Already gone.
 process.on('SIGINT', () => forward('SIGINT'));
 process.on('SIGTERM', () => forward('SIGTERM'));
 child.on('error', error => { console.error(`启动失败：${error.message}`); release(); process.exit(127); });
-child.on('exit', (code, signal) => { release(); process.exit(code ?? (signal ? 1 : 0)); });
+// When the command ends, end test apps it (or an earlier run) left behind: best effort, never changes the exit code, waits at most ~2 s.
+async function sweepLeftovers() {
+  try {
+    const { sweepLeftovers: sweep } = await import('./leftover-test-apps.mjs');
+    let timer;
+    const result = await Promise.race([sweep({ end: true, timeoutMs: 2000 }), new Promise(resolve => { timer = setTimeout(() => resolve(null), 2000); })]);
+    clearTimeout(timer);
+    for (const app of result?.apps ?? []) if (result.ended.includes(app.pid)) console.error(`heavy: ended a leftover test app (pid ${app.pid}, ${app.userDataDir})`);
+  } catch { /* best effort */ }
+}
+child.on('exit', async (code, signal) => { release(); await sweepLeftovers(); process.exit(code ?? (signal ? 1 : 0)); });

@@ -66,6 +66,8 @@ import type { InteractionBudgetView } from '../../shared/initiative';
 import type { MoodReactionPort, ReactionPerformed } from '../../shared/behaviors/reactions/interface';
 import { MoodMoments } from './mood-moments';
 import type { MoodTouchPort } from '../../shared/behaviors/touch-response/interface';
+import { readPinchStrength } from '../../shared/behaviors/touch-response/strength';
+import { readPinchStep, takePinchStep } from './pinch-step';
 import { MOOD_MOMENT_KNOBS } from '../../shared/foundation/mood-moments';
 
 interface Profile { parameters: MoodParameters; state: MoodState }
@@ -97,7 +99,9 @@ export class MoodHost {
   private pendingGestureTurn: string | null = null;
   private readonly handledGestureTurns = new Set<string>();
   private readonly acceptedAmbientObservations = new Set<string>();
-  private activeSession: { id: string; mode: 'rua' | 'cheek' | 'food'; startedAt: number; lastAt: number; creditedAt: number; budget: number; accepted: boolean; readyAt: number | null } | null = null;
+  /** I-256: the pinch being accepted now: how far the cheek was pulled (0–1; null: none), only while that event applies. */
+  private pinchStrength: number | null = null;
+  private activeSession: { id: string; mode: 'rua' | 'cheek' | 'food'; startedAt: number; lastAt: number; creditedAt: number; budget: number; accepted: boolean; readyAt: number | null; stepped?: number } | null = null;
   private directContactCancellation: DirectContactCancellation | null = null;
   /** Retire cancellation as well as acceptance; a late phase cannot reopen it. */
   private readonly closedCheekSessions = new Set<string>();
@@ -714,7 +718,7 @@ export class MoodHost {
       try {
         reactions.observe({ characterId, type: event.type, id: event.id, session: event.type === 'rua' || event.type === 'food' ? this.activeSession?.id ?? null : null,
           pinch: event.type === 'rua' && (event.id.startsWith('cheek:') || this.activeSession?.mode === 'cheek'), oBefore, oAfter: this.closenessRise(profile.state, profile.state.updatedAt, rules),
-          threshold: rules.fastThreshold, ...(event.type === 'appraisal' ? { responseTo: event.responseTo, context: event.context } : {}) });
+          threshold: rules.fastThreshold, ...(this.pinchStrength !== null ? { strength: this.pinchStrength } : {}), ...(event.type === 'appraisal' ? { responseTo: event.responseTo, context: event.context } : {}) });
       } catch { /* A reaction never disturbs her mood. */ }
     }
     // 心情第二批 (user: 脸红"害羞后 E 小涨"): after everything this event did, the blush it raised lifts E a little (its own cooldown).
@@ -959,12 +963,12 @@ export class MoodHost {
     this.danceRequest = { id, at: this.clock(), characterId };
     this.publish();
   }
-  private contacted(kind: 'touch' | 'food', amount: number, contact: HerContact): void {
+  private contacted(kind: 'touch' | 'food', amount: number, contact: HerContact, strength: number | null = null): void {
     if (!this.characterId) return;
     const at = this.clock();
     this.contacts = [...this.contacts.filter(item => item.kind !== contact || item.characterId !== this.characterId), { kind: contact, at, characterId: this.characterId }].slice(-6);
     try { this.interactionObserver?.(this.characterId, kind, amount); } catch { /* Counting never blocks a touch. */ }
-    try { this.touchPort?.contacted?.(contact, at, this.characterId, this.activeSession?.id ?? null); } catch { /* I-136: the brain never blocks a touch. */ }
+    try { this.touchPort?.contacted?.(contact, at, this.characterId, this.activeSession?.id ?? null, ...(strength !== null ? [strength] as const : [])); } catch { /* I-136: the brain never blocks a touch. */ }
   }
   /** I-136: the touch brain's port (null: none; then no face is picked and the pinch shows only its physical movement). */
   setTouchPort(port: MoodTouchPort | null): void { this.touchPort = port; }
@@ -1140,8 +1144,9 @@ export class MoodHost {
       this.fatigue?.accept(this.characterId, 'explicit-wake', input.id);
       this.publish(); this.scheduleSave(); return this.get();
     }
+    if (input.type === 'cheek-step') return this.pinchStep(value, input.sessionId);
     if (input.type === 'cheek' || (input.type === 'phase' && input.phase === 'cheek')) {
-      const keys = input.type === 'cheek' ? ['token', 'sessionId', 'type', 'id', 'activeMs'] : ['token', 'sessionId', 'type', 'phase'];
+      const keys = input.type === 'cheek' ? ['token', 'sessionId', 'type', 'id', 'activeMs', ...(Object.hasOwn(value, 'strength') ? ['strength'] : [])] : ['token', 'sessionId', 'type', 'phase'];
       if (Object.keys(value).length !== keys.length || Object.keys(value).some(key => !keys.includes(key)))
         throw new Error('捏脸输入字段不正确。');
     }
@@ -1197,7 +1202,11 @@ export class MoodHost {
         // A renderer can report measured movement, never channel deltas or a
         // fresh event identity per replay. Only the host names the reward.
         s.accepted = true;
-        this.applyEvent(p, { type: 'rua', id: `cheek:${s.id}`, effectiveMs: input.activeMs, reason: '有效捏脸' }, now); this.contacted('touch', input.activeMs, 'pinch');
+        // I-256: how far the cheek was pulled (closed 0–1 or none); no reward reads it.
+        const strength = readPinchStrength(input.strength);
+        this.pinchStrength = strength;
+        try { this.applyEvent(p, { type: 'rua', id: `cheek:${s.id}`, effectiveMs: input.activeMs, reason: '有效捏脸' }, now); } finally { this.pinchStrength = null; }
+        this.contacted('touch', input.activeMs, 'pinch', strength);
       } else if (input.type === 'food') {
         if (p.state.phase !== 'food-ready' || s.readyAt === null || s.accepted) throw new Error('请在嘴边准备好后松手交付。');
         s.accepted = true;
@@ -1213,6 +1222,15 @@ export class MoodHost {
     }
     this.publish();
     this.scheduleSave();
+    return this.get();
+  }
+  /** I-256: the held pull crossed a step (pinch-step.ts decides); she picks her face again and the view is published (no mood, no reward). */
+  private pinchStep(value: Record<string, unknown>, sessionId: string): MoodView {
+    const step = readPinchStep(value);
+    if (takePinchStep(this.activeSession, sessionId, step, this.expressions)) {
+      try { this.touchPort?.stepped?.(sessionId, step, this.characterId); } catch { /* The pinch still moves her. */ }
+      this.publish();
+    }
     return this.get();
   }
   private retireCheekSession(): void {

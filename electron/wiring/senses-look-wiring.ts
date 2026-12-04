@@ -22,7 +22,7 @@ import { cardLanguageOf, personalizeLanguageContext } from '../../shared/cards';
 import { withSpeechLanguage } from '../../shared/brain';
 import { proactiveChatFor } from './proactive-chat-wiring';
 import { CameraGlance, CameraSampleBroker, CameraTrayEye, captureProactiveFrames, CloserLook, createWatchAlong, curiosityFrom, LookAttachments,
-  LookTurns, PROACTIVE_VISION_DEFAULT, ProactiveVision, ScreenGlance, ScreenSnapshots, trayBitmap, UserGazeHost, VisionPresentationGuard,
+  LookTurns, PROACTIVE_VISION_DEFAULT, ProactiveVision, ScreenGlance, ScreenSnapshots, UserGazeHost, VisionPresentationGuard,
   VisionProviderSupport, VisualSelfRuntime, WindowsForegroundProbe, type VisualSelfLease, type VisualSelfSnapshot } from '../senses';
 import { MediaRuntime, callGlancesRevoked, cameraImagesRevoked, type MediaOwner } from '../senses/media-runtime';
 import { saveResetsVision, visionContextChange, visionContextKey } from '../senses/vision-context';
@@ -33,7 +33,7 @@ import { quickLineWithClaude } from '../initiative';
 import type { SettingsStore } from '../settings';
 import { PROFILE_FOLDER } from '../profile';
 import type { PartIpc } from './ipc-wiring';
-import { broadcast, ownerFor, tray, windows } from './shell-wiring';
+import { broadcast, ownerFor, tray, trayImage, windows } from './shell-wiring';
 import { lifeFeeds, unbound } from './unbound-wiring';
 import { relayCameraHeld } from './unbound-senses-wiring';
 import { faceCheck, keepForSensorWindows, localAsr, poseSensing, userActivity, type SensesNeeds } from './senses-wiring';
@@ -127,7 +127,7 @@ export function wireLook(needs: SensesNeeds, listen: ListenPart, voice: VoiceInp
   const userGaze = new UserGazeHost();
   const cameraGlance = new CameraGlance({ frame: () => media.cameraAttachment(), poseOn: () => media.state.cameraLocal === true,
     signal: () => poseSensing?.latestSignal() ?? null, opening: () => media.openings.camera });
-  const cameraEye = new CameraTrayEye((eye, tip) => { tray?.setImage(nativeImage.createFromBitmap(trayBitmap(eye), { width: 24, height: 24 })); tray?.setToolTip(t(tip)); });
+  const cameraEye = new CameraTrayEye((eye, tip) => { tray?.setImage(trayImage(eye)); tray?.setToolTip(t(tip)); });
   // 识图第 1 步: the frames a message carries, decided first and taken only after a yes (electron/senses/look-attachments.ts).
   const closerLook = new CloserLook({ curiosity: () => { try { return curiosityFrom(needs.companion?.mood.get() ?? null); } catch { return null; } }, sight: () => { const { companion } = needs; return companion ? watchTogether?.session.sight(companion.currentScope().characterId) ?? null : null; } }); // I-085 第 3 步: her own closer look while watching together
   // I-166: a small frame from each sense that is on (no "别看"), every turn; her own closer look.

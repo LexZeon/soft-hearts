@@ -4,7 +4,7 @@
  * see the brain); a touch she just spoke about makes the next one less likely. Only when she decides to speak does the brain start a
  * proactive turn (one Claude call through the inner loop).
  *
- * chance = base[kind] + mood (hormones against the baseline, B boredom, M longing) + character lean + repeats + pull strength
+ * chance = base[kind] + mood (hormones against the baseline, B boredom, M longing) + character lean + repeats + pull / pinch strength
  *          − sleepy − recently spoke about a touch, clamped to [0, max]. Asleep: never.
  */
 import { MOOD_CHANNELS, moodLevel, type MoodChannel } from '../../foundation/mood';
@@ -34,7 +34,7 @@ export function touchSpeechChance(input: TouchSpeechInput, knobs: Pick<TouchResp
     if (finite(perPoint) && finite(value)) lean += perPoint * (value - 50);
   }
   const repeat = Math.min(Math.max(0, k.extraMax), Math.max(0, (finite(input.count) ? input.count : 1) - 1) * Math.max(0, k.perExtra));
-  const strength = input.kind === 'pull' && finite(input.strength) ? k.strength * Math.min(1, Math.max(0, input.strength)) : 0;
+  const strength = (input.kind === 'pull' || input.kind === 'pinch') && finite(input.strength) ? k.strength * Math.min(1, Math.max(0, input.strength)) : 0;
   const sleepy = input.sleepy ? -Math.abs(k.sleepy) : 0;
   const recent = finite(input.sinceSpokeMs) && input.sinceSpokeMs >= 0 && k.recent.halfLifeMs > 0
     ? -k.recent.penalty * Math.pow(0.5, input.sinceSpokeMs / k.recent.halfLifeMs) : 0;

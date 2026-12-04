@@ -3549,6 +3549,17 @@
   ]
  },
  {
+  "part": "senses",
+  "id": "I272-mac-tray-eye-drawn",
+  "file": "electron/senses/pose/tray.ts",
+  "find": "if (sensing && d < TRAY_EYE.rim * scale)",
+  "replace": "if (false && d < TRAY_EYE.rim * scale)",
+  "what": "macOS 菜单栏的模板图标：摄像头开着时角上的小眼睛不画了（I-272）",
+  "tests": [
+   "tests/mac-port.test.ts"
+  ]
+ },
+ {
   "id": "I252-face-locked-not-told",
   "part": "senses",
   "file": "electron/senses/face/host.ts",

@@ -120,6 +120,8 @@ export class HerOutGaze {
   }
   /** Hidden, another model, the page going: nothing of you is kept. */
   forget(): void { this.held = null; }
+  /** I-269: how much the chooser has her look at you or shyly aside from you now (0..1). */
+  get atUser(): number { if (!this.everSeen) return 0; const chosen = this.chooser.readout(); return chosen.user + chosen.away; }
   /** A reading is in memory and fresh. */
   get fresh(): boolean { return !!this.held && this.t - this.held.at <= OUT_GAZE_FRESH_S; }
   /** I-169, developer mode only: the chooser's readout and where your head is on the screen (the reading's point, window units; null while not known). Read only. */

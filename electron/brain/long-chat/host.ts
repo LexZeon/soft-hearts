@@ -38,9 +38,14 @@ export function longChatMessages(input: LongChatMessagesInput): ChatMessage[] | 
   } catch { return null; }
 }
 
-/** The window alone, for a voice utterance whose own message is added leg by leg (electron/voice/voice-chat-host.ts). Same nulls as above. */
-export function longChatHistory(input: Omit<LongChatMessagesInput, 'current'>): ChatMessage[] | null {
+/**
+ * The window alone, for a voice utterance whose own message is added leg by leg (electron/voice/voice-chat-host.ts). Same nulls as above.
+ * 2026-12-01 (docs/claude/2026-12-01-call-cold-turns.md): given `current` (the utterance's words, archived at its time), longChatMessages: its
+ * last message is that message as every later window writes it (time marker, I-209 speaker label), which the voice leg then sends.
+ */
+export function longChatHistory(input: Omit<LongChatMessagesInput, 'current'> & { current?: LongChatMessagesInput['current'] }): ChatMessage[] | null {
   if (!input.knobs?.enabled) return null;
+  if (input.current) return longChatMessages(input as LongChatMessagesInput);
   try {
     const messages = input.archives.flatMap(archive => archive ? archive.chatWindowSource(input.scope, input.turnId) : []);
     return buildLongChatWindow({ messages, now: input.now ?? Date.now(), knobs: input.knobs, self: input.scope.characterId, ...(input.labels ? { labels: input.labels } : {}), ...(input.language ? { language: input.language } : {}) }).history;

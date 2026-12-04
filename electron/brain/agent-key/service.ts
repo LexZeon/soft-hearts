@@ -7,8 +7,11 @@
 //     safeStorage (the box every other saved key goes through). Plaintext is never written, logged or put in a journal;
 //   - the settings page only ever learns `{ stored, wanted }` (status/save/clear never return the key, and the page never fills it in);
 //   - never through her chat, the internal channel or the edition file (tests/agent-key.test.ts scans the channel's code for this module);
-//   - a development run (not packaged) may take it from the main process environment `<AGENT>_API_KEY` instead (DEEPSEEK_API_KEY for
-//     the agent id `deepseek`); a packaged app never reads the environment, only the encrypted file.
+//   - a development run (not packaged) may take it from the main process environment `SOFT_HEARTS_<AGENT>_API_KEY` instead
+//     (SOFT_HEARTS_DEEPSEEK_API_KEY for the agent id `deepseek`); a packaged app never reads the environment, only the encrypted file.
+//     2026-11-29 (I-261): only the project's own prefixed name. A public install runs from source, which is a development run, and
+//     many users already have GEMINI_API_KEY or DEEPSEEK_API_KEY set for other tools: read silently, her chat would have moved onto
+//     their paid key (and onto Google's free tier, whose prompts are used to improve its products) without them choosing it.
 // No Electron import: the wiring passes safeStorage and `app.isPackaged` (electron/wiring/settings-wiring.ts, agentKeyFromApp below).
 import { mkdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -32,10 +35,10 @@ export function agentKeyFile(agent: string): string {
   return `${agent}-key.json`;
 }
 
-/** The only environment variable a development run reads for this agent (DEEPSEEK_API_KEY for `deepseek`). */
+/** The only environment variable a development run reads for this agent (SOFT_HEARTS_DEEPSEEK_API_KEY for `deepseek`). */
 export function agentKeyVariable(agent: string): string {
   if (!AGENT_ID.test(agent)) throw new Error('agent id');
-  return `${agent.replace(/-/g, '_').toUpperCase()}_API_KEY`;
+  return `SOFT_HEARTS_${agent.replace(/-/g, '_').toUpperCase()}_API_KEY`;
 }
 
 /** A usable key: one line, no spaces, not empty, not huge. null otherwise (the page says why). */

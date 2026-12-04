@@ -76,7 +76,8 @@ test('stalls release: the first sentence never sounding, the next one not starti
   const first = new BubbleFollow(k);
   first.begin('r1', 0); first.segment('r1', 0, 4, 200);
   assert.equal(first.nextChange(300), 1200);
-  assert.equal(first.cap('r1', 1199), 0); assert.equal(first.cap('r1', 1200), null); assert.equal(first.released, 'stall');
+  // 2026-12-01: an overdue first sentence no longer lets go of the whole reply: its sentences show one by one at the reading rhythm (tests/device-slow.test.ts).
+  assert.equal(first.cap('r1', 1199), 0); assert.equal(first.cap('r1', 1200), 4); assert.equal(first.released, null); assert.equal(first.pacedBy('r1'), 'synth');
 
   const next = new BubbleFollow(k);
   next.begin('r1', 0); next.segment('r1', 0, 4, 0); next.segment('r1', 1, 9, 0);

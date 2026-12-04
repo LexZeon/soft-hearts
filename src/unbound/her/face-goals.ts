@@ -19,7 +19,7 @@ import type { WindowFaceFrame } from '../window-mode/window-face';
 import { headHeld } from '../../../shared/behaviors/part-mix/lids-head';
 
 /** The part of her face's frame the body takes as goals (window-face.ts WindowFaceFrame). */
-export type FaceGoals = Pick<WindowFaceFrame, 'expr' | 'exprNamed' | 'head' | 'torso' | 'neck' | 'pelvis' | 'hands'>;
+export type FaceGoals = Pick<WindowFaceFrame, 'expr' | 'exprNamed' | 'head' | 'torso' | 'neck' | 'pelvis' | 'hands' | 'rhythm'>;
 
 /** The owner's targets with her face's goals laid over them (a new object; the owner's is not changed). */
 export function layFace(owner: PoseTargets, face: FaceGoals | null | undefined): PoseTargets {
@@ -35,6 +35,12 @@ export function layFace(owner: PoseTargets, face: FaceGoals | null | undefined):
   if (face.pelvis) out.pelvis = { lateral: owner.pelvis.lateral + face.pelvis.lateral, forward: owner.pelvis.forward + face.pelvis.forward,
     vertical: owner.pelvis.vertical + face.pelvis.vertical };
   if (face.hands) out.hands = face.hands;
+  // I-269: the head's rhythm is the lowest layer: it is added after "who holds her head" was read, so it never counts as a held head.
+  if (face.rhythm) {
+    out.head = addRot(out.head, face.rhythm.head); out.neck = addRot(out.neck, face.rhythm.neck);
+    if (face.rhythm.torso) out.torso = addRot(out.torso, face.rhythm.torso); // a look far aside takes the upper body along a little
+    if (face.rhythm.idle !== 1) out.idleHead = face.rhythm.idle;
+  }
   return out;
 }
 

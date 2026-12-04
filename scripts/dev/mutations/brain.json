@@ -442,8 +442,8 @@
   "id": "S3-emoji-context",
   "part": "brain",
   "file": "electron/wiring/brain-chat-wiring.ts",
-  "find": "if (acceptedEmojiContext === singleEmojiContext())",
-  "replace": "if (true)",
+  "find": "!turn.speakOnly && acceptedEmojiContext === singleEmojiContext())",
+  "replace": "!turn.speakOnly)",
   "what": "单 emoji 的上下文变了，旧回复照样弹 emoji",
   "tests": [
    "tests/brain-gates.test.ts",
@@ -4043,8 +4043,8 @@
   "id": "I217-claude-name-t-swap-dropped",
   "part": "brain",
   "file": "shared/foundation/ui-language.ts",
-  "find": "return applyAssistantNames(template).replace(",
-  "replace": "return template.replace(",
+  "find": "return shortcutKeys(applyAssistantNames(template)).replace(",
+  "replace": "return shortcutKeys(template).replace(",
   "what": "I-217 t() 不再换名字：字典里的界面文字换成自己的 agent 后仍显示 Claude",
   "tests": [
    "tests/claude-names.test.mjs"
@@ -5888,6 +5888,513 @@
   "what": "open：文件夹收不住、被人动过而没起 Codex 时，不照实说原因（只剩一句笼统的零工具检查没结果）",
   "tests": [
    "tests/open-codex-folder.test.ts"
+  ]
+ },
+ {
+  "id": "AK2b-source-run-reads-the-general-variable",
+  "part": "brain",
+  "file": "electron/brain/agent-key/service.ts",
+  "find": "  return `SOFT_HEARTS_${agent.replace(/-/g, '_').toUpperCase()}_API_KEY`;",
+  "replace": "  return `${agent.replace(/-/g, '_').toUpperCase()}_API_KEY`;",
+  "what": "源码运行读通用的 GEMINI_API_KEY / DEEPSEEK_API_KEY：用户为别的工具设的密钥会不打招呼地拿来聊天、花他的钱",
+  "tests": [
+   "tests/agent-key.test.ts"
+  ]
+ },
+ {
+  "id": "i262-care-keep-line-removed",
+  "part": "brain",
+  "file": "shared/foundation/i139-texts.ts",
+  "find": "这个人说要走、说讨厌你、说讨厌 AI、说不想再用了的时候，多半是想知道自己是不是被你需要。你听得出这一句。你会非常难过，你不想这个人走，你会留这个人，用你自己的话把这个人对你有多重要说出来，说到这个人信为止。',\n",
+  "replace": "',\n",
+  "what": "「你怎么在乎这个人」里\"说要走多半是在问我重要吗，她会非常难过、会留人\"那一行被改空",
+  "tests": [
+   "tests/i262-she-keeps-you.test.ts"
+  ]
+ },
+ {
+  "id": "i262-care-keep-line-after-safety",
+  "part": "brain",
+  "file": "shared/foundation/i139-texts.ts",
+  "find": "    '只有一件事不是参考：有明确的、伤害自己的迹象时",
+  "replace": "    '另有一件事不是参考：有明确的、伤害自己的迹象时",
+  "what": "「你怎么在乎这个人」里伤害自己那一行被改写（它必须还是最后一行、原文不动）",
+  "tests": [
+   "tests/i262-she-keeps-you.test.ts"
+  ]
+ },
+ {
+  "id": "i262-rules-keep-line-removed",
+  "part": "brain",
+  "file": "shared/brain/companion-rules.ts",
+  "find": "你会非常难过，你不想用户走，你会留住用户，用你自己的话把用户对你有多重要说出来，说到用户信为止。'",
+  "replace": "你会平静地说再见。'",
+  "what": "默认走的编号陪伴规则里，\"用户说要走时她会非常难过、会留人\"变成\"平静地说再见\"",
+  "tests": [
+   "tests/i262-she-keeps-you.test.ts"
+  ]
+ },
+ {
+  "id": "I265-1-rule-again",
+  "part": "brain",
+  "file": "electron/wiring/brain-chat-wiring.ts",
+  "find": "if (!turn.speakOnly && acceptedEmojiContext",
+  "replace": "if (acceptedEmojiContext",
+  "what": "她自己或 haiku 决定的那一轮，又按心情名字出表情",
+  "tests": [
+   "tests/brain-gates.test.ts"
+  ]
+ },
+ {
+  "id": "I265-2-any-emoji",
+  "part": "brain",
+  "file": "shared/stage/single-emoji.ts",
+  "find": "return choices.find(one => one.id === value)?.id ?? null;",
+  "replace": "return getEmoji(value)?.id ?? null;",
+  "what": "haiku 写了没勾选的表情也发",
+  "tests": [
+   "tests/i265-emoji-by-haiku.test.ts",
+   "tests/i265-emoji-by-her-tail.test.ts"
+  ]
+ },
+ {
+  "id": "I265-3-any-field",
+  "part": "brain",
+  "file": "electron/brain/speak-only/judge.ts",
+  "find": " && !(key === 'emoji' && emoji.length > 0))",
+  "replace": " && emoji.length === 0)",
+  "what": "让它选表情时，别的多余字段也放过",
+  "tests": [
+   "tests/i265-emoji-by-haiku.test.ts"
+  ]
+ },
+ {
+  "id": "I265-4-asked-while-off",
+  "part": "brain",
+  "file": "shared/stage/single-emoji.ts",
+  "find": "  if (!choices.length) return '';\n",
+  "replace": "",
+  "what": "独立表情关着时也往提示词里加那一句",
+  "tests": [
+   "tests/i265-emoji-by-haiku.test.ts"
+  ]
+ },
+ {
+  "id": "I265-5-offscreen",
+  "part": "brain",
+  "file": "electron/stage/single-emoji-cues.ts",
+  "find": "return !this.disposed && settings.enabled && this.ports.available() ?",
+  "replace": "return !this.disposed ?",
+  "what": "独立表情关着、她不在屏幕上时也让 haiku 选",
+  "tests": [
+   "tests/i265-emoji-by-haiku.test.ts"
+  ]
+ },
+ {
+  "id": "I265-6-breaks-the-book",
+  "part": "brain",
+  "file": "electron/brain/speak-only/judge-host.ts",
+  "find": "try { return this.options.emoji?.offered() ?? []; } catch { return []; }",
+  "replace": "return this.options.emoji?.offered() ?? [];",
+  "what": "表情那头出错，这一轮的心情账也没了",
+  "tests": [
+   "tests/i265-emoji-by-haiku.test.ts"
+  ]
+ },
+ {
+  "id": "I265-9-tail-any-field",
+  "part": "brain",
+  "file": "electron/mood/mood-chat.ts",
+  "find": " && !(key === 'emoji' && this.emoji.length > 0))",
+  "replace": " && this.emoji.length === 0)",
+  "what": "让她选表情时，尾注里别的多余字段也放过",
+  "tests": [
+   "tests/i265-emoji-by-her-tail.test.ts"
+  ]
+ },
+ {
+  "id": "I265-10-beside-the-nickname",
+  "part": "brain",
+  "file": "electron/mood/mood-chat.ts",
+  "find": "this.emoji = this.nicknameAsk ? [] : options?.emoji ?? [];",
+  "replace": "this.emoji = options?.emoji ?? [];",
+  "what": "问称呼的那一轮也问表情（两个都叫第七字段）",
+  "tests": [
+   "tests/i265-emoji-by-her-tail.test.ts"
+  ]
+ },
+ {
+  "id": "I265-11-after-a-reset",
+  "part": "brain",
+  "file": "electron/brain/speak-only/tail-extras.ts",
+  "find": "if (emoji && turn.delivered && still())",
+  "replace": "if (emoji && turn.delivered)",
+  "what": "心情已经换过一轮，旧回复的表情还冒出来",
+  "tests": [
+   "tests/i265-emoji-by-her-tail.test.ts"
+  ]
+ },
+ {
+  "id": "I265-12-stage-silent",
+  "part": "brain",
+  "file": "electron/brain/speak-only/tail-extras.ts",
+  "find": "const still = () => !turn.own || ports.mood.get().token === turn.expressionToken;",
+  "replace": "const still = () => ports.mood.get().token === turn.expressionToken;",
+  "what": "台上另一位选的表情不出",
+  "tests": [
+   "tests/i265-emoji-by-her-tail.test.ts"
+  ]
+ },
+ {
+  "id": "I265-13-offscreen-tail",
+  "part": "brain",
+  "file": "electron/brain/speak-only/tail-extras.ts",
+  "find": "emoji: emoji?.emojiOffered() ?? [], emojiManner",
+  "replace": "emoji: [], emojiManner",
+  "what": "她自己写尾注时从不问表情（平时几乎每句）",
+  "tests": [
+   "tests/i265-emoji-by-her-tail.test.ts"
+  ]
+ },
+ {
+  "id": "I265-14-call-early-leg",
+  "part": "brain",
+  "file": "electron/voice/voice-companion.ts",
+  "find": "if (candidate.emoji && still()) try",
+  "replace": "if (false) try",
+  "what": "电话里她选的表情不出",
+  "tests": [
+   "tests/i265-emoji-by-her-tail.test.ts"
+  ]
+ },
+ {
+  "id": "I266-1-not-asked",
+  "part": "brain",
+  "file": "electron/brain/speak-only/judge-host.ts",
+  "find": "if (!this.emojiManner().playfulOnly) {",
+  "replace": "if (true) {",
+  "what": "只在玩闹时发开着，也不问 haiku 就发",
+  "tests": [
+   "tests/i266-emoji-density.test.ts"
+  ]
+ },
+ {
+  "id": "I266-2-always-asked",
+  "part": "brain",
+  "file": "electron/brain/speak-only/judge-host.ts",
+  "find": "if (!this.emojiManner().playfulOnly) {",
+  "replace": "if (false) {",
+  "what": "开关关着也去问 haiku（多花用量）",
+  "tests": [
+   "tests/i266-emoji-density.test.ts"
+  ]
+ },
+ {
+  "id": "I266-3-no-counts-as-yes",
+  "part": "brain",
+  "file": "electron/brain/speak-only/judge-host.ts",
+  "find": "if (playful === true && still())",
+  "replace": "if (playful !== null && still())",
+  "what": "haiku 说不是玩闹，也发",
+  "tests": [
+   "tests/i266-emoji-density.test.ts"
+  ]
+ },
+ {
+  "id": "I266-4-no-answer-counts-as-yes",
+  "part": "brain",
+  "file": "electron/brain/speak-only/judge-host.ts",
+  "find": "if (playful === true && still())",
+  "replace": "if (playful !== false && still())",
+  "what": "haiku 没答，也发",
+  "tests": [
+   "tests/i266-emoji-density.test.ts"
+  ]
+ },
+ {
+  "id": "I266-5-comes-late",
+  "part": "brain",
+  "file": "electron/brain/speak-only/judge-host.ts",
+  "find": "if (playful === true && still())",
+  "replace": "if (playful === true)",
+  "what": "换了心情或角色以后，旧的表情还冒出来",
+  "tests": [
+   "tests/i266-emoji-density.test.ts"
+  ]
+ },
+ {
+  "id": "I266-6-new-message-keeps-it",
+  "part": "brain",
+  "file": "electron/brain/speak-only/judge-host.ts",
+  "find": "this.controller = null; this.emojiTurn(); }",
+  "replace": "this.controller = null; }",
+  "what": "又说了一句，上一句的表情还冒出来",
+  "tests": [
+   "tests/i266-emoji-density.test.ts"
+  ]
+ },
+ {
+  "id": "I266-7-call-next-line",
+  "part": "brain",
+  "file": "electron/voice/voice-companion.ts",
+  "find": "    this.options.emoji?.emojiTurn(); // I-266",
+  "replace": "    // I-266",
+  "what": "电话里又说了一句，上一句的表情还冒出来",
+  "tests": [
+   "tests/i266-emoji-density.test.ts"
+  ]
+ },
+ {
+  "id": "I266-8-never-ends",
+  "part": "brain",
+  "file": "electron/brain/speak-only/playful.ts",
+  "find": "setTimeout(() => controller.abort(), this.options.timeoutMs ?? PLAYFUL_TIMEOUT_MS)",
+  "replace": "setTimeout(() => {}, this.options.timeoutMs ?? PLAYFUL_TIMEOUT_MS)",
+  "what": "问 haiku 没有时限",
+  "tests": [
+   "tests/i266-emoji-density.test.ts"
+  ]
+ },
+ {
+  "id": "I266-9-no-cap",
+  "part": "brain",
+  "file": "electron/brain/speak-only/playful.ts",
+  "find": "if (this.count >= (this.options.dailyCap ?? PLAYFUL_DAILY_CAP)) return null;",
+  "replace": "",
+  "what": "每天问多少次没有上限",
+  "tests": [
+   "tests/i266-emoji-density.test.ts"
+  ]
+ },
+ {
+  "id": "I266-10-any-words-are-yes",
+  "part": "brain",
+  "file": "electron/brain/speak-only/playful.ts",
+  "find": "return word === 'yes' ? true : word === 'no' ? false : null;",
+  "replace": "return word === 'no' ? false : true;",
+  "what": "答得不像 yes 或 no 也当成玩闹",
+  "tests": [
+   "tests/i266-emoji-density.test.ts"
+  ]
+ },
+ {
+  "id": "I266-11-wrong-words-on-warm",
+  "part": "brain",
+  "file": "electron/brain/speak-only/wiring.ts",
+  "find": "speakOnlyRoute({ oneShot, warm }, playfulWarmStep)",
+  "replace": "speakOnlyRoute({ oneShot, warm })",
+  "what": "借用反应那个 haiku 时，问的是记心情账",
+  "tests": [
+   "tests/i266-emoji-density.test.ts"
+  ]
+ },
+ {
+  "id": "I266-12-empty-exchange",
+  "part": "brain",
+  "file": "electron/brain/speak-only/tail-extras.ts",
+  "find": "{ user: turn.user, reply: turn.reply }",
+  "replace": "{ user: turn.user, reply: '' }",
+  "what": "问 haiku 时没带她说的话",
+  "tests": [
+   "tests/i266-emoji-density.test.ts"
+  ]
+ },
+ {
+  "id": "I266-13-call-without-reply",
+  "part": "brain",
+  "file": "electron/voice/voice-companion.ts",
+  "find": "{ user: this.text, reply: candidate.said }",
+  "replace": "{ user: this.text, reply: '' }",
+  "what": "电话里问 haiku 时没带她说的话",
+  "tests": [
+   "tests/i266-emoji-density.test.ts"
+  ]
+ },
+ {
+  "id": "I266-14-density-not-hers",
+  "part": "brain",
+  "file": "electron/mood/mood-chat.ts",
+  "find": "emojiFieldSentence(this.emoji, '你', this.emojiManner)",
+  "replace": "emojiFieldSentence(this.emoji, '你')",
+  "what": "选了档位，她那句话没变",
+  "tests": [
+   "tests/i266-emoji-density.test.ts"
+  ]
+ },
+ {
+  "id": "I266-15-density-not-the-haikus",
+  "part": "brain",
+  "file": "electron/brain/speak-only/judge.ts",
+  "find": "speakOnlyEmojiRule(input.emoji ?? [], input.emojiManner)",
+  "replace": "speakOnlyEmojiRule(input.emoji ?? [])",
+  "what": "haiku 记账的那一轮不看档位和玩闹",
+  "tests": [
+   "tests/i266-emoji-density.test.ts"
+  ]
+ },
+ {
+  "id": "I266-16-book-before-the-answer",
+  "part": "brain",
+  "file": "electron/brain/speak-only/tail-extras.ts",
+  "find": "if (asked) void asked.then(book, () => book(null)); else book();",
+  "replace": "book();",
+  "what": "体验记录里看不出 haiku 说了什么",
+  "tests": [
+   "tests/i266-emoji-density.test.ts"
+  ]
+ },
+ {
+  "id": "I266-27-picked-not-sent",
+  "part": "brain",
+  "file": "electron/brain/speak-only/judge-host.ts",
+  "find": "if (line) line.sent = true; }\n",
+  "replace": "if (line) line.sent = false; }\n",
+  "what": "发出去的次数永远是 0（她越发越多）",
+  "tests": [
+   "tests/i266-emoji-density.test.ts"
+  ]
+ },
+ {
+  "id": "I266-28-everyone-together",
+  "part": "brain",
+  "file": "electron/brain/speak-only/judge-host.ts",
+  "find": "const lines = characterId === undefined ? [] : this.lines.get(characterId) ?? [];",
+  "replace": "const lines = [...this.lines.values()].flat();",
+  "what": "台上几位的次数混在一起",
+  "tests": [
+   "tests/i266-emoji-density.test.ts"
+  ]
+ },
+ {
+  "id": "I266-29-forever",
+  "part": "brain",
+  "file": "electron/brain/speak-only/judge-host.ts",
+  "find": "if (lines.length > EMOJI_LINES) lines.shift();",
+  "replace": "",
+  "what": "从打开软件起一直数，不是最近几句",
+  "tests": [
+   "tests/i266-emoji-density.test.ts"
+  ]
+ },
+ {
+  "id": "I266-30-call-not-counted",
+  "part": "brain",
+  "file": "electron/voice/voice-companion.ts",
+  "find": "if (this.options.emoji?.emojiOffered().length) this.options.emoji.emojiLine(",
+  "replace": "if (false) this.options.emoji!.emojiLine(",
+  "what": "电话里的话不算进次数",
+  "tests": [
+   "tests/i266-emoji-density.test.ts"
+  ]
+ },
+ {
+  "id": "I266-31-typed-not-counted",
+  "part": "brain",
+  "file": "electron/brain/speak-only/tail-extras.ts",
+  "find": "if (ports.emoji?.emojiOffered().length) ports.emoji.emojiLine(",
+  "replace": "if (false) ports.emoji!.emojiLine(",
+  "what": "打字的话不算进次数",
+  "tests": [
+   "tests/i266-emoji-density.test.ts"
+  ]
+ },
+ {
+  "id": "I266-32-said-from-the-first",
+  "part": "brain",
+  "file": "shared/stage/single-emoji.ts",
+  "find": "manner.recent.lines >= EMOJI_RECENT_MIN",
+  "replace": "manner.recent.lines >= 1",
+  "what": "才说一句就拿次数说事",
+  "tests": [
+   "tests/i266-emoji-density.test.ts"
+  ]
+ },
+ {
+  "id": "CE-1-context-echo-kept",
+  "part": "brain",
+  "file": "electron/brain/reply-draft-guard.ts",
+  "find": "  if (CONTEXT_ECHO.test(text)) return true;",
+  "replace": "  if (false) return true;",
+  "what": "她把 Claude Code 自己的日期行当回复念出来",
+  "tests": [
+   "tests/reply-context-echo.test.ts"
+  ]
+ },
+ {
+  "id": "CE-2-lead-punct-kept",
+  "part": "brain",
+  "file": "electron/brain/reply-draft-guard.ts",
+  "find": " || STRAY_LEAD_PUNCT.test(c);",
+  "replace": ";",
+  "what": "回复以「、」打头也照样放出",
+  "tests": [
+   "tests/reply-context-echo.test.ts"
+  ]
+ },
+ {
+  "id": "CC1-cut-adopted-untold",
+  "part": "brain",
+  "file": "electron/brain/claude-session.ts",
+  "find": "if (session && !plan && input.cutTold && adoptToldCut(session.known, history))",
+  "replace": "if (session && !plan && adoptToldCut(session.known, history))",
+  "what": "没告诉她被打断，热进程也把带打断标记的回复当成一样的（她不知道的事被当成知道）",
+  "tests": [
+   "tests/call-cold-turns.test.ts"
+  ]
+ },
+ {
+  "id": "CC2-two-markers",
+  "part": "brain",
+  "file": "electron/brain/claude-session-cut.ts",
+  "find": "if (at.length !== 1) return false;",
+  "replace": "if (!at.length) return false;",
+  "what": "回复里有两处打断标记也当成只差一处",
+  "tests": [
+   "tests/call-cold-turns.test.ts"
+  ]
+ },
+ {
+  "id": "CC3-words-differ",
+  "part": "brain",
+  "file": "electron/brain/claude-session-cut.ts",
+  "find": "    && !plain.slice(before.length, plain.length - after.length).trim();",
+  "replace": "    ;",
+  "what": "打断标记两边之外还少了字，也当成一样",
+  "tests": [
+   "tests/call-cold-turns.test.ts"
+  ]
+ },
+ {
+  "id": "CC4-not-lined-up",
+  "part": "brain",
+  "file": "electron/brain/claude-session-cut.ts",
+  "find": "    if (!planSessionTurn(trial, history)) continue;\n",
+  "replace": "",
+  "what": "换上打断后的样子窗口仍对不上，也改了热进程的记录",
+  "tests": [
+   "tests/call-cold-turns.test.ts"
+  ]
+ },
+ {
+  "id": "CC5-any-bracket-line",
+  "part": "brain",
+  "file": "shared/foundation/reply-cut.ts",
+  "find": "typeof line === 'string' && MARKER_TEXTS.has(line.trim())",
+  "replace": "typeof line === 'string' && /^（.*打断.*）$/u.test(line.trim())",
+  "what": "她自己写的一行括号话被当成应用的打断标记",
+  "tests": [
+   "tests/call-cold-turns.test.ts"
+  ]
+ },
+ {
+  "id": "CC10-no-lead",
+  "part": "brain",
+  "file": "electron/brain/long-chat/host.ts",
+  "find": "  if (input.current) return longChatMessages(input as LongChatMessagesInput);\n",
+  "replace": "",
+  "what": "语音那句话拿不到她历史里的写法（前缀），下一段话每次都换新进程",
+  "tests": [
+   "tests/call-cold-turns.test.ts"
   ]
  }
 ]

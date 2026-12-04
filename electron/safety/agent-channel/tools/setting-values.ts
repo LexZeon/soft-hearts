@@ -3,7 +3,8 @@
 // Claude usage); whether a value needs the user's consent; the 「更真实的情绪」 dialog. No tool definitions here: set_setting and
 // list_settings are in ./settings.ts. Her chat setting cards and the handbook read these too (electron/brain/chat-settings.ts).
 import type { AppSettings } from '../../../../shared/foundation/settings';
-import { proactiveTalk } from '../../../../shared/foundation/settings'; // the settings vocabulary (wiring rewrite step 1; was shared/behaviors/inner-rhythm/knobs)
+import { appearancePreference, proactiveTalk } from '../../../../shared/foundation/settings'; // the settings vocabulary (wiring rewrite step 1; was shared/behaviors/inner-rhythm/knobs)
+import { headRhythmOf } from '../../../foundation/head-rhythm';
 import { crisisRegionPreference } from '../../../../shared/safety/crisis-lines';
 import { slowWarmUpOf, type CharacterCardState } from '../../../../shared/foundation/character-card';
 import { AGENT_SETTING_STATE_LABELS, AGENT_SETTINGS, settingValueNeedsConsent, type AgentSettingId, type AgentSettingSpec, type AgentSettingValue, type AgentSettingView } from '../../../../shared/safety/agent-channel';
@@ -14,6 +15,7 @@ import type { LocalAsrView } from '../../../../shared/senses';
 import type { PoseSensingView } from '../../../../shared/senses';
 import { ASR_ARCHIVES, SENSEVOICE_REPO } from '../../../foundation/asr-manifest';
 import { validFishMonthlyCap } from '../../../../shared/voice';
+import { softSettingValue } from '../../../../shared/stage';
 import type { AgentAppBridge, HostSettingFacts } from './app-bridge';
 import { SLOT_AGENTS } from '../../../../shared/foundation/edition.mjs';
 import { CHAT_MODEL_FOLLOW_CLAUDE_CODE, chatModelChoice } from '../../../../shared/brain';
@@ -128,9 +130,11 @@ export function settingValue(id: AgentSettingId, settings: AppSettings, cards?: 
     case 'unbound_default_place': return extras?.host?.unboundDefaultPlace ?? null;
     case 'her_own_time_quota': return extras?.host?.ownTimeQuota ?? null;
     case 'pose_sensing': return componentValue(extras?.host?.pose);
+    case 'head_rhythm': return headRhythmOf(settings); // I-269: what is in force (the channel's default while nothing is chosen)
     case 'physics_hair': return extras?.host?.physics ? extras.host.physics.hair.enabled : null;
     case 'physics_chest': return extras?.host?.physics ? extras.host.physics.chest.enabled : null;
     case 'physics_quality': return extras?.host?.physics ? extras.host.physics.quality : null;
+    case 'soft_layer': case 'soft_feel': case 'soft_grab': case 'soft_grab_amount': case 'soft_grab_rebound': case 'soft_puff': case 'soft_puff_amount': case 'soft_spot': case 'soft_spot_amount': case 'soft_spot_rebound': case 'soft_box': case 'soft_box_amount': case 'soft_box_breath': return softSettingValue(id, extras?.host?.physics?.deform); // 「软软的」 (2026-12-01)
     case 'slow_warm_up': {
       const active = cards?.cards.find(card => card.id === cards.activeId);
       return active ? slowWarmUpOf(active) : null;
@@ -141,6 +145,7 @@ export function settingValue(id: AgentSettingId, settings: AppSettings, cards?: 
     }
     case 'proactive_talk': return proactiveTalk(settings.proactiveTalk);
     case 'self_look': return settings.selfLook !== false;
+    case 'appearance': return appearancePreference(settings.appearance); // I-264
     case 'crisis_region': return crisisRegionPreference(settings.crisisRegion);
     case 'experience_journal': return settings.experienceJournal === true;
     case 'read_aloud': return settings.voice.enabled;

@@ -313,6 +313,13 @@ test('the store keeps the re-point mark across restarts and choices, and writes 
   assert.equal(await readFile(path.join(dir, INTERCONNECT_FILE), 'utf8'), '{broken');
 });
 
+// Waits until the host's Claude Code link has left 'checking' / 'idle'. The fake claude is a real child process: on a loaded machine one
+// check took 17 s (2026-11-29, a 4 s poll failed), so the ceiling is 30 s; it returns as soon as the state settles.
+async function settled(host: AgentChannelHost): Promise<void> {
+  const end = Date.now() + 30_000;
+  while (Date.now() < end && ['checking', 'idle'].includes(host.view().interconnect?.claudeCode.state ?? 'idle')) await new Promise(resolve => setTimeout(resolve, 10));
+}
+
 test('host and store together: a re-point cut off by a failure is finished by the next start, and the name stays ours', async t => {
   const dir = await directory(t, 'sh-repoint-host-');
   const claude = await fake(t, { servers: [NAME], commands: { [NAME]: line(OLD) }, failAdd: [NAME] });
@@ -322,7 +329,7 @@ test('host and store together: a re-point cut off by a failure is finished by th
       linkClaudeCode: (force, autoRegistered, repoint) => linkClaudeCode({ name: NAME, launch: NEW, runner: claude.runner, allowed: true, force,
         registeredBefore: autoRegistered.includes(NAME), repointPending: repoint.pending.includes(NAME), journal: pending => repoint.mark(NAME, pending) }) });
     await host.init();
-    for (let i = 0; i < 400 && ['checking', 'idle'].includes(host.view().interconnect?.claudeCode.state ?? 'idle'); i++) await new Promise(resolve => setTimeout(resolve, 10));
+    await settled(host);
     return host;
   };
   // This profile registered it in an earlier version.
@@ -352,7 +359,7 @@ test('host: an entry the user registered is left alone until 「重新接上」,
       registeredBefore: autoRegistered.includes(NAME), repointPending: repoint.pending.includes(NAME), journal: pending => repoint.mark(NAME, pending) }) });
   try {
     await host.init();
-    for (let i = 0; i < 400 && ['checking', 'idle'].includes(host.view().interconnect?.claudeCode.state ?? 'idle'); i++) await new Promise(resolve => setTimeout(resolve, 10));
+    await settled(host);
     assert.equal(host.view().interconnect?.claudeCode.state, 'stale');
     assert.deepEqual((await new InterconnectStore(dir).load()).autoRegistered, []);
     await host.relinkClaudeCode();

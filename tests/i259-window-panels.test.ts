@@ -5,7 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { ALL_ON, RUNTIME, WINDOW_UI_ALL_OFF, css, smallWindow } from './helpers/i259-small-window';
+import { RUNTIME, css, smallWindow } from './helpers/i259-small-window';
 import { installPetWindow } from './helpers/pet-window-dom';
 import { renderPet } from '../src/stage/PetUI';
 import { CAMERA_BOTH_HINT, CAMERA_GROUP_HINT, CAMERA_IMAGES_HINT, CAMERA_POSE_HINT } from '../src/senses/CameraSharingPanel';
@@ -109,17 +109,6 @@ test('camera panel: the long explanations hide behind 「长说明 ▸」 and st
   assert.equal(panel.querySelectorAll('.ub-long-toggle').length, 1, 'tidying twice adds nothing twice');
 });
 
-test('step 4 off: the panels are drawn the old way (no body class, no fold, no shell)', t => {
-  const w = smallWindow(t, { ...ALL_ON, slimPanels: false });
-  assert.equal(w.body.classList.contains('ub-panels'), false);
-  w.byId('pet-camera-sharing').click(); w.redraw();
-  const panel = w.byId('pet-camera-panel');
-  assert.equal(panel.hidden, false);
-  assert.equal(panel.dataset.ubFold, undefined); assert.equal(panel.querySelector('.ub-long'), null); assert.equal(panel.querySelector('.ub-long-toggle'), null);
-  (w.byId('pet-reply-reader') as unknown as { open: boolean }).open = true; w.redraw();
-  assert.equal(panel.hidden, false, 'no one-at-a-time rule while the step is off');
-});
-
 test('the slim panels are all registered popups, all hidden when folded, and none is taller than a third of the window', () => {
   for (const name of SLIM_PANELS) assert.ok(name in PET_POPUPS, `${name} is in pet-popups.ts`);
   assert.equal(SLIM_MAX_HEIGHT_VH, 33.3); assert.equal(B_PANELS.slim.maxHeightVh, SLIM_MAX_HEIGHT_VH);
@@ -128,7 +117,7 @@ test('the slim panels are all registered popups, all hidden when folded, and non
   assert.ok(css.includes('body.ub-folded .pet-sharing-options') && css.includes('body.ub-folded #pet-reply-reader'));
   // The one rule that sizes them: every slim panel's selector is in a rule with max-height 33.3vh and bottom above the talk bar.
   for (const selector of ['#pet-camera-panel', '#user-profile-panel', '.ambient-audio-panel', '.pet-sharing-options']) {
-    const rule = panelsCss.split('}').find(block => block.includes(`body.ub-panels`) && block.split('{')[0].includes(selector) && block.includes('position:fixed'));
+    const rule = panelsCss.split('}').find(block => block.includes(`body.pet-mode`) && block.split('{')[0].includes(selector) && block.includes('position:fixed'));
     assert.ok(rule, `${selector} has a slim rule`);
     assert.match(rule!, /max-height:33\.3vh/, `${selector} is at most a third of the window`);
     assert.match(rule!, /bottom:calc\(var\(--ub-panel-bottom\)/, `${selector} rises from above the talk bar`);
@@ -136,7 +125,7 @@ test('the slim panels are all registered popups, all hidden when folded, and non
   }
   assert.match(panelsCss, /\.pet-reply-reader\[open\]\s*\{[^}]*max-height:33\.3vh/);
   // The ▾ lists of sources set their own left, top and max-height inline: the stylesheet must win over them.
-  const source = panelsCss.split('}').find(block => block.includes('body.ub-panels .source-popup'))!;
+  const source = panelsCss.split('}').find(block => block.includes('body.pet-mode .source-popup'))!;
   assert.ok(source, 'the screen / window / microphone lists are slim panels too');
   for (const part of [/left:12px !important/, /top:auto !important/, /bottom:calc\(var\(--ub-panel-bottom\)[^;]*\) !important/, /max-height:33\.3vh !important/]) assert.match(source, part);
   assert.ok(SLIM_PANELS.includes(key('source-menu')), 'Esc and one-at-a-time cover them');
@@ -144,11 +133,11 @@ test('the slim panels are all registered popups, all hidden when folded, and non
   assert.doesNotMatch(panelsCss, /(?<![-\w])top:\s*\d+px/, 'the panels hang from the bottom, not from the top right where they covered her face');
 });
 
-test('the stylesheet of steps 4 to 6 only applies under a body class a switch adds', () => {
+test('the stylesheet of steps 4 to 6 only applies in the small window (under its body.pet-mode) or to pieces only interface B makes (.ub-*)', () => {
   const bodies = panelsCss.split('}').map(block => block.split('{')[0].trim()).filter(Boolean).filter(selectors => !selectors.startsWith('@'));
   const topLevel = (list: string) => list.replace(/\([^()]*\)/g, match => match.replace(/,/g, ';')).split(',').map(part => part.trim()); // a comma inside :is( ) is not a new selector
   for (const selectors of bodies) for (const selector of topLevel(selectors)) {
-    assert.ok(/^(body\.ub-|\.ub-)/.test(selector), `${selector} would change the old window while the switches are off`);
+    assert.ok(/^(body\.pet-mode|\.pet-root body\.pet-mode|\.ub-)/.test(selector), `${selector} would reach the control window, which never has body.pet-mode`);
   }
-  void WINDOW_UI_ALL_OFF; void installPetWindow; void renderPet;
+  void installPetWindow; void renderPet;
 });

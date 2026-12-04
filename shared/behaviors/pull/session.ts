@@ -55,6 +55,10 @@ export class PullSession {
   private peakDirection: { x: number; y: number } | null = null;
   private response: PullResponse | null = null;
   private steps = 0;
+  /** The soft layer's span (px): the first stretch of the drag that only the soft piece took (see setSoftSpan); 0: none. */
+  private softSpan = 0;
+  /** With a soft span: when the drag first went past it (the bones' own pull begins), else null. */
+  private pastAt: number | null = null;
 
   constructor(private readonly ports: PullSessionPorts, private readonly knobs: PullKnobs = PULL_KNOBS) {}
 
@@ -64,6 +68,22 @@ export class PullSession {
   get drag(): { x: number; y: number } { return { x: this.dx, y: this.dy }; }
   /** How hard it is pulled right now, 0–1. */
   get strength(): number { return this.press ? this.strengthOf(this.dx, this.dy, this.press.heightPx) : 0; }
+
+  /**
+   * docs/claude/2026-12-01-soft-pull-strength.md: this press was taken by the soft layer (its piece goes with the hand first, `px` long on screen).
+   * From then on the drag counts as a pull only past that stretch: strength is the part beyond it, 0-1 again, and "held" counts from the
+   * first moment the drag went past it. Call right after `down`; null, 0 or a bad number: nothing changes (exactly as without it).
+   */
+  setSoftSpan(px: number | null): void { if (this.press) this.softSpan = typeof px === 'number' && Number.isFinite(px) && px > 0 ? px : 0; }
+  /** Whether a soft span is in force for this press. */
+  get soft(): boolean { return this.softSpan > 0; }
+  /** How long this counts as held at `at` (ms): since the press; with a soft span, since the drag first went past it (0 before). */
+  heldFor(at: number): number {
+    const press = this.press;
+    if (!press || !Number.isFinite(at)) return 0;
+    if (this.softSpan <= 0) return Math.max(0, at - press.at);
+    return this.pastAt === null ? 0 : Math.max(0, at - this.pastAt);
+  }
 
   /** A press on her (`grab` from the hit test); `heightPx`: her height on screen now. A press elsewhere is never a pull. */
   down(x: number, y: number, at: number, grab: PullGrab | null, heightPx: number): boolean {
@@ -79,7 +99,7 @@ export class PullSession {
     if (!press) return 'idle';
     if (!finite(x, y, at)) return this.pulling ? 'pulling' : 'pressed';
     this.dx = x - press.x; this.dy = y - press.y;
-    this.notePeak();
+    this.notePeak(at);
     if (this.pulling) return 'pulling';
     if (Math.hypot(this.dx, this.dy) > this.knobs.startMovePx || at - press.at > this.knobs.startHoldMs) { this.pulling = true; return 'started'; }
     return 'pressed';
@@ -126,7 +146,7 @@ export class PullSession {
 
   private send(ended: PullEnd, at: number): void {
     const press = this.press!;
-    const heldMs = Number.isFinite(at) ? Math.max(0, at - press.at) : 0;
+    const heldMs = this.heldFor(at);
     const report: PullReport = { part: press.grab.part, side: press.grab.side, strength: round(this.peak), heldMs: Math.round(heldMs), ended };
     if (this.peakDirection) report.direction = { x: round(this.peakDirection.x), y: round(this.peakDirection.y) };
     if (this.response) report.response = this.response;
@@ -134,18 +154,21 @@ export class PullSession {
     try { this.ports.report(report); } catch { /* a report is never a reason for an error */ }
   }
 
-  private notePeak(): void {
+  private notePeak(at: number): void {
     const press = this.press!, strength = this.strengthOf(this.dx, this.dy, press.heightPx), length = Math.hypot(this.dx, this.dy);
+    if (this.softSpan > 0 && this.pastAt === null && strength > 0 && Number.isFinite(at)) this.pastAt = at;
     if (strength >= this.peak && length > 0) { this.peak = strength; this.peakDirection = { x: this.dx / length, y: this.dy / length }; }
   }
 
   private strengthOf(dx: number, dy: number, heightPx: number): number {
-    return Math.min(1, Math.hypot(dx, dy) / Math.max(1e-6, this.knobs.fullPull * heightPx));
+    const full = this.knobs.fullPull * heightPx, drag = Math.hypot(dx, dy);
+    if (this.softSpan > 0) return drag <= this.softSpan ? 0 : Math.min(1, (drag - this.softSpan) / Math.max(1e-6, full - this.softSpan));
+    return Math.min(1, drag / Math.max(1e-6, full));
   }
 
   private reset(): void {
     this.press = null; this.pulling = false; this.holdingSent = false; this.dx = 0; this.dy = 0; this.peak = 0; this.peakDirection = null;
-    this.response = null; this.steps = 0;
+    this.response = null; this.steps = 0; this.softSpan = 0; this.pastAt = null;
   }
 }
 

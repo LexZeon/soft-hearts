@@ -7,7 +7,6 @@ import type { FakeElement } from './helpers/pet-window-dom';
 import { css, memory, smallWindow } from './helpers/i259-small-window';
 import { FIRST_MESSAGE_KEY, barPlaceholder, callPhase, isFirstTime, markFirstMessageSent, type BarTexts } from '../src/stage/window-controls/bottom-bar';
 import { callStatusLine } from '../src/voice/voice-call/call-status-line';
-import { WINDOW_UI_ALL_OFF } from '../shared/stage';
 
 const TEXTS: BarTexts = { base: 'Talk to her…', first: 'Talk to her here', waiting: 'Waiting for the microphone…', listening: 'In a call · listening', her: 'In a call · she is speaking' };
 
@@ -33,16 +32,15 @@ test('talk bar: "first time" is a flag, not a count; unreadable storage reads as
   assert.equal(isFirstTime({ getItem: () => { throw new Error('private'); }, setItem() {} }), true);
 });
 
-test('call status line: with the talk bar the waiting words leave the line below the chat; without it they stay; nothing else changes', () => {
+test('call status line: the waiting words leave the line below the chat (the talk box says them); other windows and real problems unchanged', () => {
   const texts = { herTurnText: 'she talks', listeningText: 'listening', waitingText: 'waiting for the mic' };
-  assert.deepEqual(callStatusLine({ merge: true, message: 'waiting for the mic', foldWaiting: true, ...texts }), { show: '', herTurn: false, waiting: true });
-  assert.deepEqual(callStatusLine({ merge: true, message: 'waiting for the mic', ...texts }), { show: 'waiting for the mic', herTurn: false }, 'switch off: as I-258 left it');
-  assert.deepEqual(callStatusLine({ merge: false, message: 'waiting for the mic', foldWaiting: true, ...texts }), { show: 'waiting for the mic', herTurn: false }, 'other windows unchanged');
-  assert.deepEqual(callStatusLine({ merge: true, message: 'The volume is low', foldWaiting: true, ...texts }), { show: 'The volume is low', herTurn: false }, 'a real problem still shows');
+  assert.deepEqual(callStatusLine({ merge: true, message: 'waiting for the mic', ...texts }), { show: '', herTurn: false, waiting: true });
+  assert.deepEqual(callStatusLine({ merge: false, message: 'waiting for the mic', ...texts }), { show: 'waiting for the mic', herTurn: false }, 'other windows unchanged');
+  assert.deepEqual(callStatusLine({ merge: true, message: 'The volume is low', ...texts }), { show: 'The volume is low', herTurn: false }, 'a real problem still shows');
 });
 
 test('talk bar stylesheet: the status gap, the stop key by itself, send replaced by stop, one painted pill', () => {
-  assert.match(css, /\.pet-chat\.ub-bar>\.ub-bar-pill\s*\{[^}]*background:#15222cf2/, 'the bar paints its own background as a real element');
+  assert.match(css, /\.pet-chat\.ub-bar>\.ub-bar-pill\s*\{[^}]*background:var\(--sh-overlay\)/, 'the bar paints its own background as a real element');
   assert.match(css, /\.pet-chat\.ub-bar #stop-chat:not\(\.hidden\)\s*\{[^}]*opacity:1;[^}]*pointer-events:auto/, 'she speaks: the stop key shows even when the bar is not in sight');
   assert.match(css, /\.pet-chat\.ub-bar \.voice-action-slot \.voice-call-mark\s*\{\s*display:none/, 'the status is the talk box\'s placeholder, not a second line beside the button');
   assert.match(css, /grid-template-areas:"hint hint hint hint hint" "att att att att att" "call input look lookme send" "foot foot foot foot foot"/, 'phone, talk box, send on one line; hints above');
@@ -51,11 +49,9 @@ test('talk bar stylesheet: the status gap, the stop key by itself, send replaced
   assert.match(css, /:is\(#send-chat, #stop-chat\)\s*\{[^}]*position:relative/, 'send and stop sit above the pill too');
 });
 
-test('switches: only the talk bar on changes the talk bar and nothing else', t => {
-  const w = smallWindow(t, { ...WINDOW_UI_ALL_OFF, registry: true, bottomBar: true });
+test('the talk bar is mounted: the bar class, the pill and the first-time words', t => {
+  const w = smallWindow(t);
   assert.ok(w.document.querySelector('.pet-chat')!.classList.contains('ub-bar'));
-  assert.equal(w.document.getElementById('ub-sense-bar'), null);
-  assert.equal(w.document.getElementById('ub-more-panel'), null);
   assert.equal(w.document.querySelector('.ub-bar-pill') !== null, true);
   assert.equal((w.byId('chat-input') as FakeElement & { placeholder?: string }).placeholder, '在这里和她说话', 'first time in this profile');
 });
@@ -64,7 +60,7 @@ test('talk bar: the first message turns the first-time words into the usual ones
   const store = memory();
   Object.defineProperty(globalThis, 'localStorage', { configurable: true, writable: true, value: store });
   t.after(() => { Reflect.deleteProperty(globalThis, 'localStorage'); });
-  const w = smallWindow(t, { ...WINDOW_UI_ALL_OFF, registry: true, bottomBar: true });
+  const w = smallWindow(t);
   const input = w.byId('chat-input') as FakeElement & { placeholder?: string };
   const form = w.byId('chat-form');
   form.dispatchEvent(new Event('submit', { cancelable: true }));
@@ -84,7 +80,7 @@ function fakeNode(): any {
   return element;
 }
 
-async function callWindow(foldWaiting: boolean) {
+async function callWindow() {
   const { CallControls } = await import('../src/voice/voice-call/call-controls');
   const { DEFAULT_SETTINGS } = await import('../shared/foundation/defaults');
   let push: (view: unknown) => void = () => {};
@@ -93,17 +89,17 @@ async function callWindow(foldWaiting: boolean) {
   (globalThis as any).document = { createElement: fakeNode, body: fakeNode() };
   const states: Array<{ inCall: boolean; herTurn: boolean; waiting: boolean }> = [];
   const controls = new CallControls({ windowKind: 'pet', api: api as never, audio: { duck() {}, sinkChanged() {} } as never, voice: () => DEFAULT_SETTINGS.voice,
-    media: () => ({ setCall() {}, setEchoGuard() {} }), replyBusy: () => false, notify() {}, onBarState: state => states.push(state), foldWaiting: () => foldWaiting });
+    media: () => ({ setCall() {}, setEchoGuard() {} }), replyBusy: () => false, notify() {}, onBarState: state => states.push(state) });
   await controls.init(fakeNode());
   return { controls, states, connect: () => push({ on: true, owner: 'pet', since: 1, ended: null, fillers: null }), hangUp: () => push({ on: false, owner: null, since: null, ended: 'user', fillers: null }) };
 }
 
 
-test('CallControls with the talk bar: the status goes to the talk box (waiting, listening, she speaks, hung up); the waiting words are no line of their own', async t => {
+test('CallControls: the status goes to the talk box (waiting, listening, she speaks, hung up); the waiting words are no line of their own', async t => {
   const original = (globalThis as { document?: unknown }).document;
   t.after(() => { (globalThis as { document?: unknown }).document = original; });
   const { t: translate } = await import('../shared/foundation/ui-language');
-  const call = await callWindow(true);
+  const call = await callWindow();
   call.connect();
   assert.deepEqual(call.states.at(-1), { inCall: true, herTurn: false, waiting: false }, 'connected: listening');
   assert.equal(call.controls.voiceLine(translate('voice.capture.waiting')), '', 'the line below the chat does not say 等待麦克风就绪 (no extra line at connect)');
@@ -116,16 +112,6 @@ test('CallControls with the talk bar: the status goes to the talk box (waiting, 
   assert.deepEqual(call.states.at(-1), { inCall: false, herTurn: false, waiting: false });
 });
 
-test('CallControls without the talk bar: the waiting words stay where they were', async t => {
-  const original = (globalThis as { document?: unknown }).document;
-  t.after(() => { (globalThis as { document?: unknown }).document = original; });
-  const { t: translate } = await import('../shared/foundation/ui-language');
-  const call = await callWindow(false);
-  call.connect();
-  const waiting = translate('voice.capture.waiting');
-  assert.equal(call.controls.voiceLine(waiting), waiting);
-  assert.equal(call.states.at(-1)?.waiting, false);
-});
 
 test('「给她看看屏幕」 and 「让她看看我」 keep their own slots in the bar (between the talk box and send) and fade with it; they are not a row of their own', () => {
   assert.match(css, /\.pet-chat\.ub-bar #pet-look-screen\s*\{\s*grid-area:look;/);

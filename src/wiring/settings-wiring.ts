@@ -2,8 +2,11 @@
 // Moved out of src/main.ts as it was (overhaul step 5: docs/claude/2026-11-16-src-main-split.md); src/main.ts calls the steps in order.
 // Nothing here runs on import (tests/renderer-golden.test.mjs).
 import { uiText, uiTemplate } from '../foundation/ui-language';
+import { showTheme } from '../foundation/theme'; // I-264 「外观」
+import { ThemeSetting } from '../settings/theme-setting';
+import { HeadRhythmSetting } from '../settings/head-rhythm-setting';
 import { announceUnsaved, watchWindowForUnsaved } from '../foundation/unsaved-sign'; // 2026-11-24: leaving a page or closing the window with unsaved changes says so once (never blocks)
-import { ControlNavigation, CONTROL_PAGE_TITLES, type ControlNavigationLocation } from '../settings';
+import { ControlNavigation, CONTROL_PAGE_TITLES, HeaderMenu, PanelView, type ControlNavigationLocation } from '../settings';
 import type { AppSettings } from "../../shared/contracts";
 import { DEFAULT_SETTINGS } from "../../shared/foundation/defaults"; // direct, not via ../shared/settings: through the page the window bundle would take the host-only capability table (docs/claude/2026-11-16-overhaul-parts-4.md)
 import { icon } from "../foundation/icons";
@@ -44,6 +47,11 @@ export let petVisibilityRequest = 0;
 export let recoveringPetView = false;
 export let petRecoveryGeneration = 0;
 export let controlNavigation: ControlNavigation | null = null;
+let themeSetting: ThemeSetting | null = null; // I-264 「外观」
+let headRhythmSetting: HeadRhythmSetting | null = null; // I-269 「待着时头动得多少」
+/** I-264: the sidebar of five, the strip of sections and the one-section-at-a-time view over the old navigation (src/settings/panel-view.ts). */
+export let panelView: PanelView | null = null;
+let headerMenu: HeaderMenu | null = null; // I-264: the 「…」 menu of the header
 /** 2026-11-25: 'desk:settings' is listened to from before the first read (src/settings/startup-updates.ts); wireSettingsUpdates attaches the handler. */
 let settingsUpdates: SettingsStartup<AppSettings> | null = null;
 const hostSettingsStartup = () => settingsUpdates ??= settingsStartup<AppSettings>({ subscribe: callback => window.desktop.onSettings(callback), read: () => window.desktop.getSettings(), onError: error => notify(String(error), true) });
@@ -110,6 +118,7 @@ export async function requestAlwaysOnTop(enabled: boolean): Promise<void> {
 /** The host's settings, before anything is drawn. */
 export async function loadSettings(): Promise<void> {
   settings = await hostSettingsStartup().load(); // listens before it reads: a change made while this window starts is not lost
+  showTheme(settings); // I-264: the chosen theme, before anything of this window is drawn
   projectPetVisibility();
 }
 /** The settings the host has, and (control window) the show/hide-the-companion request queue. */
@@ -170,6 +179,7 @@ export function wireSettingsUpdates(): void {
     if (changedModel || changedProvider || changedPersona) { petFramingController?.invalidate(); clearCommandMessageRows(); }
     if (changedModel || changedProvider || changedPersona) moodCompanion?.reset('context');
     settings = mergeSettings(hostSettings, settings, next);
+    showTheme(settings);
     hostSettings = next;
     projectPetVisibility();
     if (changedVoiceContext) speech.stop('switch');
@@ -259,6 +269,8 @@ export function syncForm(): void {
     'asr-engine': settings.voiceInput?.engine === 'compatible' ? 'compatible' : 'local',
   };
   syncAsrEngine();
+  headRhythmSetting?.refresh();
+  themeSetting?.refresh();
   syncChatModelSelect($<HTMLSelectElement>("provider-model"), settings.provider.model); // I-222: the four choices (src/settings/chat-model-select.ts)
   for (const [id, value] of Object.entries(values)) {
     const input = $<HTMLInputElement>(id);
@@ -284,9 +296,17 @@ export function syncForm(): void {
 export function openCodexTaskPanel(): void {
   controlNavigation?.navigate('agent');
 }
+/** I-264: the home page replaces the visible old panel; what leaving a page does (the unsaved notice, the previews) is the same as for any other move. */
+function enterHomePage(): void {
+  announceUnsaved(message => notify(message));
+  document.querySelectorAll('.tab-panel').forEach(item => item.classList.toggle('active', item.id === 'tab-home'));
+  stage.clearBlushPreview();
+  stopMotionPreview();
+  if (cameraEditing) stage.setCameraEditMode(false);
+}
 export function showControlLocation(location: ControlNavigationLocation, previous: ControlNavigationLocation | null): void {
   const panel = $(`tab-${location.page}`);
-  const changedPage = previous?.page !== location.page;
+  const changedPage = previous?.page !== location.page || !panel.classList.contains('active'); // the home page is a panel too: coming back from it shows this one even when the old navigation did not move
   if (changedPage) {
     announceUnsaved(message => notify(message));
     document.querySelectorAll('.tab-panel').forEach(item => item.classList.toggle('active', item === panel));
@@ -300,6 +320,7 @@ export function showControlLocation(location: ControlNavigationLocation, previou
       if (cameraEditing) stage.setCameraEditMode(false);
     }
   }
+  panelView?.onLocation(location); // I-264: the page name, the strip and the one section shown (before the target is looked up, so it is not hidden)
   let target = document.getElementById(location.target);
   if (!target || (!panel.contains(target) && location.target !== 'frame-full')) return;
   // Navigation reveals existing controls; it never invokes their actions.
@@ -361,6 +382,9 @@ export function bindControls(): void {
     }
   })();
   controlNavigation = new ControlNavigation($('control-navigation'), { onNavigate: showControlLocation });
+  panelView = new PanelView(document, { navigate: (tab, target) => { controlNavigation?.navigate(tab, target); return controlNavigation?.current ?? null; },
+    show: location => showControlLocation(location, panelView?.currentLocation ?? null), enterHome: enterHomePage, reveal: target => headerMenu?.reveal(target) });
+  headerMenu = new HeaderMenu(document);
   watchWindowForUnsaved(message => notify(message)); // the window was closed (hidden) and is back: the changes were kept
   const importModel = async () => {
     try {
@@ -534,6 +558,8 @@ export function bindControls(): void {
     void save();
   };
   mountCrisisRegionSelect($<HTMLSelectElement>("crisis-region"), { set: value => { settings.crisisRegion = value; void save(); } }); // I-117 所在地区（求助信息用）
+  headRhythmSetting = new HeadRhythmSetting($('head-rhythm-setting'), { get: () => settings.headRhythm, set: value => { settings.headRhythm = value; void save(); } }); // I-269
+  themeSetting = new ThemeSetting($('theme-setting'), { get: () => settings.appearance, set: value => { settings.appearance = value; showTheme(settings); void save(); } }); // I-264 外观
   speechSynthesis.onvoiceschanged = populateVoices;
   $("test-voice").onclick = () => void (currentTtsConfig().provider === 'system'
     ? speech.preview('你好，我会在这里，陪你度过平常的一天。')

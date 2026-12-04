@@ -23,7 +23,7 @@ export { ClaudeChatProcess } from './claude-process';
 // I-246 step 2: the chat socket (chat-slot/README.md): where the chat's program starts from, the board's checks, the Claude Code block.
 export { chatLaunch, chatLaunchOr, guardLine, launchEnvOption, leadingArguments, type ChatConversation, type ChatLaunch, type ChatSlot } from './chat-slot';
 // I-246 shared pieces, item 2: how an agent's program is found and started, by the agent the edition file plugs into a slot (agent-program/).
-export { agentEnvironment, agentPrograms, agentRunGate, commandShellLine, findAgentProgram, needsCommandShell, type AgentProgramEntry, type AgentProgramFound, type AgentProgramPlace } from './agent-program';
+export { agentEnvironment, agentPrograms, agentRunGate, commandShellLine, findAgentProgram, needsCommandShell, withProgramFolders, type AgentProgramEntry, type AgentProgramFound, type AgentProgramPlace } from './agent-program';
 // I-246 shared pieces, item 7: the chat agent's API key for an edition that talks to its interface directly (agent-key/; main process only).
 export { chatAgentKey, createChatAgentKey, registerAgentKeyHandlers, type AgentKeyStatus } from './agent-key';
 // I-246 step 4: the small-call socket (small-call/README.md): every one-off model call of the app; and the one outlet every turn's usage goes to.
@@ -81,6 +81,7 @@ export { judgeBookInput, tailBookInput } from './speak-only/book-journal';
 export type { SpeakOnlyJudgeOptions, SpeakOnlyOutcome } from './speak-only/judge-host';
 export type { SpeakOnlyWarmPort } from './speak-only/route';
 export { SPEAK_ONLY_REPLY_INSTRUCTION, speakOnlyEnabled } from './speak-only/rules';
+export type { EmojiSender } from './speak-only/tail-extras';
 export type { SpeakOnlyTurnKind } from './speak-only/rules';
 // 边说边演 (docs/claude/2026-11-20-speech-beats-2-4.md): the beats file and the turn, for the chat wiring, the voice wiring and the memory wiring (privacy follows her chat records).
 export { speechBeatsFor, SpeechBeatsHost } from './speech-beats/host';

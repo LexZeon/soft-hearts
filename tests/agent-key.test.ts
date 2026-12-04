@@ -54,9 +54,13 @@ test('saved encrypted, never echoed: the page learns stored / wanted only; the b
 
 test('the environment only in a development run; a packaged app reads the encrypted file only', async t => {
   const directory = await profile(t);
-  assert.equal(agentKeyVariable('mumi-direct'), 'MUMI_DIRECT_API_KEY');
-  assert.equal(agentKeyVariable('deepseek'), 'DEEPSEEK_API_KEY');
-  const environment = { MUMI_DIRECT_API_KEY: 'sk-from-the-environment', OTHER_API_KEY: 'sk-not-this-one' };
+  assert.equal(agentKeyVariable('mumi-direct'), 'SOFT_HEARTS_MUMI_DIRECT_API_KEY');
+  assert.equal(agentKeyVariable('deepseek'), 'SOFT_HEARTS_DEEPSEEK_API_KEY');
+  // 2026-11-29 (I-261): the user's general variable (set for other tools) is never taken; only the project's own prefixed one.
+  const general = new AgentKeyService({ agent: 'mumi-direct', wanted: true, directory, secret: box(), packaged: false,
+    environment: { MUMI_DIRECT_API_KEY: 'sk-set-for-another-tool' } });
+  assert.equal(await general.key(), null, 'a plain <AGENT>_API_KEY is not read, even in a development run');
+  const environment = { SOFT_HEARTS_MUMI_DIRECT_API_KEY: 'sk-from-the-environment', MUMI_DIRECT_API_KEY: 'sk-not-this-one', OTHER_API_KEY: 'sk-not-this-one' };
   const dev = new AgentKeyService({ agent: 'mumi-direct', wanted: true, directory, secret: box(), packaged: false, environment });
   const packaged = new AgentKeyService({ agent: 'mumi-direct', wanted: true, directory, secret: box(), packaged: true, environment });
   assert.equal(await dev.key(), 'sk-from-the-environment');
@@ -68,7 +72,7 @@ test('the environment only in a development run; a packaged app reads the encryp
 
 test('an edition that does not want a key: nothing stored, saving refused, no key even with the variable set', { skip: skipUnlessClaudeCode('chat') }, async t => {
   const directory = await profile(t);
-  const keys = new AgentKeyService({ agent: 'claude-code', wanted: false, directory, secret: box(), packaged: false, environment: { CLAUDE_CODE_API_KEY: KEY } });
+  const keys = new AgentKeyService({ agent: 'claude-code', wanted: false, directory, secret: box(), packaged: false, environment: { SOFT_HEARTS_CLAUDE_CODE_API_KEY: KEY } });
   assert.deepEqual(await keys.status(), { stored: false, wanted: false });
   await assert.rejects(keys.save(KEY), /不用填/);
   assert.deepEqual(await keys.clear(), { stored: false, wanted: false });

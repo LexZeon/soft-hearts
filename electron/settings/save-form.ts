@@ -8,6 +8,7 @@
 // Only the save path reads this. SettingsStore.load and the validators the voice runtime shares (validateVoiceInput, validateTtsConfig)
 // keep their own behaviour: a missing key there must stay "" so the redacted value is never sent to a service.
 import type { AppSettings } from "../../shared/foundation/settings";
+import { savedHeadRhythm } from "../foundation/head-rhythm";
 import { KEY_SENTINEL } from "./key-sentinel";
 import { validateSettings } from "./validation";
 
@@ -41,6 +42,7 @@ export function settingsSaveForm(value: unknown, current: AppSettings): unknown 
     form[section] = copy;
   }
   for (const [field, valid] of Object.entries(SWITCHES)) if (!valid(form[field])) form[field] = stored[field];
+  form.headRhythm = savedHeadRhythm(form.headRhythm, current); // I-269: the default a window was shown stays "not chosen"
   return form;
 }
 

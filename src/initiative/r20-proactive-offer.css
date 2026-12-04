@@ -1,4 +1,4 @@
-.r20-proactive-offer { margin: 8px 0; padding: 10px; border: 1px solid var(--border, #8b829566); border-radius: 12px; background: var(--panel, #fff); color: var(--text, #292330); font-size: 13px; }
+.r20-proactive-offer { margin: 8px 0; padding: 10px; border: 1px solid var(--sh-line); border-radius: var(--sh-radius-m); background: var(--sh-surface); color: var(--sh-text); font-size: 13px; }
 .r20-proactive-offer p { margin: 7px 0; overflow-wrap: anywhere; }
 .r20-offer-plan { white-space: pre-wrap; }
 .r20-offer-actions { display: flex; flex-wrap: wrap; gap: 5px; }

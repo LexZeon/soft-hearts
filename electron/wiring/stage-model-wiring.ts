@@ -19,7 +19,7 @@ import { blushCalibrations } from './mood-wiring';
 import { needs } from './stage-wiring';
 import { verifyVisualGeneTarget } from './stage-body-wiring';
 import { startUnit } from './parts-wiring';
-import { physicsWithTuning, registerPhysicsLabHandlers, startPhysicsTuning } from './physics-lab-wiring';
+import { acceptDeformSettings, physicsWithTuning, registerPhysicsLabHandlers, startPhysicsTuning } from './physics-lab-wiring';
 import { connectUnboundCapabilities } from './unbound-wiring';
 
 
@@ -109,6 +109,7 @@ export function registerStagePhysicsHandlers(host: PartIpc['host']): void {
       // independent sidecar commit; older settings forms never write this file.
       host('setModelPhysicsSettings', async (input: unknown) => {
         if (input === undefined) return modelPhysicsSettings.current;
+        await acceptDeformSettings(input); // the soft layer's part, in its own file
         const accepted = await physicsWithTuning(await modelPhysicsSettings.persist(input));
         broadcast('desk:model-physics-settings', accepted);
         return accepted;

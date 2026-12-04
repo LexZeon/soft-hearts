@@ -8,6 +8,7 @@ import { POSE_MANIFEST, POSE_MODEL_FILES, downloadBytes, installedBytes, officia
 import { fakeFetch, integrity, makeTgz, makeZip, sha256 } from './helpers/pose-archives';
 
 import { EDITION } from '../shared/foundation/edition.mjs';
+const windowsOnly = { skip: process.platform !== 'win32' && 'Windows only: pose component runtimes are win32-only by design' };
 /** I-246 step 4: the product's names come from the edition file (scripts/dev/edition-literals.mjs). */
 const PRODUCT = EDITION.product;
 // A miniature manifest with the same shape as the real one: an npm tarball with shared and per-platform files,
@@ -181,7 +182,7 @@ test('route cache: only route names and milliseconds, cleared by re-detect', asy
   assert.equal(await f.store.readRoute(), null);
 });
 
-test('real manifest: Windows ARM64/x64 only, every file hashed, base download and installed size as told to the user', () => {
+test('real manifest: Windows ARM64/x64 only, every file hashed, base download and installed size as told to the user', windowsOnly, () => {
   assert.equal(posePlatform('win32', 'arm64'), 'win32-arm64');
   assert.equal(posePlatform('win32', 'x64'), 'win32-x64');
   assert.equal(posePlatform('darwin', 'arm64'), null);

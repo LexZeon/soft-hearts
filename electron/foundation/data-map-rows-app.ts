@@ -54,7 +54,7 @@ export const APP_ROWS = [
   { id: 'settings', label: '设置', holds: '所有设置；语音服务的密钥用系统加密存在这里；她的记忆归在哪个连接分区（provider.memoryModel，0.2.0 起第一次启动时钉住，换聊天模型不变）', paths: ['settings.json'], scope: 'global', holdsUserData: true,
     recycle: 'stays', characterForget: 'keep', recordingOff: 'unaffected', agentDelete: 'untouched', cardExport: 'never', carry: 'bound', backup: true, diagnostics: 'never', owner: 'electron/settings/settings.ts' },
   { id: 'app-settings', label: '其他开关和小设置', holds: '界面语言、物理、音乐、表情、反应、任务开关、Unbound、Unbound 入口和碰了才软的开关、她自己留心（闹钟）的开关、语音额度、按意思想起开关等', scope: 'global', holdsUserData: false,
-    paths: ['ui-language-settings.json', 'physics-settings.json', 'music-settings.json', 'single-emoji-settings.json', 'reactions.json', 'reaction-dispositions.json',
+    paths: ['ui-language-settings.json', 'physics-settings.json', 'deform-settings.json', 'music-settings.json', 'single-emoji-settings.json', 'reactions.json', 'reaction-dispositions.json',
       'mood-judge.json', 'claude-tasks.json', 'unbound-entry.json', 'channel-gates.json', 'her-alarms.json', 'drama3-usage.json', 'memory-semantic.json', 'qa-text-isolation.json',
       'emotional-voice-settings.json', 'codex-tasks.json'],
     recycle: 'stays', characterForget: 'keep', recordingOff: 'unaffected', agentDelete: 'untouched', cardExport: 'never', carry: 'app', backup: true, diagnostics: 'never', owner: 'electron/main.ts (each store)',

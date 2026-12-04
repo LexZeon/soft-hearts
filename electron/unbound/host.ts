@@ -27,6 +27,8 @@ import { withRestPose, type UnboundSource } from './source';
 import { PeekDirectorHost, type PeekPorts } from './peek';
 import { parseUnboundAnchor, parseUnboundTouch, type HeadSpot, type UnboundTouchReport } from '../../shared/unbound/typing';
 import { UnboundPullAnswer } from './pull-answer'; // step 5c's answers (moved out 2026-11-24)
+import { UnboundEmojiBridge } from './emoji-bridge';
+import { UnboundSoftBridge } from './soft-bridge'; // 2026-12-01: the soft layer's settings page
 import { CompanyHost } from './company/host';
 import { parseSenses, sameSenses, type UnboundSenses } from '../../shared/unbound/senses';
 import { UnboundBubbleProof, retractedLineId } from './read-aloud';
@@ -271,6 +273,11 @@ export class UnboundHost {
     this.readAloud.ended(id);
     this.sendOut(UNBOUND_EVENTS.bubble, { id, type: 'error', text: '', rev } satisfies UnboundBubble, id);
   }
+  /** 2026-11-30: the standalone emoji beside her: a reply's to whoever said it, a preview's to her own window. */
+  readonly emoji = new UnboundEmojiBridge<UnboundWindowLike>({ shown: () => this.shownWin,
+    send: (channel, value, replyId) => { if (replyId) this.sendOut(channel, value, replyId); else if (this.shownWin) this.send(this.shownWin, channel, value); } });
+  /** 2026-12-01: the soft layer's settings page: its 「试一下」 to her window, and her window's report back (electron/unbound/soft-bridge.ts). */
+  readonly soft = new UnboundSoftBridge<UnboundWindowLike>({ shown: () => this.shownWin, send: (win, channel, value) => this.send(win, channel, value) });
   /** To whoever said it (I-209 step 3: `speechTo`; a mouth: whoever has the floor), else her own window. */
   private sendOut(channel: string, value: unknown, replyId: string | null = null): void { const to = this.speechTo?.(replyId), win = this.shownWin; if (to) to.send(channel, value); else if (win) this.send(win, channel, value); }
 
@@ -422,7 +429,7 @@ export class UnboundHost {
     if (!this.world) this.rebuildWorld();
     const source = this.ports.source();
     return { revision: this.revision, modelUrl: source.modelUrl, reviewed: this.reviewed.url === source.modelUrl && this.reviewed.value,
-      motion: withRestPose(source.motion, this.rest), breath: source.breath, physics: source.physics,
+      motion: withRestPose(source.motion, this.rest), breath: source.breath, physics: source.physics, ...(source.headRhythm ? { headRhythm: source.headRhythm } : {}),
       world: { ...this.world!, placement: { ...this.world!.placement } }, ...(this.her.start ? { start: { ...this.her.start } } : {}), body: { ...this.body }, debug: this.debug,
       ...(this.peek ? { peekSoftness: this.peek.knobValues.softness } : {}), ...(this.speechBeat ? { speechBeat: true as const } : {}),
       ...(this.sensesNow ? { senses: { ...this.sensesNow } } : {}) };
@@ -488,6 +495,8 @@ export class UnboundHost {
     this.moodBridge.register(handle); // her mood view and a touch's mood input (electron/unbound/mood-bridge.ts)
     this.games.register(handle); // batch B: her games' answers (electron/unbound/games-bridge.ts)
     this.company.register(handle); // I-209 step 1 (electron/unbound/company/host.ts)
+    this.emoji.register(handle); // 2026-11-30: the standalone emoji (electron/unbound/emoji-bridge.ts)
+    this.soft.register(handle); // 2026-12-01: the soft layer's report (electron/unbound/soft-bridge.ts)
     handle(UNBOUND_REQUESTS.stats,(_win, value) => { const stats = parseUnboundStats(value); if (stats) { this.stats = stats; this.publish(); } });
     this.registered = true;
   }

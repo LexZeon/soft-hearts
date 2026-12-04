@@ -26,9 +26,9 @@ export interface VoiceDesktopAPI {
   cancelReplySpeech(replyId: string, by?: import('./journal-entries').ReadingCancelBy | null): Promise<void>;
   /**
    * I-165: the window reading reply `replyId` aloud says its sentence `segmentIndex` became audible ('start'), finished ('end') or had
-   * nothing to say ('skip'), or that the reading is over ('over', any index). Full-screen Unbound's bubble shows each sentence then.
+   * nothing to say ('skip'), or that the reading is over ('over', any index); 'slow' (index -1, 2026-12-01): the audio device did not run in time for her first sentence, her words stop waiting for it. Full-screen Unbound's bubble shows each sentence then.
    */
-  noteReplySpeechHeard(replyId: string, segmentIndex: number, phase: 'start' | 'end' | 'skip' | 'over'): Promise<void>;
+  noteReplySpeechHeard(replyId: string, segmentIndex: number, phase: 'start' | 'end' | 'skip' | 'over' | 'slow'): Promise<void>;
   onReplySpeechSegment(callback: (segment: ApprovedReplySpeechSegment) => void): () => void;
   onReplySpeechCancelled(callback: (replyId: string) => void): () => void;
   onSpeechEvent(callback: (event: SpeechWireEvent) => void): () => void;

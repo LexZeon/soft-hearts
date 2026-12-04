@@ -12,6 +12,10 @@ contextBridge.exposeInMainWorld('singleEmoji', {
       callback(entry && typeof token === 'string' && /^emoji-paint-\d{1,12}$/.test(token) ? { glyph: entry.glyph, token,...(png?{png}:{}) } : null);
     });
   },
+  /** Ease in (it is on screen now) or out (its time is nearly over). Nothing else. */
+  onPhase(callback: (phase: 'in' | 'out') => void) {
+    ipcRenderer.on('desk:single-emoji-phase', (_event, value: unknown) => { if (value === 'in' || value === 'out') callback(value); });
+  },
   presented(token: unknown) {
     if (typeof token === 'string' && /^emoji-paint-\d{1,12}$/.test(token)) ipcRenderer.send('desk:single-emoji-presented', token);
   },

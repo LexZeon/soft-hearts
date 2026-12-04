@@ -23,7 +23,7 @@ import { agentInterconnected, appConversion, recordAgentOperations } from './saf
 import { agentHostActions, type PerceptionSwitches } from './safety';
 import { inspectGeneProfile } from './cards';
 import { SettingsStore } from './settings';
-import { initialPetPosition } from './stage';
+import { companionWindowOptions, initialPetPosition, joinEverySpace } from './stage';
 import { unboundSource } from './unbound'; // Unbound U1
 import { selectBodyStartupProfile } from './actions';
 import { takeAssistantChat, type RecycleStores } from './memory/recycle-wiring'; // I-144 回收站
@@ -55,7 +55,7 @@ import { clearClosedWindowVision, dropClosedMediaOwner, refreshVisionOnVisibilit
   revokeVisionOwner, revokeWindowVoiceInput, stopPetSystemAudio, wireSensesCleanup, abortVoiceRecognition, disposeLook, flushUserActivity, holdForPoseInference, releaseCapture,
   stopSensorProcesses, stopVisionAndSound, stopWatching } from './wiring/senses-cleanup-wiring';
 import { clockTick } from './wiring/clock-wiring'; // the 1-second clock
-import { declareParts, fatalStartDialog, wireHealth } from './wiring/health-wiring';
+import { declareParts, failedTestStart, fatalStartDialog, wireHealth } from './wiring/health-wiring';
 import { startPartStores } from './wiring/ready-wiring';
 import { characterAvatars, closeLanguageAuthoring, conversionEnded, holdForConversion, wireCardsQuit, characterCards, characterResponseService, characterResponses, characterStickerHost, languageAuthoring, personalizeLanguage, saveCardPersona,
   startCardResponses, startCardStickers, startCardStore, startLanguageAuthoring } from './wiring/cards-ready-wiring'; // step 5: 角色卡's ready steps
@@ -481,32 +481,18 @@ if (hasLock) {
         minWidth: 960,
         minHeight: 680,
         title: PRODUCT_NAME,
-        backgroundColor: "#11121b",
+        backgroundColor: "#14161F",
         show: false,
         webPreferences,
       });
       const area = screen.getPrimaryDisplay().workArea;
       // Test launches open her away from the user's own companion (electron/stage/pet-placement.ts).
-      const petAt = initialPetPosition(area, process.env, installedDesktopChannel?.channel);
-      pet = new BrowserWindow({
-        width: 400,
-        height: 560,
-        x: petAt.x,
-        y: petAt.y,
-        transparent: true,
-        backgroundColor: "#00000000",
-        frame: false,
-        resizable: false,
-        hasShadow: false,
-        skipTaskbar: true,
-        alwaysOnTop: false, // sync() sets it at the top-of-band level; the creation option is 'floating' (behind the taskbar, electron/stage/pet-topmost.ts)
-        show: false,
-        title: t("soft hearts · 桌宠"),
-        webPreferences,
-      });
+      const companionAt = initialPetPosition(area, process.env, installedDesktopChannel?.channel);
+      pet = new BrowserWindow(companionWindowOptions(companionAt, t("soft hearts · 桌宠"), webPreferences));
+      joinEverySpace(pet); // I-272: macOS only
       for (const win of windows()) secureWindow(win);
       guardSession({ systemAudio, stopSystemAudio, allowsOwnedMedia }, () => cameraEnabled); // display-media and permissions (electron/wiring/shell-wiring.ts)
-      const windowsLoaded = loadWindowsEarly(controls, pet); // step 8: load now; an early call waits (shell-wiring)
+      const windowsLoaded = loadWindowsEarly(controls, pet);
       await startCardStore(store, geneProfile, hasSavedSettings); // 角色卡 (electron/wiring/cards-wiring.ts): the cards and their pictures
       startRealerExpiry(characterCards, mutate, syncCharacter); // I-112 B 更真实的情绪 that ran out (心情: electron/wiring/mood-wiring.ts)
       const initialGeneModel = await characterCards.needsInitialGeneModel(hasSavedSettings);
@@ -587,7 +573,7 @@ if (hasLock) {
       if (bodyStartupProfile.recipeId) companion.mood.configureBodyQa(bodyStartupProfile.recipeId);
     })
     .catch((error) => {
-      dialog.showErrorBox("soft hearts 启动失败", fatalStartDialog(error)); // step 7
+      failedTestStart(error) || dialog.showErrorBox("soft hearts 启动失败", fatalStartDialog(error));
       app.quit();
     });
 }

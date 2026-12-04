@@ -1,0 +1,308 @@
+{
+ "assistant": [
+  "claude",
+  "assistant",
+  "助手",
+  "帮我改",
+  "问软件怎么用"
+ ],
+ "her-characters": [
+  "换成她",
+  "角色卡",
+  "新增角色",
+  "character",
+  "switch",
+  "new character"
+ ],
+ "her-model": [
+  "模型",
+  "vmd",
+  "pmx",
+  "vrm",
+  "gene",
+  "model",
+  "motion",
+  "dance"
+ ],
+ "her-camera": [
+  "镜头",
+  "头发",
+  "胸部",
+  "全身",
+  "半身",
+  "camera",
+  "hair",
+  "physics",
+  "framing"
+ ],
+ "her-soft": [
+  "软",
+  "变形",
+  "捏脸",
+  "拉脸",
+  "果冻",
+  "弹",
+  "头动",
+  "soft",
+  "squish",
+  "jelly",
+  "pinch",
+  "deform",
+  "head movement"
+ ],
+ "her-natural": [
+  "视线",
+  "呼吸",
+  "帧率",
+  "gaze",
+  "breath",
+  "fps",
+  "frame rate"
+ ],
+ "chat-now": [
+  "聊天",
+  "新对话",
+  "快照",
+  "chat",
+  "new chat",
+  "snapshot"
+ ],
+ "chat-profile": [
+  "画像",
+  "称呼",
+  "昵称",
+  "profile",
+  "nickname",
+  "names"
+ ],
+ "chat-model": [
+  "模型",
+  "连接",
+  "opus",
+  "sonnet",
+  "haiku",
+  "model",
+  "connection"
+ ],
+ "memory": [
+  "记忆",
+  "查找",
+  "删除记忆",
+  "memory",
+  "search",
+  "remember"
+ ],
+ "moving-memory": [
+  "打动",
+  "moved"
+ ],
+ "voice-out": [
+  "朗读",
+  "声音",
+  "百炼",
+  "试听",
+  "read aloud",
+  "voice",
+  "tts",
+  "speak"
+ ],
+ "voice-in": [
+  "识别",
+  "听写",
+  "声纹",
+  "只认你的声音",
+  "speech recognition",
+  "dictation",
+  "voiceprint"
+ ],
+ "senses": [
+  "麦克风",
+  "屏幕",
+  "摄像头",
+  "共享",
+  "隐私",
+  "microphone",
+  "screen",
+  "camera",
+  "sharing",
+  "privacy"
+ ],
+ "proactive": [
+  "主动",
+  "频繁",
+  "少一点",
+  "proactive",
+  "initiative",
+  "how often"
+ ],
+ "agent": [
+  "任务",
+  "批准",
+  "文件夹",
+  "task",
+  "approve",
+  "agent"
+ ],
+ "experimental": [
+  "试用",
+  "实验",
+  "开发者",
+  "小窗口",
+  "experimental",
+  "beta",
+  "developer",
+  "window ui"
+ ],
+ "data": [
+  "数据",
+  "备份",
+  "恢复",
+  "退出",
+  "重置",
+  "data",
+  "backup",
+  "restore",
+  "quit",
+  "reset"
+ ],
+ "her-card": [
+  "人设",
+  "性格",
+  "persona",
+  "personality",
+  "mood template"
+ ],
+ "her-emoji": [
+  "表情",
+  "贴纸",
+  "emoji",
+  "sticker",
+  "expression"
+ ],
+ "her-mood": [
+  "心情",
+  "红晕",
+  "反应倾向",
+  "mood",
+  "blush",
+  "reaction"
+ ],
+ "her-reactions": [
+  "反应",
+  "reaction"
+ ],
+ "her-mood-judge": [
+  "心情",
+  "haiku",
+  "mood"
+ ],
+ "her-folder": [
+  "文件夹",
+  "信",
+  "folder",
+  "letters",
+  "gifts"
+ ],
+ "her-own-time": [
+  "额度",
+  "暂停",
+  "quota",
+  "own time"
+ ],
+ "our-things": [
+  "喂食",
+  "点心",
+  "礼物",
+  "snack",
+  "gift"
+ ],
+ "people-things": [
+  "人",
+  "叫法",
+  "改名",
+  "people",
+  "names"
+ ],
+ "her-voice": [
+  "声音",
+  "音色",
+  "语速",
+  "voice",
+  "tone",
+  "speed"
+ ],
+ "face-check": [
+  "人脸",
+  "认出",
+  "face",
+  "recognize"
+ ],
+ "pose-sensing": [
+  "姿态",
+  "坐姿",
+  "本机组件",
+  "pose",
+  "posture",
+  "gaze"
+ ],
+ "user-activity": [
+  "忙",
+  "打字",
+  "busy",
+  "activity"
+ ],
+ "feed-recognition": [
+  "喂食",
+  "认图",
+  "feed",
+  "picture"
+ ],
+ "agent-channel": [
+  "通道",
+  "三方互通",
+  "channel",
+  "interconnect",
+  "mcp"
+ ],
+ "language": [
+  "语言",
+  "english",
+  "中文",
+  "language",
+  "深色",
+  "浅色",
+  "暗色",
+  "夜间模式",
+  "外观",
+  "主题",
+  "dark",
+  "light",
+  "theme",
+  "appearance"
+ ],
+ "companion-window": [
+  "置顶",
+  "穿透",
+  "显示桌宠",
+  "always on top",
+  "click-through",
+  "window"
+ ],
+ "region": [
+  "地区",
+  "求助",
+  "region",
+  "crisis",
+  "help line"
+ ],
+ "journal": [
+  "日记",
+  "记录",
+  "journal",
+  "diary"
+ ],
+ "developer": [
+  "开发者",
+  "developer"
+ ]
+}

@@ -30,6 +30,15 @@ export async function navigateControlPage(page, pageId, { target, allowLegacy = 
     if (target !== undefined && await leaves.count() !== 1) throw new Error(`Unknown navigation leaf: ${pageId}/${target}`);
     const leaf = leaves.first();
     await leaf.waitFor({ state: 'attached' });
+    // I-264: the sidebar shows five pages now and the old tree stays in the page, hidden, as the address book: a click on its leaf opens the same place.
+    if (!(await directory.isVisible())) {
+      await leaf.evaluate(button => button.click());
+      await page.waitForFunction(id => document.getElementById(`tab-${id}`)?.classList.contains('active'), pageId);
+      // A page asked for without a target means "the old page": the new window shows one section of it at a time, so the rest of the old panel is
+      // taken out of the one-section view (class `panel-off`) and every control of the page can be found. Name a target to get just that section.
+      if (target === undefined) await page.evaluate(id => document.getElementById(`tab-${id}`)?.querySelectorAll('.panel-off').forEach(node => node.classList.remove('panel-off')), pageId);
+      return;
+    }
     const ancestors = await leaf.evaluate(button => {
       const navigation = button.closest('nav');
       const ids = [];
@@ -50,4 +59,17 @@ export async function navigateControlPage(page, pageId, { target, allowLegacy = 
     await page.locator(`button[data-tab="${pageId}"]`).click();
   }
   await page.waitForFunction(id => document.getElementById(`tab-${id}`)?.classList.contains('active'), pageId);
+}
+
+/**
+ * I-264: the control window opens on its home page now, not on the chat. A script that needs the chat input (the window's first panel before) calls this
+ * instead of waiting for #chat-input: it clicks the chat entry of the (hidden) old tree until the chat panel is the visible one, and waits for the input.
+ */
+export async function openChatPanel(page, { timeout = 60_000 } = {}) {
+  await page.waitForFunction(() => {
+    const input = document.getElementById('chat-input');
+    if (input && input.getClientRects().length > 0) return true;
+    document.querySelector('#control-navigation button[data-nav-page="chat"]')?.click();
+    return false;
+  }, null, { timeout, polling: 250 });
 }

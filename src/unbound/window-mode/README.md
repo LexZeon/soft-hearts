@@ -29,6 +29,7 @@
 | `window-pinch.ts` | 捏脸（第 3 批）：旧舞台的 `CheekPinchMotion`，输出变成头、脖子、上身、髋的目标 |
 | `window-sleep.ts` | 睡姿、睡着的身体、梦话（第 3 批）：`SleepPose` 给目标，`SleepBody` 作为 figure 的覆盖层（脚落地后、物理前）写全身；睡相。全屏也用它（第 G 批，`../her/out-sleep.ts`）：全屏传 `space`（她的模型在世界里的位置和朝向），睡着的身体从她自己的空间看世界相机、道具挂在她身边；窗口只传抬高，和以前一样 |
 | `window-proc-life.ts` | 程序生命（第 3 批）：旧舞台的 `ProceduralLife`，输出加到目标上；开关「程序化小动作与表情」。全屏 Unbound 的程序生命也是这一层（`../her/out-face.ts`，H 批），开关只在两个桌宠窗口里 |
+| `window-head-rhythm.ts` | I-269：待着时头的节奏（规则 `src/stage/head-rhythm.ts`，旋钮 `shared/behaviors/head-rhythm/knobs.ts`），小窗（`window-liveliness.ts`）和全屏（`../her/out-face.ts`）同一份。`headRhythmOwners` + `headRhythmBusy` 是唯一的让位表；头的目标分给脖子和头、经 `../her/face-goals.ts` 当最低的一层（不算“有人拿着头”）；眼睛按头真正转了多少补回去（`turnBack`，用意图层同样的弹簧跟着算）；自己挑的视线按 `own` 换掉鼠标的拉力；看大角度目标时上半身跟一成（`bodyFollow`）。聊天时整个是零，待机头的收法不变。设置「待着时头动得多少」（`AppSettings.headRhythm`，关 = 加它之前的样子）。测试 `tests/head-rhythm*.test.ts`，变异 `HR-*`，记录 |
 | `window-gaze.ts` | 姿势识别里看向你（第 3 批）：旧舞台的 `StageGazeAttention`；读数只在你开着姿势识别时有，内存里 3 秒 |
 | `window-body.ts` | 她的身体：Unbound 的 figure + 待机层 + 嘴 + 个人感；她的脸的目标叠到窗口自己的生活上用共用的 `../her/face-goals.ts`（全屏叠在凑镜头、她自己的生活上用同一条）；不碰 DOM 和 WebGL，测试里用真实帧循环跑 |
 | （I-170） | 聊天时头别乱晃：`window-liveliness.ts` 把你打字（舞台的 typing）、她想、她准备开口、她说合成"在沟通"，交给 `window-body.ts`（给待机层的目标 `talking`）和程序生命；只收待机层自己给头和脖子的晃动（旋钮 `shared/behaviors/talk-calm/knobs.ts`），看向你、跟鼠标、点头歪头都不变（记录） |

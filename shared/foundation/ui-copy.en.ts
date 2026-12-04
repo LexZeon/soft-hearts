@@ -14,6 +14,7 @@ import { ENGLISH_TAKE_ME_THERE_UI_COPY } from './ui-copy.take-me-there.en';
 import { ENGLISH_HER_FOLDER_UI_COPY } from './ui-copy.her-folder.en'; // I-050
 import { ENGLISH_OWN_TIME_UI_COPY } from './ui-copy.own-time.en'; // I-247 step 2
 import { ENGLISH_MOVING_MEMORY_UI_COPY } from './ui-copy.moving-memory.en'; // I-139 A3
+import { ENGLISH_PANEL_UI_COPY } from './ui-copy.panel.en'; // I-264 part B
 import { ENGLISH_ASSISTANT_UI_COPY } from './ui-copy.assistant.en'; // I-071 v2 Claude 助手
 import { ENGLISH_UNBOUND_UI_COPY } from './ui-copy.unbound.en'; // Unbound v1 step 1
 import { ENGLISH_RECYCLE_UI_COPY } from './ui-copy.recycle.en'; // I-144 回收站
@@ -25,16 +26,20 @@ import { ENGLISH_MOOD_JOURNAL_UI_COPY } from './ui-copy.mood-journal.en'; // I-1
 import { ENGLISH_UNBOUND_JOURNAL_UI_COPY } from './ui-copy.unbound-journal.en'; // Unbound step 4, I-184 (split from the journal copy)
 import { ENGLISH_VOICE_GAPS_UI_COPY } from './ui-copy.voice-gaps.en'; // 2026-11-24: the voice-gap journal rows
 import { ENGLISH_UNSAVED_UI_COPY } from './ui-copy.unsaved.en'; // 2026-11-24: the unsaved sign
+import { ENGLISH_EMOJI_UI_COPY } from './ui-copy.emoji.en'; // 2026-12-01: why a standalone emoji did not show (the preview, the emoji journal rows)
 import { ENGLISH_SMOOTH_UI_COPY } from './ui-copy.smooth.en'; // 2026-11-24: the gpu-start and frame-time journal rows
+import { ENGLISH_SOFT_LAYER_UI_COPY } from './ui-copy.soft-layer.en'; // I-238 + I-256: the physics lab's soft layer
 /** Authored application copy only. Never run private content through this catalog. */
 export const ENGLISH_UI_COPY: Readonly<Record<string, string>> = {
   // First, so an existing translation of the same source wins.
+  ...ENGLISH_PANEL_UI_COPY,
   ...ENGLISH_CHARACTER_VOICE_UI_COPY,
   ...ENGLISH_RECYCLE_UI_COPY,
   ...ENGLISH_PART_HEALTH_UI_COPY,
   ...ENGLISH_CALL_LOOK_UI_COPY,
   ...ENGLISH_SEE_AND_SAY_UI_COPY,
   ...ENGLISH_GAZE_DEBUG_UI_COPY,
+  ...ENGLISH_SOFT_LAYER_UI_COPY,
   ...ENGLISH_MOOD_JOURNAL_UI_COPY,
   ...ENGLISH_ASSISTANT_UI_COPY,
   ...ENGLISH_UNBOUND_UI_COPY,
@@ -50,7 +55,7 @@ export const ENGLISH_UI_COPY: Readonly<Record<string, string>> = {
   ...ENGLISH_UNBOUND_JOURNAL_UI_COPY,
   ...ENGLISH_VOICE_GAPS_UI_COPY,
   ...ENGLISH_UNSAVED_UI_COPY,
-  ...ENGLISH_SMOOTH_UI_COPY,
+  ...ENGLISH_EMOJI_UI_COPY, ...ENGLISH_SMOOTH_UI_COPY,
   ...ENGLISH_OUTAGE_UI_COPY,
   ...ENGLISH_TEST_COMMAND_UI_COPY,
   ...ENGLISH_AUDIO_UI_COPY,

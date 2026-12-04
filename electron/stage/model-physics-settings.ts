@@ -66,7 +66,7 @@ export class ModelPhysicsSettingsStore {
           // A recognized sidecar takes precedence over the legacy main file.
           next = normalizeModelPhysicsSettings(settings);
           // The lab's per-model tuning has its own sidecar (physics-tuning-store.ts); this file never carries one.
-          delete next.tuning;
+          delete next.tuning; delete next.deform; // the soft layer's settings have their own file too (deform-settings-store.ts)
         }
       } catch {
         // Missing, unreadable or malformed data uses the explicitly supplied
@@ -82,7 +82,7 @@ export class ModelPhysicsSettingsStore {
     return this.enqueue(async () => {
       // Resolve partial updates against the last successfully committed value.
       const next = normalizeModelPhysicsSettings(snapshot, this.value);
-      delete next.tuning;
+      delete next.tuning; delete next.deform;
       const data = JSON.stringify({ version: 1, settings: next }, null, 2);
       await mkdir(path.dirname(this.filePath), { recursive: true });
       await this.writeAtomic(this.filePath, data);

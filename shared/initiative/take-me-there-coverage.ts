@@ -55,6 +55,8 @@ export const CAPABILITY_PLACES: Readonly<Record<string, PlaceCover>> = table(
   to('bundled-model', 'bundled_model'),
   to('motion', 'vmd_motion', 'motion_library', 'motion_tag_weights', 'motion_library_browse'),
   to('physics', 'physics_hair', 'physics_chest', 'physics_quality', 'physics_strength'),
+  to('head-rhythm', 'head_rhythm'), // I-269
+  to('soft-layer', 'soft_layer', 'soft_feel', 'soft_grab', 'soft_grab_amount', 'soft_grab_rebound', 'soft_puff', 'soft_puff_amount', 'soft_spot', 'soft_spot_amount', 'soft_spot_rebound', 'soft_box', 'soft_box_amount', 'soft_box_breath', 'soft_layer_try', 'soft_layer_reset'), //
   to('single-emoji', 'single_emoji', 'character_stickers'),
   to('natural-motion', 'follow_mouse', 'breath', 'music_strength', 'music_always_dance', 'fps'),
   to('memory-search', 'memory_browse', 'memory_edit', 'memory_parameters', 'listen_delete', 'ambient_delete', 'clear_song_memory'),
@@ -86,6 +88,7 @@ export const CAPABILITY_PLACES: Readonly<Record<string, PlaceCover>> = table(
   to('user-activity', 'user_activity'),
   to('journal', 'experience_journal', 'journal_filter'),
   to('crisis-region', 'crisis_region'),
+  to('theme', 'appearance'), // I-264 外观
   to('user-profile', 'profile_recording', 'profile_edit', 'profile_reload'),
 );
 
@@ -99,6 +102,7 @@ export const PANEL_PLACES: Readonly<Record<string, PlaceCover>> = table(
   to('feed-recognition', 'FeedRecognitionPanel'),
   to('trial-features', 'ChannelGatesPanel'),
   to('voice-scheme', 'SpeechBeatsSwitch'), // 边说边演: its switch sits in the voice section
+  to('soft-layer', 'SoftLayerPage'), //
   to('mood-judge', 'MoodJudgePanel'),
   to('reactions', 'ReactionsPanel'),
   to('reaction-dispositions', 'ReactionDispositionsPanel'),
@@ -128,7 +132,6 @@ export const PANEL_PLACES: Readonly<Record<string, PlaceCover>> = table(
   to('screen', 'ScreenSharingOptions'),
   no('聊天框里的「给她看看」按钮，不是一页', 'LookButton'),
   no('只在开发版里有的内部测试开关，稳定版里隐藏，不是给用户的一页（2026-11-24 保存她念出来的声音）', 'VoiceKeepPanel'),
-  no('只在开发版里有的内部测试开关，稳定版里隐藏，不是给用户的一页（2026-11-28 小窗新界面的四个开关）', 'WindowUiPanel'),
   // The developer panel (only shows in developer mode): opening it never turns developer mode on.
   to('developer-mode', 'ProceduralLifeToggle', 'MoodPanel', 'PetWindowDiagnosticsPanel'), // no-pet-ok: the class name of the developer panel tool
   to('unbound-lab', 'UnboundSwitch'),

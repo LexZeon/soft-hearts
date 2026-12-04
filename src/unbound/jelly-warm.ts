@@ -20,9 +20,11 @@ import { SkinnedMesh, type Camera, type Material, type Object3D, type Scene, typ
 
 /** The suffix the jelly patch adds to a program's cache key (src/stage/jelly/soft-shader.ts). */
 export const JELLY_KEY_SUFFIX = ':soft-hearts-jelly-v1';
+/** A key either layer is in (the soft layer's: src/stage/deform/deform-shader.ts). */
+const PATCHED_KEY = /:soft-hearts-(?:jelly|deform)-v1/;
 
 /**
- * Puts the jelly patch on these materials: `new JellyMaterialPatch(createJellyUniforms()).ensure(materials)` (src/stage/jelly/soft-shader.ts,
+ * Puts a layer's patch on these materials (the soft layer's, figure-soft.ts, the same way). The jelly's: `new JellyMaterialPatch(createJellyUniforms()).ensure(materials)` (src/stage/jelly/soft-shader.ts,
  * the very patch a touch uses; the figure hands it in, so this file adds no door into the stage).
  */
 export type JellyPatchOn = (materials: Material[]) => void;
@@ -51,8 +53,8 @@ export function warmCopy(material: Material): Material {
 }
 
 const listOf = (material: Material | Material[]): Material[] => Array.isArray(material) ? material : [material];
-/** The live materials are already the jelly's (a touch is on): their programs exist, nothing to warm now. */
-const patchedNow = (materials: readonly Material[]) => materials.some(m => { try { return String(m.customProgramCacheKey()).endsWith(JELLY_KEY_SUFFIX); } catch { return false; } });
+/** The live materials are already the jelly's or the soft layer's (a touch is on): their programs exist, nothing to warm now. */
+const patchedNow = (materials: readonly Material[]) => materials.some(m => { try { return PATCHED_KEY.test(m.customProgramCacheKey()); } catch { return false; } });
 
 export class JellyProgramWarmer {
   private wanted = false;

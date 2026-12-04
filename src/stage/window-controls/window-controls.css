@@ -1,14 +1,14 @@
-/* no-pet-ok-file: names the existing element ids and class names of the small window, which keep their old names. I-259: the small window's interface B 「上看下说」 (docs/claude/2026-11-28-i259-round1.md). Every rule here only applies under one of the body
-   or bar classes the four development switches add (ub-bar, ub-sense, ub-more, ub-folded; shared/stage/window-ui-switches.ts), so with the
-   switches off this file changes nothing. pet.css keeps the old look; nothing new is added there. */
+/* no-pet-ok-file: names the existing element ids and class names of the small window, which keep their old names. I-259: the small window's interface B 「上看下说」 (docs/claude/2026-11-28-i259-round1.md). This is the small window's only interface
+   (docs/claude/2026-11-30-old-window-ui-removed.md). Rules apply under body.pet-mode (the small window's body; the control window never has it), the bar class
+   ub-bar that bottom-bar.ts puts on the talk bar, or the state class ub-folded. pet.css has the plainer rules they sit on top of. */
 
 /* ---- step 1: the talk bar. Phone, talk box, send or stop on one line; hints above, the continuation status below. ---- */
 body .pet-chat.ub-bar { --ub-fade:0; opacity:1; transform:none; pointer-events:none; display:grid; grid-template-columns:auto minmax(0,1fr) auto auto auto; grid-template-areas:"hint hint hint hint hint" "att att att att att" "call input look lookme send" "foot foot foot foot foot"; align-items:center; row-gap:5px; }
 body .pet-chat.ub-bar.is-visible, body .pet-chat.ub-bar.is-first { --ub-fade:1; pointer-events:auto; }
 .pet-chat.ub-bar form, .pet-chat.ub-bar .voice-action-slot { display:contents; }
 /* The bar's background is a real element (the pill, made by bottom-bar.ts): the gaps between the phone, the talk box and send belong to it, so a click there is a click on the bar, never a hole that passes through (W1). */
-.pet-chat.ub-bar>.ub-bar-pill { grid-row:3; grid-column:1 / -1; align-self:stretch; border:1px solid #bddccb45; border-radius:13px; background:#15222cf2; box-shadow:0 5px 18px #0004; backdrop-filter:blur(8px); opacity:var(--ub-fade); transition:opacity .18s; }
-.pet-chat.ub-bar:focus-within>.ub-bar-pill { border-color:#b7dfcc; }
+.pet-chat.ub-bar>.ub-bar-pill { grid-row:3; grid-column:1 / -1; align-self:stretch; border:1px solid var(--sh-line); border-radius:var(--sh-radius-m); background:var(--sh-overlay); box-shadow:var(--sh-shadow); backdrop-filter:blur(8px); opacity:var(--ub-fade); transition:opacity .18s; }
+.pet-chat.ub-bar:focus-within>.ub-bar-pill { border-color:var(--sh-accent); }
 .pet-chat.ub-bar :is(#chat-input, #send-chat, #pet-look-screen, #pet-look-me, .voice-call-button, #attachments, .voice-call-devices, .voice-action-slot>small, #chat-state) { opacity:var(--ub-fade); transition:opacity .18s; }
 .pet-chat.ub-bar #attachments { grid-area:att; }
 /* The pill has a backdrop filter, which paints it above plain (unpositioned) siblings whatever their order: the parts that sit on it are positioned so they stay above it (found in the real window: the talk box and send were hidden under it). */
@@ -17,58 +17,62 @@ body .pet-chat.ub-bar.is-visible, body .pet-chat.ub-bar.is-first { --ub-fade:1; 
 /* 「给她看看屏幕」 and 「让她看看我」 (src/senses/LookButton.ts) are buttons that do something, not signs that a sense is on, so they stay; they have their own slots in the bar, between the talk box and send, instead of falling into a row of their own (found in the real window: they dropped below the bar and pushed it up). */
 .pet-chat.ub-bar #pet-look-screen { grid-area:look; position:relative; margin:0 0 0 4px; }
 .pet-chat.ub-bar #pet-look-me { grid-area:lookme; position:relative; margin:0 0 0 4px; }
-.pet-chat.ub-bar .voice-action-slot .voice-call-button { grid-area:call; position:relative; width:30px; height:30px; min-height:0; padding:0; margin:0 4px 0 6px; border-radius:50%; font-size:0; color:transparent; background:#30443e url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23e3eee8' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8.1 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2Z'/%3E%3C/svg%3E") center / 17px no-repeat; }
-.pet-chat.ub-bar .voice-action-slot .voice-call-button.is-on { background:#6b2e2e url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23fbe9e9' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cg transform='rotate(135 12 12)'%3E%3Cpath d='M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8.1 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2Z'/%3E%3C/g%3E%3C/svg%3E") center / 17px no-repeat; }
+.pet-chat.ub-bar .voice-action-slot .voice-call-button { grid-area:call; position:relative; width:30px; height:30px; min-height:0; padding:0; margin:0 4px 0 6px; border-radius:50%; font-size:0; color:var(--sh-text); background:var(--sh-raise); }
+/* The phone is drawn as a mask, so it takes the button's own colour in both themes (the stroke in the picture is only the mask). */
+.pet-chat.ub-bar .voice-action-slot .voice-call-button::before { content:""; position:absolute; inset:0; background:currentColor; mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8.1 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2Z'/%3E%3C/svg%3E") center / var(--ub-phone, 17px) no-repeat; }
+.pet-chat.ub-bar .voice-action-slot .voice-call-button.is-on { color:var(--sh-on-danger); background:var(--sh-danger); }
+.pet-chat.ub-bar .voice-action-slot .voice-call-button.is-on::before { mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cg transform='rotate(135 12 12)'%3E%3Cpath d='M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8.1 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2Z'/%3E%3C/g%3E%3C/svg%3E"); }
 .pet-chat.ub-bar .voice-action-slot .voice-call-mark { display:none; }
 .pet-chat.ub-bar .voice-action-slot .voice-call-devices { grid-area:hint; margin-bottom:0; }
 .pet-chat.ub-bar .voice-action-slot>small, .pet-chat.ub-bar #chat-state { grid-area:foot; }
 /* Her speaking: the stop key shows by itself, alone, even when the bar is not in sight (the stop button's own hidden state is the signal). */
-.pet-chat.ub-bar #stop-chat:not(.hidden) { opacity:1; pointer-events:auto; box-shadow:0 3px 12px #0005; }
+.pet-chat.ub-bar #stop-chat:not(.hidden) { opacity:1; pointer-events:auto; box-shadow:var(--sh-shadow-s); }
 
 /* ---- step 2: the senses strip inside the bar, and the small icons of what is on while the bar is not showing. ---- */
 .ub-sense-bar { display:flex; align-items:center; gap:4px; }
-.ub-sense-bar>button { position:relative; width:29px; height:29px; padding:6px; background:transparent; color:#d1ded9; border:0; border-radius:8px; }
-.ub-sense-bar>button:hover { background:#b7dfcc20; }
-.ub-sense-bar>button:focus-visible { outline:1px solid #b7dfcc; outline-offset:1px; }
-.ub-sense-bar>button[aria-pressed="true"] { color:#173729; background:#b7dfcc; }
-.ub-sense-bar>button[aria-pressed="true"]::before, .ub-sense-bar>#ub-more[data-live="true"]::before { content:""; position:absolute; top:3px; right:3px; width:6px; height:6px; border-radius:50%; background:#2c8a5a; box-shadow:0 0 0 1.5px #b7dfcc; }
-.ub-sense-bar>#ub-more[data-live="true"]::before { background:#b7dfcc; box-shadow:0 0 0 1.5px #17232d; }
-.ub-sense-bar>#ub-more[aria-expanded="true"] { box-shadow:inset 0 0 0 2px #b7dfcc; }
-.ub-sense-bar>#pet-system-audio-sharing[aria-expanded="true"], .ub-sense-bar>#pet-camera-sharing[aria-expanded="true"] { box-shadow:inset 0 0 0 2px #b7dfcc; }
+.ub-sense-bar>button { position:relative; width:29px; height:29px; padding:6px; background:transparent; color:var(--sh-text); border:0; border-radius:var(--sh-radius-s); }
+.ub-sense-bar>button:hover { background:var(--sh-hover); }
+.ub-sense-bar>button:focus-visible { outline:1px solid var(--sh-accent); outline-offset:1px; }
+.ub-sense-bar>button[aria-pressed="true"] { color:var(--sh-on-sense); background:var(--sh-sense); }
+.ub-sense-bar>button[aria-pressed="true"]::before, .ub-sense-bar>#ub-more[data-live="true"]::before { content:""; position:absolute; top:3px; right:3px; width:6px; height:6px; border-radius:50%; background:var(--sh-on-sense); box-shadow:0 0 0 1.5px var(--sh-sense); }
+.ub-sense-bar>#ub-more[data-live="true"]::before { background:var(--sh-sense); box-shadow:0 0 0 1.5px var(--sh-surface); }
+.ub-sense-bar>#ub-more[aria-expanded="true"] { box-shadow:inset 0 0 0 2px var(--sh-accent); }
+.ub-sense-bar>#pet-system-audio-sharing[aria-expanded="true"], .ub-sense-bar>#pet-camera-sharing[aria-expanded="true"] { box-shadow:inset 0 0 0 2px var(--sh-accent); }
 .ub-sense-bar>#pet-system-audio-sharing[aria-expanded="true"] .pet-panel-chevron, .ub-sense-bar>#pet-camera-sharing[aria-expanded="true"] .pet-panel-chevron { transform:rotate(180deg); }
-.ub-sense-bar>#pet-watch-together[data-not-heard="true"]::after { content:""; position:absolute; bottom:3px; right:3px; width:7px; height:7px; border-radius:50%; background:#f0b27a; box-shadow:0 0 0 1.5px #17232d; }
-.ub-sense-bar>#pet-watch-together[aria-pressed="true"][data-not-heard="true"]::after { box-shadow:0 0 0 1.5px #b7dfcc; }
-.ub-sense-bar>.pet-source-caret { width:13px; padding:0; margin-left:-4px; font-size:9px; line-height:1; color:#9fb6ad; }
-.ub-sense-bar>.pet-source-caret[aria-expanded="true"] { color:#173729; background:#b7dfcc; }
+.ub-sense-bar>#pet-watch-together[data-not-heard="true"]::after { content:""; position:absolute; bottom:3px; right:3px; width:7px; height:7px; border-radius:50%; background:var(--sh-warn); box-shadow:0 0 0 1.5px var(--sh-surface); }
+.ub-sense-bar>#pet-watch-together[aria-pressed="true"][data-not-heard="true"]::after { box-shadow:0 0 0 1.5px var(--sh-sense); }
+.ub-sense-bar>.pet-source-caret { width:13px; padding:0 0 3px; margin-left:-9px; display:flex; align-items:flex-end; justify-content:center; font-size:9px; line-height:1; color:var(--sh-muted); } /* at the corner of the key it belongs to, like the other two arrows */
+.ub-sense-bar>.pet-source-caret[aria-expanded="true"] { color:var(--sh-on-accent); background:var(--sh-accent); }
 .ub-sense-bar>.pet-source-caret:disabled { opacity:.35; }
 .ub-sense-bar>button[data-pending="true"] { animation:toolbar-pending 1.1s ease-in-out infinite; }
 @media(prefers-reduced-motion:reduce) { .ub-sense-bar>button[data-pending="true"] { animation:none; opacity:.7; } }
 @media(max-width:380px) { .ub-sense-bar { gap:2px; } .ub-sense-bar>button { width:27px; height:27px; padding:5px; } .ub-sense-bar>.pet-source-caret { width:13px; padding:0; } }
 .ub-sense-dots { position:absolute; top:9px; right:9px; z-index:27; display:flex; gap:3px; pointer-events:none; }
 .ub-sense-dots:empty { display:none; }
-.ub-sense-dot-icon { display:grid; place-items:center; width:16px; height:16px; border-radius:6px; color:#b7dfcc; background:#17232dd9; box-shadow:0 0 0 1px #b7dfcc40; }
+.ub-sense-dot-icon { display:grid; place-items:center; width:16px; height:16px; border-radius:var(--sh-radius-s); color:var(--sh-sense); background:var(--sh-overlay); box-shadow:0 0 0 1px var(--sh-sense-line); }
 .ub-sense-dot-icon svg { width:11px; height:11px; }
 /* Each sense that is on shows in exactly one place (I-161, round 2): while the strip is out its lit key is the sign, and the small icons step aside; the strip folded to its ">" key (steps 2 without 3), or not shown, the small icons are the sign. The call's own green point (.voice-call-dot) is the microphone's icon here and is not drawn twice. */
 .pet-toolbar.is-visible:not(.is-collapsed) ~ .ub-sense-dots { opacity:0; visibility:hidden; }
 .pet-toolbar.is-collapsed ~ .ub-sense-dots { right:48px; }
-body.ub-sense .voice-call-dot { display:none !important; }
+body.pet-mode .voice-call-dot { display:none !important; }
 
 /* ---- step 3: the 「更多」 panel. Rises above the bar, never taller than a third of the window, ten small buttons with words. ---- */
-body.ub-more .pet-toolbar { padding-right:5px; }
-body.ub-more #pet-toolbar-toggle { display:none; }
-.ub-more-panel { position:absolute; left:12px; right:12px; bottom:64px; z-index:31; box-sizing:border-box; max-height:33.3vh; overflow:auto; display:grid; grid-template-columns:repeat(auto-fill, minmax(58px, 1fr)); gap:4px; padding:8px; border:1px solid #c1e2d32b; border-radius:12px; background:#17232df2; box-shadow:0 6px 20px #0004; backdrop-filter:blur(10px); scrollbar-width:thin; scrollbar-color:#5b7078 transparent; }
+body.pet-mode .pet-toolbar { padding-right:5px; }
+body.pet-mode #pet-toolbar-toggle { display:none; }
+.ub-more-panel { position:absolute; left:12px; right:12px; bottom:64px; z-index:31; box-sizing:border-box; max-height:33.3vh; overflow:auto; display:grid; grid-template-columns:repeat(auto-fill, minmax(58px, 1fr)); gap:4px; padding:8px; border:1px solid var(--sh-line); border-radius:var(--sh-radius-m); background:var(--sh-overlay); box-shadow:var(--sh-shadow); backdrop-filter:blur(10px); scrollbar-width:thin; scrollbar-color:var(--sh-line-strong) transparent; }
 .ub-more-panel[hidden] { display:none; }
-.ub-more-panel button { position:relative; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:3px; width:auto; min-width:0; height:auto; min-height:44px; padding:5px 3px; background:transparent; color:#d1ded9; border:0; border-radius:8px; font-size:10px; line-height:1.25; text-align:center; }
+.ub-more-panel button { position:relative; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:3px; width:auto; min-width:0; height:auto; min-height:44px; padding:5px 3px; background:transparent; color:var(--sh-text); border:0; border-radius:var(--sh-radius-s); font-size:10px; line-height:1.25; text-align:center; }
 .ub-more-panel button[hidden] { display:none; }
-.ub-more-panel button:hover { background:#b7dfcc20; }
-.ub-more-panel button:focus-visible { outline:1px solid #b7dfcc; outline-offset:1px; }
-.ub-more-panel button[aria-pressed="true"] { color:#173729; background:#b7dfcc; }
+.ub-more-panel button:hover { background:var(--sh-hover); }
+.ub-more-panel button:focus-visible { outline:1px solid var(--sh-accent); outline-offset:1px; }
+.ub-more-panel button[aria-pressed="true"] { color:var(--sh-on-accent); background:var(--sh-accent); }
+.ub-more-panel :is(#pet-voice-input, #pet-screen-sharing, #pet-watch-together, #pet-camera-sharing, #pet-system-audio-sharing)[aria-pressed="true"] { color:var(--sh-on-sense); background:var(--sh-sense); }
 .ub-more-panel button:disabled { opacity:.4; }
-.ub-more-panel button[aria-pressed="true"]#pet-voice-input::before { content:""; position:absolute; top:3px; right:3px; width:6px; height:6px; border-radius:50%; background:#2c8a5a; box-shadow:0 0 0 1.5px #b7dfcc; }
+.ub-more-panel button[aria-pressed="true"]#pet-voice-input::before { content:""; position:absolute; top:3px; right:3px; width:6px; height:6px; border-radius:50%; background:var(--sh-on-sense); box-shadow:0 0 0 1.5px var(--sh-sense); }
 .ub-more-panel svg { width:17px; height:17px; }
 .ub-more-pair { display:flex; align-items:stretch; min-width:0; }
 .ub-more-pair>button:first-child { flex:1; min-width:0; }
-.ub-more-panel .pet-source-caret { flex:0 0 14px; min-height:0; padding:0; font-size:9px; color:#9fb6ad; }
+.ub-more-panel .pet-source-caret { flex:0 0 14px; min-height:0; padding:0; font-size:9px; color:var(--sh-muted); }
 .ub-more-panel #ub-fold-all { grid-column:span 2; flex-direction:row; gap:5px; }
 #pet-move-window.dragging { cursor:grabbing; }
 

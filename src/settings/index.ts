@@ -9,6 +9,12 @@
 export { CONTROL_PAGE_TITLES, ControlNavigation } from './ControlNavigation';
 export type { ControlNavigationLocation } from './ControlNavigation';
 export { CONTROL_NAVIGATION, isNavigationGroup } from './control-navigation-state';
+// I-264: the sidebar of five pages, the home page and the registry they read.
+export { PanelView, renderPanelNavigation } from './panel-view';
+export { HeaderMenu } from './header-menu';
+export { HomeView } from './home';
+export { PANEL_PAGES, PANEL_SECTIONS, sectionsOf, sectionById } from './panel-registry';
+export type { PanelPageId, PanelSection } from './panel-registry';
 export type { ControlNavigationLeaf, ControlNavigationNode } from './control-navigation-state';
 export { cameraRefusalAction, conciseFailure, NOTICE_ACTIONS, readingRefusalAction, voiceFailureAction, voiceRefusalAction, voiceUnheardLine } from './notice-policy';
 export type { NoticeAction } from './notice-policy';

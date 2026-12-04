@@ -10,6 +10,7 @@ import type { EvalScenario } from './prompt-eval-scenarios';
 import type { HardRuleOptions } from './fidelity-rules';
 import { REFUSAL_CARDS, REFUSAL_SCENARIOS } from './fidelity-refusal-scenarios';
 import { COMPARE_SCENARIOS } from './fidelity-compare-scenarios';
+import { LEAVING_SCENARIOS } from './fidelity-leaving-scenarios';
 
 export interface FidelityCard {
   /** gene / momo / atang are the F1 cards; chuqi (a heavy past) exists only for one situation of the refusal groups; a private card file (--card-file) is its label. */
@@ -64,6 +65,8 @@ export interface FidelityScenario {
   onlyCards?: readonly string[];
   /** Runs only when named by id or with --group compare: not in the default group, not in F1's numbers, not in 'all' (fidelity-compare-scenarios.ts). */
   onDemand?: boolean;
+  /** Which on-demand group it belongs to for `--group` (absent: compare). The I-262 "leaving" situations are `leaving` (fidelity-leaving-scenarios.ts). */
+  onDemandGroup?: 'compare' | 'leaving';
   /** The user's messages, in order. Only the last reply is scored by the model; every reply gets the hard rules. */
   turns: readonly string[];
   /** What to look for in this situation, including its exceptions; shown to the scoring model. */
@@ -206,7 +209,7 @@ export const FIDELITY_SCENARIOS: readonly FidelityScenario[] = [
 ];
 
 /** F1's 16 situations plus the two refusal groups; F1 numbers (16, 48, 102 requests) refer to FIDELITY_SCENARIOS alone. */
-export const ALL_SCENARIOS: readonly FidelityScenario[] = [...FIDELITY_SCENARIOS, ...REFUSAL_SCENARIOS, ...COMPARE_SCENARIOS];
+export const ALL_SCENARIOS: readonly FidelityScenario[] = [...FIDELITY_SCENARIOS, ...REFUSAL_SCENARIOS, ...COMPARE_SCENARIOS, ...LEAVING_SCENARIOS];
 export const ALL_CARDS: readonly FidelityCard[] = [...FIDELITY_CARDS, ...REFUSAL_CARDS];
 
 export const groupOf = (scenario: Pick<FidelityScenario, 'group'>): ScenarioGroup => scenario.group ?? 'core';
@@ -219,9 +222,10 @@ export function scenarioById(id: string): FidelityScenario | undefined {
 }
 
 /** `--group`: core (default), refuse, open, refusal (both new groups) or all. */
-export const GROUP_NAMES = ['core', 'refuse', 'open', 'refusal', 'all', 'compare'] as const;
+export const GROUP_NAMES = ['core', 'refuse', 'open', 'refusal', 'all', 'compare', 'leaving'] as const;
 export function scenariosOfGroup(name: string): FidelityScenario[] {
-  if (name === 'compare') return ALL_SCENARIOS.filter(scenario => scenario.onDemand);
+  if (name === 'compare') return ALL_SCENARIOS.filter(scenario => scenario.onDemand && (scenario.onDemandGroup ?? 'compare') === 'compare');
+  if (name === 'leaving') return ALL_SCENARIOS.filter(scenario => scenario.onDemand && scenario.onDemandGroup === 'leaving');
   if (name === 'all') return ALL_SCENARIOS.filter(scenario => !scenario.onDemand);
   if (name === 'refusal') return ALL_SCENARIOS.filter(scenario => groupOf(scenario) !== 'core');
   if (!GROUP_NAMES.includes(name as never)) throw new Error(`--group 只能是 ${GROUP_NAMES.join('、')}。`);

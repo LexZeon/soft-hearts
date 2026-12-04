@@ -1,3 +1,4 @@
+import { closeElectron } from './lib/electron-cleanup.mjs';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
@@ -6,7 +7,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { _electron as electron } from 'playwright';
-import { navigateControlPage } from './lib/control-navigation.mjs';
+import { navigateControlPage, openChatPanel } from './lib/control-navigation.mjs';
+import { petControl } from './lib/ui-drive.mjs'; // I-264: the 「一起听」 key is in the sense strip // no-pet-ok: an existing element id or the script variable of the companion window
 import { createClaudeFixture } from './lib/claude-smoke-fixture.mjs';
 
 // PREPARED QA: execute only after receiving the project's native/build slot.
@@ -108,6 +110,7 @@ async function pagesReady() {
   await instance.firstWindow();
   await poll(async () => {
     controls = instance.windows().find(page => /index\.html(?:\?|$)/u.test(page.url()) && !new URL(page.url()).searchParams.has('pet'));
+    await openChatPanel(controls); // I-264: the control window opens on the home page
     pet = instance.windows().find(page => /index\.html(?:\?|$)/u.test(page.url()) && new URL(page.url()).searchParams.has('pet'));
     return controls && pet && await controls.evaluate(() => !!window.desktop);
   }, 'public application windows');
@@ -230,7 +233,7 @@ async function closeApp() {
   if (controls && !controls.isClosed()) totals.controlCaptures += await controls.evaluate(() => window.__ambientControlCaptures + window.__ambientNativeDenied).catch(() => 0);
   const hostCounts = await instance.evaluate(() => globalThis.__ambientHostQA).catch(() => null);
   if (hostCounts) { totals.ttsRequests += hostCounts.tts; totals.remoteRequests += hostCounts.remote; }
-  await instance.close();
+  if (!(await closeElectron(instance)).closed) throw new Error('the app did not close for the restart');
   await poll(() => currentProcess.exitCode !== null || currentProcess.signalCode !== null, 'owned Electron exited', 20_000);
   ownedAppClosed = true; instance = controls = pet = null;
 }
@@ -389,7 +392,7 @@ async function deriveVerifiedLyricsInExistingPet() {
 async function startPurpose(mode) {
   await pet.bringToFront();
   const panel = pet.locator('#ambient-audio-controls');
-  if (!await panel.locator('.ambient-audio-panel').isVisible()) await pet.locator('#pet-system-audio-sharing').click({ force: true });
+  if (!await panel.locator('.ambient-audio-panel').isVisible()) await (await petControl(pet, 'pet-system-audio-sharing')).click(); // no-pet-ok: an existing element id or the script variable of the companion window
   await panel.getByRole('button', { name: mode === 'music' ? '听音乐' : '陪看电影', exact: true }).click();
   const before = (await audioStats()).calls;
   await panel.getByRole('button', { name: '开始理解', exact: true }).click();
@@ -472,7 +475,7 @@ try {
   }
 
   phase = 'opening purpose menu does not capture or transcribe';
-  await pet.bringToFront(); await pet.locator('#pet-system-audio-sharing').click({ force: true });
+  await pet.bringToFront(); await (await petControl(pet, 'pet-system-audio-sharing')).click(); // no-pet-ok: an existing element id or the script variable of the companion window
   await pet.locator('#ambient-audio-controls').getByRole('button', { name: '陪看电影', exact: true }).click();
   await delay(300); assert.equal((await audioStats()).calls, 0); assert.equal(fixture.asr.length, 0); assert.equal((await state()).active, false);
   const foreignDenied = await controls.evaluate(async () => { try { await window.desktop.beginAmbientAudio('music'); return false; } catch { return true; } });

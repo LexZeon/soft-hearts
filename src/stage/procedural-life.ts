@@ -466,6 +466,8 @@ export class ProceduralLife<B = unknown> {
 
   /** True while any procedural output is shown (enabled, or still fading out). */
   get active(): boolean { return this.master > 0; }
+  /** I-269: her parameters now (eased), read by the head's rhythm (head-rhythm.ts). */
+  get tempered(): Readonly<LifeParameters> { return this.params; }
 
   reset(seedKey = this.seedKey): void {
     this.seedKey = seedKey; this.seeded = true;

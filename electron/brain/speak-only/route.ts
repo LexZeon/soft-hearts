@@ -42,7 +42,7 @@ const aborted = (signal: AbortSignal) => {
 };
 
 /** The book's ask: a second step on the reactions' warm haiku when it is there, else the one-off call. One call either way. */
-export function speakOnlyRoute(options: SpeakOnlyRouteOptions): (prompt: string, systemPrompt: string, signal: AbortSignal) => Promise<SpeakOnlyAnswer> {
+export function speakOnlyRoute(options: SpeakOnlyRouteOptions, warmStep: (prompt: string) => string = speakOnlyWarmStepPrompt): (prompt: string, systemPrompt: string, signal: AbortSignal) => Promise<SpeakOnlyAnswer> {
   const port = (): SpeakOnlyWarmPort | null => { try { return options.warm(); } catch { return null; } };
   const usable = (warm: SpeakOnlyWarmPort | null) => { try { return !!warm && warm.alive(); } catch { return false; } };
   return async (prompt, systemPrompt, signal): Promise<SpeakOnlyAnswer> => {
@@ -53,7 +53,7 @@ export function speakOnlyRoute(options: SpeakOnlyRouteOptions): (prompt: string,
       await Promise.race([Promise.resolve().then(() => warm.idle()).catch(() => {}), aborted(signal)]);
       let free = false;
       try { free = warm.alive() && !warm.calling(); } catch { free = false; }
-      if (free) return { text: await warm.ask(speakOnlyWarmStepPrompt(prompt), signal), via: 'warm' };
+      if (free) return { text: await warm.ask(warmStep(prompt), signal), via: 'warm' };
     }
     signal.throwIfAborted();
     return { text: await options.oneShot(prompt, systemPrompt, signal), via: 'one-shot' };

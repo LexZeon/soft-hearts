@@ -12,7 +12,7 @@
 
 - 三个文件夹：`electron/settings/`、`shared/settings/`、`src/settings/`。
 - 公开页：
-  - `electron/settings/index.ts`（导出 `SettingsStore`、`validateSettings`、`CompanionCommandHost`、`UiLanguageStore`、`applyFirstLanguageHint` 等；后者见下面"第一次安装的语言"）
+  - `electron/settings/index.ts`（导出 `SettingsStore`、`validateSettings`、`CompanionCommandHost`、`UiLanguageStore`、`applyFirstLanguageHint`、`applyAppearance`（I-264 外观：选择 → nativeTheme，`electron/wiring/theme-wiring.ts` 调它；规矩在 `docs/ui/design-system.md`）等；后者见下面"第一次安装的语言"）
   - `shared/settings/index.ts`（导出 `CAPABILITIES`、`CompanionCommandView` 等；`DEFAULT_SETTINGS` 和 `CLAUDE_MODEL_ALIASES` 从基础层 `shared/foundation/defaults.ts` 转出）
   - `src/settings/index.ts`（导出 `ControlNavigation`、`mergeSettings`、`settingsStartup` 等；后者让窗口在第一次读设置之前就开始听 `desk:settings`，启动期间漏掉的变化在接上处理时重读一次，2026-11-26，`docs/claude/2026-11-25-first-turn-empty.md`）
 - 接线：`electron/wiring/settings-wiring.ts`，入口 `wireSettings(needs)`；另有 `wireSaveSettings(prepare, applied)` 和 `wireSettingsSync(steps)` 接收 main.ts 给的步骤表。

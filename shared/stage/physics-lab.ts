@@ -5,11 +5,14 @@
  */
 import type { ModelPhysicsSettings } from './model-physics';
 import type { ModelPhysicsTuning } from './physics-tuning';
+import type { DeformSettings } from './deform-settings';
+import type { UiLanguage } from '../foundation/ui-language';
 
 export const PHYSICS_LAB_REQUESTS = Object.freeze({
   model: 'physics-lab:model',
   save: 'physics-lab:save',
   clear: 'physics-lab:clear',
+  deform: 'physics-lab:deform',
 } as const);
 
 export const PHYSICS_LAB_EVENTS = Object.freeze({
@@ -24,6 +27,10 @@ export interface PhysicsLabModel {
   settings: ModelPhysicsSettings;
   /** This model's saved tuning, or null (the companion runs as without the lab). */
   tuning: ModelPhysicsTuning | null;
+  /** The soft layer's settings (the app's one set, not this model's). */
+  deform?: DeformSettings;
+  /** The interface language (the soft layer's section is in the catalog). */
+  language?: UiLanguage;
 }
 
 export interface PhysicsLabApi {
@@ -32,7 +39,9 @@ export interface PhysicsLabApi {
   save(tuning: ModelPhysicsTuning): Promise<ModelPhysicsTuning>;
   /** "恢复原样": true when a saved tuning was removed. */
   clear(): Promise<boolean>;
+  /** The soft layer's settings (a part is enough): validated, clamped and stored on the host for the whole app; returns what was stored. */
+  setDeform(settings: unknown): Promise<DeformSettings>;
   onChanged(callback: () => void): () => void;
 }
 
-export const PHYSICS_LAB_API_KEYS = Object.freeze(['getModel', 'save', 'clear', 'onChanged'] as const);
+export const PHYSICS_LAB_API_KEYS = Object.freeze(['getModel', 'save', 'clear', 'setDeform', 'onChanged'] as const);

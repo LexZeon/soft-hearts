@@ -5,6 +5,7 @@
 // The exe may also come from MMD_TEST_EXE. Isolation is the smoke's own (scripts/lib/smoke-isolation.mjs): a temp folder named
 // soft-hearts-smoke-*, with its own profile, empty Codex/Claude homes, LOCALAPPDATA, an inert Claude placeholder and the fake Claude
 // Code. Nothing under %APPDATA% is read or written. See docs/claude/2026-11-16-baseline-tool.md.
+import { openChatPanel } from '../lib/control-navigation.mjs';
 import { _electron as electron } from 'playwright';
 import { execFileSync } from 'node:child_process';
 import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
@@ -199,7 +200,7 @@ async function oneRun(options, index, exe, log) {
         let control = null;
         for (let i = 0; i < 600 && !control; i++) { control = first.windows().find(w => /index\.html(?:\?|$)/u.test(w.url()) && !new URL(w.url()).searchParams.has('pet')); if (!control) await sleep(100); }
         if (!control) throw Error('Setup: the control window did not open.');
-        await control.waitForSelector('#chat-input', { timeout: 60000 });
+        await openChatPanel(control, { timeout: 60000 }); // I-264
         await control.evaluate(() => window.desktop.useBundledModel());
         const set = await control.evaluate(async () => !!(await window.desktop.getSettings()).model);
         if (!set) throw Error('Setup: the bundled model was not selected.');

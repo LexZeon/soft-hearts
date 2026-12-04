@@ -10,7 +10,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { transformSync } from 'esbuild';
-import { PART_FAILURES_TO_OFF, PART_OFF, createPartRunner, failPartRequest, failureName, stepAs, stepUnitOf, unitSteps, useRunner, type PartDeclaration, type PartOffEntry } from '../electron/wiring/parts-wiring';
+import { PART_FAILURES_TO_OFF, PART_OFF, createPartRunner, failPartRequest, failureName, startFailedInTest, stepAs, stepUnitOf, unitSteps, useRunner, type PartDeclaration, type PartOffEntry } from '../electron/wiring/parts-wiring';
 import { clockTick, type ClockScope } from '../electron/wiring/clock-wiring';
 
 import { EDITION } from '../shared/foundation/edition.mjs';
@@ -130,6 +130,22 @@ test('failureName keeps a plain identifier only', () => {
   assert.equal(failureName(odd), 'Error');
   assert.equal(failureName('a string'), 'NonError');
   assert.equal(failureName(null), 'NonError');
+});
+
+test('a failed start: a throw-away profile prints and exits 1 (no dialog); a real profile is left to the dialog', () => {
+  const temp = os.tmpdir();
+  const run = (profile: string) => {
+    const seen: { exits: number[]; lines: string[] } = { exits: [], lines: [] };
+    const handled = startFailedInTest(new Error('boom'), { profile, temp }, code => seen.exits.push(code), text => seen.lines.push(text));
+    return { handled, ...seen };
+  };
+  const test1 = run(path.join(temp, 'soft-hearts-smoke', 'profile'));
+  assert.equal(test1.handled, true); assert.deepEqual(test1.exits, [1]);
+  assert.equal(test1.lines.length, 1); assert.match(test1.lines[0], /start failed: .*boom/s);
+  for (const profile of [path.join(os.homedir(), 'AppData', 'Roaming', PRODUCT.profileFolders.development), temp, path.join(temp, '..', 'elsewhere')]) {
+    const real = run(profile);
+    assert.deepEqual({ handled: real.handled, exits: real.exits, lines: real.lines }, { handled: false, exits: [], lines: [] }, profile);
+  }
 });
 
 test('SOFT_HEARTS_FAIL_PART: honoured only unpackaged, in a profile inside the temporary folder, for a unit that can be switched off', async () => {

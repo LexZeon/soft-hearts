@@ -54,7 +54,7 @@ export {
   READING_PROVIDERS, READING_RESULTS, READING_WHYS, SPEECH_FAILURE_LABEL, VOICE_CALL_END_BYS, VOICE_CALL_END_REASONS, VOICE_CALL_VIAS, VOICE_CAPTURE_ENDS, VOICE_DEVICES,
   VOICE_INPUT_FAILURE_LABEL, VOICE_TIME_ENGINES, VOICE_TIME_RESULTS,
 } from '../voice';
-export type { ReadingCancelBy, ReadingProvider, ReadingResult, ReadingWhy, VoiceCaptureEnd, VoiceTimeResult } from '../voice';
+export type { ReadingCancelBy, ReadingProvider, ReadingResult, ReadingWhy, TextFirst, VoiceCaptureEnd, VoiceTimeResult } from '../voice';
 
 export const JOURNAL_VERSION = 1;
 /**
@@ -139,6 +139,8 @@ export const JOURNAL_TYPES = ['mood-event', 'mood-label', 'boredom', 'longing', 
   'claude-stream-kind',
   // 2026-11-25 a kiss or a hug her reply wrote in full screen, once its fate is known: played or not, and why not (closed words). Never a word.
   'close-beat',
+  // 2026-12-01 every standalone emoji she wanted to send or you previewed: it showed, or why not (catalogue id, closed words, ms). Never a word.
+  'emoji',
   // 2026-11-25 the app was started from inside a Claude Code session: that session's endpoint and credential variable names left out of her processes, once per run. Never a value.
   'claude-env-dropped',
   // 2026-11-25 只有插话会打断她: a change that waited for her to finish (which kind, what she was doing). Closed words only.

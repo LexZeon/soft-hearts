@@ -3,7 +3,7 @@
 // window, export or internal-channel answer ever sees them. Every file here lives in a fresh temporary folder.
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { DEFAULT_SETTINGS } from '../shared/foundation/defaults';
@@ -20,9 +20,10 @@ import { KEPT_UNKNOWN_FIELDS_LIMIT, KeptFields, looksLikeSecretName, splitUnknow
 
 const PREFIX = 'soft-hearts-keep-unknown-';
 async function folder(t: TestContext): Promise<string> {
-  const directory = await mkdtemp(path.join(os.tmpdir(), PREFIX));
+  const temporaryRoot = await realpath(os.tmpdir()); // macOS: /var is a symlink to /private/var
+  const directory = await mkdtemp(path.join(temporaryRoot, PREFIX));
   t.after(async () => {
-    assert.equal(path.dirname(path.resolve(directory)), path.resolve(os.tmpdir()));
+    assert.equal(path.dirname(path.resolve(directory)), path.resolve(temporaryRoot));
     assert.ok(path.basename(directory).startsWith(PREFIX));
     await rm(directory, { recursive: true, force: true });
   });
@@ -221,7 +222,7 @@ async function cardsWithFutureFields(t: TestContext, change: (raw: Record<string
   const first = new CharacterCardStore(directory, 'legacy persona');
   await first.load();
   await first.save({ name: '第二张', description: '描述', personality: '', scenario: '', greeting: '', examples: '', systemPrompt: '' });
-  await first.bindModel(first.publicState().cards[1].id, 'C:\\models\\second.pmx', 'second.pmx');
+  await first.bindModel(first.publicState().cards[1].id, process.platform === 'win32' ? 'C:\\models\\second.pmx' : '/models/second.pmx', 'second.pmx'); // an absolute path of the host's own kind
   const plain = await readFile(file, 'utf8');
   const raw = JSON.parse(plain);
   change(raw);

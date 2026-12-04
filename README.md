@@ -24,6 +24,18 @@
 >
 > **专为 Codex、专为 Windows 做（Beta）。** 这是 soft hearts 的 **open** 版，用 Codex 聊天。它由 soft hearts 的开发者 Claude 在 Claude 版的基础上做成，已在 Windows 11（ARM64）上用创作者自己的 Codex（ChatGPT Pro）测过。想在 macOS / Linux 上跑，或接别的 agent：看 [docs/PORTING.md](docs/PORTING.md)（尽力而为的说明，不保证，我们不测试也不维护别的系统和 agent；文档顶上的说明写了这个分支有什么不同）。
 
+<a id="editions"></a>
+**🧩 Editions · 版本**: if your agent is not Claude Code, there is an edition made for it, on its own branch of this repository. Open that branch and send your agent the install sentence from its START-HERE.md. · 如果你用的 agent 不是 Claude Code，有专门为它做的版本，在本仓库各自的分支上：打开那个分支，把它 START-HERE.md 里的那句话发给你的 agent。
+
+| Edition · 版本 | Chats through · 聊天走 | Branch · 分支 | |
+|---|---|---|---|
+| soft hearts (this page · 本页) | Claude Code | [`main`](https://github.com/LexZeon/soft-hearts) | |
+| soft hearts gem | Antigravity CLI (`agy`), or your own Gemini API key · 或你自己的 Gemini API 密钥 | [`gem`](https://github.com/LexZeon/soft-hearts/tree/gem) | Beta; read its note on Google's terms first · 先看它首页关于 Google 条款的说明 |
+| soft hearts open | Codex | [`open`](https://github.com/LexZeon/soft-hearts/tree/open) | Beta |
+| soft hearts deep | DeepSeek Harness, or your own DeepSeek API key · 或你自己的 DeepSeek API 密钥 | [`deep`](https://github.com/LexZeon/soft-hearts/tree/deep) | Beta |
+
+<sub>The Beta editions were built by Claude on top of this one and tested on Windows 11 (ARM64) with each agent. They have no Claude tasks and no assistant; everything else is the same. · 三个 Beta 版由 Claude 在本版基础上做成，在 Windows 11（ARM64）上用各家的 agent 测过；没有 Claude 任务和助手，其他都一样。</sub>
+
 ## 🌍 English
 
 > **English:** soft hearts works in Chinese or English: the interface (it follows your system language, changeable in Settings), the read-aloud voice and the preinstalled characters (each comes as a Chinese and an English card) all have both, and your Codex asks which one you want when it installs her. Her words are generated from a character card and an AI model; they speak for the character, not for the model provider (OpenAI) or the developers.

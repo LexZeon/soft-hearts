@@ -5,13 +5,11 @@ The small window is the companion window (not the full-screen Unbound). This fol
 folded. Plan and decisions: `docs/claude/2026-11-28-i259-window-b-plan.md`; what was built and how it was checked:
 `docs/claude/2026-11-28-i259-round1.md` (steps 0-3) and `docs/claude/2026-11-28-i259-round2.md` (steps 4-7).
 
-**Seven development switches** (control window, developer section, shown only in a development build; default all off; with all off
-the small window is exactly what it was). Stored in page storage, read by the small window once, when it starts (a change applies at the next start of the app;
-`shared/stage/window-ui-switches.ts`):
+**This is the default and only interface (I-264 part C, 2026-11-30, owner: "新ui没问题。" "做好启动直接以新的ui启动。只备份老版本。").** All seven steps are always on; there is no switch, no settings section and no old code path (the old interface, its seven switches and `legacy-toolbar.ts` were deleted on 2026-11-30). Nothing reads the page-storage key an old developer section wrote (`soft-hearts.window-ui.v1`), so a profile that still holds it starts in the new interface; the key is left where it is. The seven names below stay as the names of the parts of the code and the tests. The old interface is backed up by git (tag `ui-before-rewrite-2026-11-29`). Records: `docs/claude/2026-11-30-i264-c-window-default.md`, `docs/claude/2026-11-30-old-window-ui-removed.md`.
 
-| step | switch | what it does | needs |
+| step | name | what it does | needs |
 | --- | --- | --- | --- |
-| 0 | 登记表 | every control is one row of `registry.ts`; the old toolbar is generated from the table (same look) | |
+| 0 | 登记表 | every control is one row of `registry.ts`; the toolbar, the strip and the panel are generated from the table | |
 | 1 | 底栏 | phone, talk box, send or stop on one line; the call status is the talk box's placeholder; 「在这里和她说话」 the first time; the stop key shows by itself while she speaks | 0 |
 | 2 | 感知条 | camera, screen, watch together, listen together at the top right with an "on" dot; a sense that is on keeps a small icon you cannot click | 0 |
 | 3 | 「更多」和全部收起 | ten less-used buttons in the 「更多」 panel (Esc closes it); 「收起这排按钮」 hides everything but her | 2 |
@@ -21,14 +19,13 @@ the small window is exactly what it was). Stored in page storage, read by the sm
 
 ## Files
 
-- `registry.ts`: the table (`CONTROLS`), the buttons that are not in the toolbar (`OTHER_BUTTONS`), the markup builders. `legacy-toolbar.ts` is
-  the old hand-written toolbar, drawn while step 0 is off (retire it with the switch).
-- `texts.ts`: the words and English the new interface adds. `window-controls.css`: every rule is under a class the switches add.
+- `registry.ts`: the table (`CONTROLS`), the buttons that are not in the toolbar (`OTHER_BUTTONS`), the markup builders.
+- `texts.ts`: the words and English the new interface adds. `window-controls.css`: every rule is under `body.pet-mode` (the small window's body; the control window never has it), the talk bar's `.ub-bar`, or the state class `ub-folded`.
 - `bottom-bar.ts` (step 1), `senses-strip.ts` (step 2), `more-menu.ts` and `fold-all.ts` (step 3): pure decisions plus a thin DOM part.
 - `panels.ts` (step 4: one at a time, Esc, the camera panel's folded notes), `hint-above.ts` (step 5: how much room the hint takes), `narrow-fold.ts`
-  (step 6: which keys fold, and the DOM move). `window-panels.css` is the stylesheet of steps 4-6 (every rule under a `body.ub-*` class).
+  (step 6: which keys fold, and the DOM move). `window-panels.css` is the stylesheet of steps 4-6 (every rule under `body.pet-mode`).
 - `narrow-bar.ts` (round 3, step 6): the talk bar in a narrow window: `planBar` (which look keys fold, whether phone and send shrink), `fitText` (the placeholder wording that fits), `NarrowBar` (moves the two look buttons into 「更多」 and home again). It runs at the end of `NarrowFold.layout`. Real widths: the small window is 200 px wide at the least (scale 0.5, or dragging), so 150 and 170 are a safety margin. Record: `docs/claude/2026-11-28-i259-round2.md`, 「收尾」.
-- Wiring: `src/wiring/window-controls-wiring.ts` and `src/wiring/window-panels-wiring.ts` join them to the page (`renderPet` reads the switches in `src/stage/PetUI.ts`).
+- Wiring: `src/wiring/window-controls-wiring.ts` and `src/wiring/window-panels-wiring.ts` join them to the page (`renderPet` in `src/stage/PetUI.ts` draws the markup from the table).
 
 ## How to add a button
 

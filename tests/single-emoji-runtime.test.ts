@@ -25,7 +25,7 @@ test('safe native DIP placement avoids whole pet and old/planned reply, includin
 test('one accepted host event, bounded cooldown/TTL, context/hide cancellation and no disabled/no-space replay', t => {
   t.mock.timers.enable({apis:['setTimeout']});
   let context='card:model:g1',now=10000,room=true;const shown:any[]=[];let hidden=0;
-  const settings=structuredClone(DEFAULT_EMOJI_SETTINGS);
+  const settings={...structuredClone(DEFAULT_EMOJI_SETTINGS),enabled:false,playfulOnly:false};
   const cues=new SingleEmojiCues({context:()=>context,settings:()=>settings,available:()=>true,
     show:cue=>{if(!room)return false;shown.push(cue);return true;},hide:()=>hidden++},()=>now);
   assert.equal(cues.offerMood('disabled','happy',context),false);
@@ -56,7 +56,7 @@ test('native surface failure stays cosmetic and does not escape into successful 
 test('completed reply context selects concern instead of a lingering positive mood', () => {
   const selected:string[]=[];
   const cues=new SingleEmojiCues({context:()=> 'scope',
-    settings:()=>({...structuredClone(DEFAULT_EMOJI_SETTINGS),enabled:true}),
+    settings:()=>({...structuredClone(DEFAULT_EMOJI_SETTINGS),enabled:true,playfulOnly:false}),
     available:()=>true,show:cue=>{selected.push(cue.catalogId);return true;},hide:()=>{}});
   assert.equal(cues.offerReply('reply-support',{primary:'happy',context:'support'},'scope'),true);
   assert.deepEqual(selected,['concern']);cues.dispose();
@@ -70,13 +70,14 @@ test('actual controls host handlers persist returned state and request one local
   registerSingleEmojiControls((id,handler)=>methods.set(id,handler),
     {store,cues:()=>cues,context:()=> 'current',publish:s=>published.push(s)});
   try {
-    assert.equal(methods.get('getSingleEmojiSettings')!().enabled,false);
+    assert.equal(methods.get('getSingleEmojiSettings')!().enabled,true,'on by default');
     const sent={...store.current,enabled:true,selected:['heart']};
     const saved=await methods.get('setSingleEmojiSettings')!(sent);
     assert.deepEqual(saved,store.current);assert.equal(published.length,1);
-    assert.equal(methods.get('previewSingleEmoji')!('heart'),true);assert.equal(offered.length,1);
-    assert.equal(methods.get('previewSingleEmoji')!('smile'),false);
-    assert.throws(()=>methods.get('previewSingleEmoji')!('file:///secret'));
+    const answer=methods.get('previewSingleEmoji')!('heart');await Promise.resolve();assert.equal(offered.length,1);
+    cues.answered(offered[0].id,true);assert.equal(await answer,'shown');
+    assert.equal(await methods.get('previewSingleEmoji')!('smile'),'off');
+    await assert.rejects(methods.get('previewSingleEmoji')!('file:///secret'));
     await assert.rejects(methods.get('setSingleEmojiSettings')!({...saved,source:'custom',path:'/private'}));
     assert.throws(()=>methods.get('getSingleEmojiSettings')!({window:'generic'}));
     assert.deepEqual(store.current,saved);

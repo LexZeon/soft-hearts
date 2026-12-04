@@ -17,6 +17,12 @@ const NOTICE_SHOW_MS = 7_000;
 const NOTICE_MAX_CHARS = 120;
 
 interface Win { width: number; height: number }
+/** Where a node is drawn now (window px), or null while it is not. Reads the layout: asked only while something must keep clear of it. */
+const drawnAt = (node: HTMLElement): { x: number; y: number; width: number; height: number } | null => {
+  if (node.hidden || node.style.visibility === 'hidden') return null;
+  const { x, y, width, height } = node.getBoundingClientRect();
+  return width > 0 && height > 0 ? { x, y, width, height } : null;
+};
 
 /** A voice flag that never comes back false stops holding the bubble after this long (the mouth's own limit). */
 export const VOICE_HOLD_MAX_MS = 90_000;
@@ -52,6 +58,7 @@ export class ReplyBubble {
   }
   /** A reply is on screen (the frame-rate governor keeps the full rate while she speaks). */
   get shown(): boolean { return !this.node.hidden; }
+  where() { return drawnAt(this.node); }
   /** The text on screen now (for the speech's proof and the tests). */
   get current(): string { return this.node.hidden ? '' : this.text.trim(); }
   receive(bubble: UnboundBubble): void {
@@ -129,6 +136,7 @@ export class SaidLine {
     parent.append(this.node);
   }
   get shown(): boolean { return !this.node.hidden; }
+  where() { return drawnAt(this.node); }
   show(text: string): void {
     const line = String(text).replace(/\s+/g, ' ').trim();
     if (!line) return;
@@ -156,9 +164,8 @@ export class SaidLine {
 }
 
 const DOT = 9, GAP = 4, PAD = 6;
-const SENSE_COLORS: Readonly<Record<keyof UnboundSenses, string>> = { camera: '#42b883', microphone: '#e0605e', screen: '#4a90e2', audio: '#a070d8' };
 
-/** One small dot per sense in use, left of her head; hovering it says which senses are on. Nothing is drawn while none is. */
+/** One small dot per sense in use (its colour: src/unbound/index.html, by data-sense), left of her head; hovering it says which senses are on. Nothing is drawn while none is. */
 export class SensesLight {
   private readonly node: HTMLDivElement;
   private readonly tip: HTMLDivElement;
@@ -177,7 +184,7 @@ export class SensesLight {
     this.node.replaceChildren();
     for (const key of lit) {
       const dot = this.node.ownerDocument.createElement('span');
-      dot.className = 'unbound-sense-dot'; dot.style.background = SENSE_COLORS[key]; dot.dataset.sense = key; dot.setAttribute('aria-label', SENSE_LABELS[key]);
+      dot.className = 'unbound-sense-dot'; dot.dataset.sense = key; dot.setAttribute('aria-label', SENSE_LABELS[key]);
       this.node.append(dot);
     }
     this.node.hidden = lit.length === 0;

@@ -5,7 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { ALL_ON, RUNTIME, smallWindow } from './helpers/i259-small-window';
+import { RUNTIME, smallWindow } from './helpers/i259-small-window';
 import { FOLDABLE, NARROW_BREAKPOINT, NarrowFold, STRIP_MARGIN, chooseFolded, metricsFor, stripNeeds, type StripKey } from '../src/stage/window-controls/narrow-fold';
 import { CONTROLS, controlsIn } from '../src/stage/window-controls/registry';
 
@@ -84,17 +84,11 @@ test('narrow strip: while the 「更多」 panel is open the keys stay put; they
   assert.equal(fold.folded.length, 4, 'closed: the layout that waited happens now');
 });
 
-test('narrow strip off: nothing is folded, no class, no listener', t => {
-  const w = smallWindow(t, { ...ALL_ON, narrowFold: false });
-  assert.equal(w.body.classList.contains('ub-narrow'), false);
-  assert.equal(inStrip(w).length, 6);
-});
-
-test('narrow strip on: the class comes with the step, and the stylesheet lets nothing wrap while the talk box shrinks and the phone and send keys stay', t => {
+test('narrow strip: with room nothing is folded, and the stylesheet lets nothing wrap while the talk box shrinks and the phone and send keys stay', t => {
   const w = smallWindow(t);
-  assert.ok(w.body.classList.contains('ub-narrow'));
-  assert.match(panelsCss, /body\.ub-narrow \.pet-toolbar\s*\{\s*flex-wrap:nowrap/);
-  assert.match(panelsCss, /body\.ub-narrow \.ub-sense-bar\s*\{\s*flex-wrap:nowrap/);
-  assert.match(panelsCss, /body\.ub-narrow \.pet-chat\.ub-bar #chat-input\s*\{\s*min-width:0/, 'the talk box may shrink');
-  assert.match(panelsCss, /body\.ub-narrow \.pet-chat\.ub-bar :is\(\.voice-call-button, #send-chat, #stop-chat\)\s*\{\s*flex:0 0 auto/, 'the phone and send keys keep their size');
+  assert.equal(inStrip(w).length, 6);
+  assert.match(panelsCss, /body\.pet-mode \.pet-toolbar\s*\{\s*flex-wrap:nowrap/);
+  assert.match(panelsCss, /body\.pet-mode \.ub-sense-bar\s*\{\s*flex-wrap:nowrap/);
+  assert.match(panelsCss, /body\.pet-mode \.pet-chat\.ub-bar #chat-input\s*\{\s*min-width:0/, 'the talk box may shrink');
+  assert.match(panelsCss, /body\.pet-mode \.pet-chat\.ub-bar :is\(\.voice-call-button, #send-chat, #stop-chat\)\s*\{\s*flex:0 0 auto/, 'the phone and send keys keep their size');
 });

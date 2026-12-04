@@ -197,6 +197,8 @@ export const BASES: Record<string, Record<string, unknown>[]> = {
     { type: 'go-beat', characterId: C, word: 'go', outcome: 'went', why: null, metres: 2.04, target: { percent: 30, metres: 1.25 } }], // I-193 numbers (2026-11-24)
   'place-moved': [{ type: 'place-moved', characterId: C, by: 'go-word', side: 'right', range: 'near', metres: 3.14 }, { type: 'place-moved', characterId: null, by: 'own', side: 'left', range: 'far', metres: 0 }],
   'default-place': [{ type: 'default-place', characterId: C, action: 'keep', outcome: 'done' }, { type: 'default-place', characterId: null, action: 'clear', outcome: 'not-out' }],
+  'emoji': [{ type: 'emoji', characterId: C, emoji: 'heart', by: 'reply', where: 'small', outcome: 'shown', why: null, way: 'opened', ms: 312.4 },
+    { type: 'emoji', characterId: null, emoji: 'laugh', by: 'preview', where: 'full', outcome: 'missed', why: 'paint', way: null, ms: 2600 }],
   'gpu-start': [{ type: 'gpu-start', characterId: null, kind: 'hardware', vendor: 'nvidia', secondChip: 'no', asked: true, fellBack: false },
     { type: 'gpu-start', characterId: C, kind: 'software', vendor: 'other', secondChip: 'yes', asked: true, fellBack: true }],
   'frame-time': [{ type: 'frame-time', characterId: C, tier: 'high', onStage: 3, withYou: false, fps: 30.04, medianMs: 33.34, p95Ms: 34.9, frames: 1802, idlePct: 97 },

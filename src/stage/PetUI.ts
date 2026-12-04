@@ -18,9 +18,7 @@ import { PetPopups, type PetPopupHandle, type PetPopupKey } from './pet-popups';
 import { CameraSharingPanel } from '../senses';
 import { mountFaceCheckLight } from '../senses';
 import { WatchTogetherButton } from './watch-together-button';
-import { handWrittenToolbarMarkup } from './window-controls/legacy-toolbar';
 import { SENSE_DOTS_MARKUP, morePanelMarkup, toolbarInnerMarkup } from './window-controls/registry';
-import { effectiveWindowUi, readWindowUi, windowUiStorage, type WindowUiSwitches } from '../../shared/stage';
 
 /** I-028: the popups whose panels are made outside PetUI; it wires the others. */
 export type PetHostedPopupKey = Exclude<PetPopupKey, 'system-audio' | 'user-profile' | 'reply-reader' | 'notice-detail' | 'camera-sharing' | 'source-menu'>;
@@ -48,10 +46,10 @@ interface PetActions {
   error(message: string): void;
 }
 
-export function renderPet(app: HTMLElement, ui: WindowUiSwitches = effectiveWindowUi(readWindowUi(windowUiStorage()))): void {
-  // I-259: switch off: the hand-written toolbar; on: the registry's (same look).
-  const toolbar = ui.registry ? uiMarkup(toolbarInnerMarkup(ui)) : handWrittenToolbarMarkup();
-  const beside = ui.senseBar ? uiMarkup(SENSE_DOTS_MARKUP) + (ui.moreMenu ? uiMarkup(morePanelMarkup()) : '') : '';
+export function renderPet(app: HTMLElement): void {
+  // The toolbar, the sense dots and the 「更多」 panel are all drawn from the controls table (window-controls/registry.ts).
+  const toolbar = uiMarkup(toolbarInnerMarkup());
+  const beside = uiMarkup(SENSE_DOTS_MARKUP) + uiMarkup(morePanelMarkup());
   app.innerHTML = uiHtml`<div id="stage" class="pet-stage"></div>
     <div id="pet-toolbar" class="pet-toolbar" role="toolbar" aria-label="桌宠功能">${toolbar}</div>${beside}
     <div id="ambient-audio-controls"></div><section id="pet-camera-panel" class="pet-camera-panel" data-mood-ui aria-label="摄像头共享" hidden></section><section id="user-profile-panel" class="user-profile-panel" data-mood-ui aria-label="用户画像" hidden></section>
@@ -322,6 +320,10 @@ export class PetUI {
     if (this.faceInSight()) { this.replyExpiresAt = from + left; this.replyPausedLeft = undefined; }
     else { this.replyExpiresAt = Infinity; this.replyPausedLeft = left; }
   }
+  /** A reply bubble is on screen: its own updates tell the host where her head is (src/stage/head-teller.ts does while none is). */
+  get bubbleShown(): boolean { return this.replyState !== 'hidden'; }
+  /** Her face point as the bubble's host accepts it (the last one the stage reported). */
+  get headPoint() { return this.anchor; }
   beginAnswer(id: string): void { if (!this.replySpeech.matches(id)) { this.replyReader?.clear(); this.replyPreviewText = undefined; } this.replySpeech.begin(id); }
   /** Explicit reader access after restore does not replay the native bubble. */
   refreshAnswerReader(text: string, streaming: boolean): void { this.replyReader?.update(text, streaming); }

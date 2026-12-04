@@ -25,6 +25,7 @@ import { attentionPollWanted, noteUserGaze } from './user-attention-wiring'; // 
 import { rpsOverlay } from './initiative-wiring';
 import { characterState } from './cards-wiring';
 import { petFramingController, petPointer, petUI } from './pet-window-wiring';
+import { HeadTeller } from '../stage/head-teller';
 import { blushCalibrationControls, characterPage, modelCapabilityPanel, motionLibraryControls, motionPreview } from './control-window-wiring';
 export let stage: StageSurface;
 export let cameraEditing = false;
@@ -254,9 +255,12 @@ export function wireModelCapabilities(): void {
   onStageModelProfile(profile => modelCapabilitySync?.profileBuilt(profile));
   window.desktop.onModelCapabilities(update => modelCapabilitySync?.receive(update));
   if (isPet) bindCapabilityPreview(window.desktop, () => stage); // 试一下 from the character page plays on the companion's own stage
+  if (isPet) window.desktop.onSoft(message => { if (message.kind === 'try') stage.softTry(message.request); }); // 「软软的」 page's 试一下 (the stage answers through reportSoft)
 }
 /** The stage and its callbacks (both windows; the companion's own reports are guarded inside). */
 export function createStage(): void {
+  // no-pet-ok: the existing names of the reply's call and the small window's controls
+  const headTeller = new HeadTeller(anchor => { void window.desktop.updatePetReply({ anchor }).catch(() => {}); }); // 2026-11-30: the standalone emoji goes beside her head
   const options: StageOptions = {
     transparent: isPet,
     // P4: companion framing keeps the model below the hover toolbar and frames a never-framed camera.
@@ -284,7 +288,8 @@ export function createStage(): void {
       if (isPet) petUI?.setEditing(enabled); else syncCameraMode();
       if (!enabled && !recoveringPetView) void save();
     },
-    onFaceAnchor: point => { petUI?.setFaceAnchor(point); rpsOverlay?.place(point, window.innerWidth, window.innerHeight); },
+    // no-pet-ok: the existing name of the small window's controls
+    onFaceAnchor: point => { petUI?.setFaceAnchor(point); if (petUI) headTeller.tell(petUI.headPoint, petUI.bubbleShown); rpsOverlay?.place(point, window.innerWidth, window.innerHeight); },
     onSleepMurmur: murmur => { if (isPet) showSleepMurmur(petSayPorts({ ui: () => petUI, speech, voice: () => settings.voice, free: () => hostVisible && !document.hidden && !activeChat && !composing && !$<HTMLTextAreaElement>('chat-input').value.trim() }), murmur); }, // I-078: a rare silent "zzz…" while she sleeps (bubble only, no voice)
     onCameraChange: (camera) => {
       settings.camera = camera;

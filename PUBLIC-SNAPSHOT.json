@@ -1,12 +1,12 @@
 {
-  "sourceCommit": "5ef5042e4636c903668f9488216edfa7ef6b5a84",
+  "sourceCommit": "9594d34b8202dd7458df12f49bd3622ba0fbb17c",
   "publicClaudeMd": true,
   "publicUrl": "https://github.com/LexZeon/soft-hearts",
   "urlRewrittenFiles": 8,
-  "linksTurnedIntoText": 83,
+  "linksTurnedIntoText": 94,
   "ownerAttributionRemoved": {
-    "commentsRewritten": 1172,
-    "filesChanged": 842,
+    "commentsRewritten": 1215,
+    "filesChanged": 871,
     "commentsLeft": 0,
     "stampsRemaining": 0
   },
@@ -14,7 +14,7 @@
     "lines": 0,
     "files": 0
   },
-  "fileCount": 4286,
+  "fileCount": 4472,
   "excluded": [
     "docs/claude/",
     "handbook/",
@@ -56,11 +56,13 @@
     "tests/real-disk.test.mjs",
     "scripts/dev/english-ui-audit.mjs",
     "scripts/dev/control-layout-check.mjs",
+    "scripts/dev/ui-theme-shots.mjs",
     "tests/layout-visibility-probe.test.mjs",
     "scripts/dev/english-ui-audit-live.mjs",
     "scripts/dev/english-ui-audit-static.mjs",
     "tests/english-ui-audit.test.ts",
     "scripts/dev/gpu-reset-check.mjs",
+    "scripts/dev/emoji-show-check.mjs",
     "scripts/dev/soak.mjs",
     "scripts/dev/soak-use.mjs",
     "scripts/dev/soak-unbound.mjs",
@@ -107,6 +109,7 @@
     "docs/release-notes/v0.1.0.md",
     "docs/release-notes/v0.2.0.md",
     "docs/release-notes/v0.2.1.md",
+    "docs/release-notes/v0.2.2.md",
     "docs/architecture.md",
     "docs/developing.md",
     "docs/motion-library.md",

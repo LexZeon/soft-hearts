@@ -255,7 +255,7 @@ export const ENGLISH_TEST_COMMAND_UI_COPY: Readonly<Record<string, string>> = {
   '脸颊（嘴的一部分）': 'the cheeks (part of the mouth)', '嘴': 'the mouth', '一侧眼皮': 'one eyelid', '嘴和舌头': 'the mouth and tongue',
   '鼓腮的表情（cheekPuff）': 'a cheek-puff shape (cheekPuff)', '嘟嘴的表情（mouthPucker）': 'a pucker shape (mouthPucker)',
   '单眼闭眼的表情（ウィンク）': 'a one-eye closing shape (ウィンク)', '张嘴口型（あ）': 'an open-mouth shape (あ)', '吐舌的表情（tongueOut）': 'a tongue-out shape (tongueOut)',
-  '近似': 'an approximation', '口型“う”': 'the “う” mouth shape', '右眼单独闭的表情（ウィンク右）': 'a right-eye-only closing shape (ウィンク右)',
+  '近似': 'an approximation', '软层把脸颊从里往外鼓': 'the soft layer swelling the cheeks from inside', '口型“う”': 'the “う” mouth shape', '右眼单独闭的表情（ウィンク右）': 'a right-eye-only closing shape (ウィンク右)',
   '（测试：她做了一次“{0}”（动的是{1}）。她的模型没有专门的表情，这次是用相近的表情拼的近似，角色页写了用的是哪些。看桌面上的她。）':
     '(Test: she did one “{0}” (moving {1}). Her model has no shape of its own for it, so this was an approximation built from similar shapes; the character page says which. Watch her on the desktop.)',
   '她正闭着眼': 'her eyes are closed', '她正在眨眼': 'she is blinking', '她正在做别的表情': 'she is making another face', '等她念完这句再做': 'waiting until she finishes this sentence',

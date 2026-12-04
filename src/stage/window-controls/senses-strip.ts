@@ -42,24 +42,24 @@ export interface SenseStripDom {
 }
 
 /** Writes the strip and the 「更多」 dot from the buttons' current state. Returns what it drew (for tests). */
-export function refreshSenseStrip(doc: SenseStripDom, options: { more: boolean }): SenseStates {
+export function refreshSenseStrip(doc: SenseStripDom): SenseStates {
   const states = readSenseStates(id => doc.getElementById(id)?.getAttribute('aria-pressed') === 'true');
   const strip = doc.getElementById('ub-sense-dots');
   const markup = uiMarkup(senseDotsMarkup(states));
   if (strip && strip.innerHTML !== markup) strip.innerHTML = markup;
   const more = doc.getElementById('ub-more');
-  if (more && options.more) {
+  if (more) {
     if (moreHoldsLiveSense(states)) more.setAttribute('data-live', 'true'); else more.removeAttribute('data-live');
   }
   return states;
 }
 
 /** Follows every change of a sense button (the toolbar sets aria-pressed in one place): the strip is redrawn from what they say now. */
-export function followSenseButtons(doc: SenseStripDom & { querySelectorAll?(selector: string): ArrayLike<Element> }, options: { more: boolean }): () => void {
-  refreshSenseStrip(doc, options);
+export function followSenseButtons(doc: SenseStripDom & { querySelectorAll?(selector: string): ArrayLike<Element> }): () => void {
+  refreshSenseStrip(doc);
   const ids = CONTROLS.filter(entry => entry.sensing).map(entry => entry.id);
   if (typeof MutationObserver !== 'function') return () => {};
-  const observer = new MutationObserver(() => refreshSenseStrip(doc, options));
+  const observer = new MutationObserver(() => refreshSenseStrip(doc));
   for (const id of ids) {
     const element = (doc as unknown as Document).getElementById(id);
     if (element) observer.observe(element, { attributes: true, attributeFilter: ['aria-pressed'] });

@@ -22,6 +22,7 @@ import type { BoxRefill, InputBoxPort } from './typing';
 import { isInputWindowSender, type InputCallBridge } from './input-call';
 import type { UnboundState } from '../../shared/unbound/scene';
 import { UNBOUND_INPUT_PAGE, UNBOUND_INPUT_PRELOAD, inputWindowOptions } from './window-options';
+import { joinEverySpace } from '../stage';
 import type { UnboundPageSource } from './window';
 import type { DefaultPlaceLook } from '../../shared/unbound/life/place-record';
 import type { CompanyLook } from '../../shared/unbound/company';
@@ -188,6 +189,7 @@ export class InputBoxWindow implements InputBoxPort {
     if (this.win && !this.win.isDestroyed()) return this.win;
     const { page } = this.wiring;
     const win = new BrowserWindow(inputWindowOptions({ x: 0, y: 0, width: 320, height: 78 }, path.join(page.electronDir, UNBOUND_INPUT_PRELOAD)));
+    joinEverySpace(win); // I-272: macOS only
     this.win = win;
     win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
     win.webContents.on('will-navigate', event => event.preventDefault());

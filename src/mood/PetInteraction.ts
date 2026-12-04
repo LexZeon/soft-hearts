@@ -1,5 +1,7 @@
 import { CheekPinchTracker, hitCheek, type CheekRegion, type CheekPinchFeedback } from './CheekPinch';
 import { FEED_SOURCE_MAX_BYTES } from '../../shared/senses';
+import { withPinchStrength } from './pinch-report';
+import { PinchStepper } from './pinch-steps';
 /** rua-hover remains a compatibility literal only; valid scalp hits enter rua immediately. */
 export type PetInteractionPhase = "idle" | "rua-hover" | "rua" | "cheek-hover" | "cheek" | "feeding-wait" | "feeding-ready" | "feeding-accepted";
 export interface PetHeadRegion {
@@ -42,7 +44,9 @@ export interface PetInteractionFeedback {
 }
 export type PetInteractionEvent =
   | { type: "rua"; id: string; sessionId: string; activeMs: number }
-  | { type: "cheek"; id: string; sessionId: string; activeMs: number }
+  | { type: "cheek"; id: string; sessionId: string; activeMs: number; /** How far the held cheek was pulled in this pinch (0–1; absent: no soft pinch). Read once at the release. */ strength?: number }
+  /** I-256: while held, the pull's strength crossed a step (1 from 0.4, 2 from 0.7), once each per pinch (pinch-steps.ts). */
+  | { type: "cheek-step"; id: string; sessionId: string; step: 1 | 2 }
   | { type: "food"; id: string; sessionId: string };
 export interface PetInteractionConfig {
   qualityWindowMs: number;
@@ -317,12 +321,15 @@ export interface PetInteractionOptions {
   config?: Partial<PetInteractionConfig>;
   /** I-136 step 5a 拉她: a press on her that is not her cheek (pet-pull.ts). */
   pull?: PetPullOptions;
+  /** I-256: how far the held cheek went in the pinch that ends now (0–1 by the hand's drag); null or absent: none. Read at the release (rides on the pinch's one report) and, while held, as steps (pinch-steps.ts). */
+  pinchStrength?(): number | null;
 }
 
 /** DOM adapter reads only pointer samples and file metadata; it never reads or uploads a file (an accepted snack goes to `onSnack`). */
 export class PetInteraction {
   private readonly tracker: PetInteractionTracker;
   private readonly cheek: CheekPinchTracker;
+  private readonly stepper = new PinchStepper(() => this.options.pinchStrength?.() ?? null);
   private pinchPointer: number | null = null;
   private readonly pull: PetPull | null;
   private readonly owner: Document;
@@ -353,9 +360,9 @@ export class PetInteraction {
       onFeedback: pinch => {
         if ((pinch.hover || pinch.pinching) && this.pointerPosition && this.allowed()) this.cursor.show(this.pointerPosition.x, this.pointerPosition.y, pinch.pinching ? '🤏' : '👉');
         else this.cursor.hide();
-        options.onFeedback({ ...emptyFeedback(), contact: pinch.pinching, hover: pinch.hover ? 1 : 0, x: pinch.x, y: pinch.y, pinch });
+        options.onFeedback({ ...emptyFeedback(), contact: pinch.pinching, hover: pinch.hover ? 1 : 0, x: pinch.x, y: pinch.y, pinch: pinch.pinching ? { ...pinch, spot: this.cheek.spot } : pinch });
       },
-      onEvent: event => { try { void Promise.resolve(options.onEvent(event)).catch(error => options.onError?.(String(error))); } catch (error) { options.onError?.(String(error)); } },
+      onEvent: event => { try { void Promise.resolve(options.onEvent(withPinchStrength(event, options.pinchStrength))).catch(error => options.onError?.(String(error))); } catch (error) { options.onError?.(String(error)); } },
     }, `${identity}-cheek`);
     this.pull = options.pull ? new PetPull(surface, options.pull, () => this.now()) : null;
     surface.addEventListener("pointermove", this.pointer);
@@ -380,6 +387,9 @@ export class PetInteraction {
         const position = this.pointerPosition;
         if (!position || this.options.blocksPoint?.(position.x, position.y) || !this.options.getHeadRegion()) this.cancelContext('geometry');
         else if (this.pinchPointer === null) { const point = this.point({ clientX: position.x, clientY: position.y } as MouseEvent); this.cheek.hover(point.x, point.y, this.options.getHeadRegion()?.cheeks ?? []); }
+        const held = this.cheek.state; // I-256: a step of the pull's strength crossed while held (once each), for her face
+        const step = held.phase === 'cheek' && held.sessionId ? this.stepper.tick(this.now(), held.sessionId) : null;
+        if (step && held.sessionId) { try { void Promise.resolve(this.options.onEvent({ type: 'cheek-step', id: `${held.sessionId}-step-${step}`, sessionId: held.sessionId, step })).catch(error => this.options.onError?.(String(error))); } catch (error) { this.options.onError?.(String(error)); } }
         return;
       }
       if (this.pointerPosition && this.tracker.state.phase === 'rua') {

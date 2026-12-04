@@ -21,7 +21,7 @@ import { t } from '../../shared/foundation/ui-language';
 import { answerPartOff } from './ipc-wiring';
 import { wireGpuReset } from './gpu-reset-wiring';
 import { wireGpuChoice } from './gpu-choice-wiring';
-import { createPartRunner, failPartRequest, failureName, useRunner, type PartDeclaration, type PartOffEntry, type PartRunner, type PartRunnerMode } from './parts-wiring';
+import { createPartRunner, failPartRequest, failureName, startFailedInTest, useRunner, type PartDeclaration, type PartOffEntry, type PartRunner, type PartRunnerMode } from './parts-wiring';
 import { UNBOUND_PART } from './unbound-wiring';
 import { updateTray } from './shell-wiring';
 import { wireStepUnits } from './steps-wiring';
@@ -73,6 +73,10 @@ export function wireHealth(given: HealthNeeds): PartRunner {
 export function fatalStartDialog(error: unknown): string {
   const tr = (source: string, ...values: readonly unknown[]): string => t(source, Object.fromEntries(values.map((value, index) => [String(index), String(value)])));
   return `${fatalStartNotice('核心部分', failureName(error), tr)}\n\n${error instanceof Error ? error.message : String(error)}`;
+}
+/** The ready chain's fatal catch: a failed start in a test app's throw-away profile ends with code 1 and no dialog (startFailedInTest). True when it did. */
+export function failedTestStart(error: unknown): boolean {
+  return startFailedInTest(error, { profile: app.getPath('userData'), temp: os.tmpdir() }, code => app.exit(code), text => console.error(text));
 }
 /** electron/main.ts, once every part's handle exists: each part's units, core units and handlers. */
 export function declareParts(...parts: readonly PartDeclaration[]): void {

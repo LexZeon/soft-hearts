@@ -518,6 +518,12 @@ test('the Unbound window gets exactly the new calls and events, on fixed channel
     'stageLeft',
     'stageMouth', // 2026-11-25: her mouth per reply, under her id (tests/i209-stage-mouth.test.ts)
     'onStage',
+    // 2026-11-30 (electron/unbound/emoji-preload-api.ts): the standalone emoji, tests/single-emoji-both-places.test.ts
+    'onEmoji',
+    'emojiShown',
+    // 2026-12-01 (electron/unbound/soft-preload-api.ts): the 「软软的」 page's 试一下 and what her stage can do, tests/deform-page.test.ts
+    'onSoftTry',
+    'softReport',
   ].sort());
   const { ipc, invoked, emit } = fakeIpc();
   const api = createUnboundApi(ipc);

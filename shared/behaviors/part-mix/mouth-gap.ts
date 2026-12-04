@@ -107,6 +107,8 @@ export interface MouthGapProfile {
   readonly openness: Readonly<Record<Vowel, number>>;
   /** The gap of あ at weight 1, in face units (eye line to lip line). */
   readonly fullGap: number;
+  /** How far the pucker shape alone parts the lips against あ (0: it does not, or the model has none; a VRoid's is made of its う). */
+  readonly pucker?: number;
 }
 
 /**
@@ -119,5 +121,5 @@ export function mouthGapProfile(meter: LipGapMeter | null, morphs: Readonly<Reco
   if (!(full > 1e-4)) return null;
   const openness = { a: 1, i: 1, u: 1, e: 1, o: 1 } as Record<Vowel, number>;
   for (const vowel of VOWELS) if (vowel !== 'a' && morphs[vowel]) openness[vowel] = Math.min(1.5, meter.gap({ [vowel]: 1 }) / full);
-  return { openness, fullGap: full };
+  return { openness, fullGap: full, pucker: morphs.mouthPucker ? Math.min(1.5, meter.gap({ mouthPucker: 1 }) / full) : 0 };
 }

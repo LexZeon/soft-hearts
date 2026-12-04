@@ -6,7 +6,7 @@
  * the mood view, the host's shown flag) lives here; the stage reads it.
  */
 import type { StageOptions, StageSurface } from '../../stage';
-import { clamp } from '../../stage';
+import { SoftReporter, clamp } from '../../stage';
 import { WindowStageFace } from './window-stage-face';
 import type { WindowLiveliness } from './window-liveliness';
 import type { WindowPhysics } from './window-physics';
@@ -48,12 +48,15 @@ export abstract class WindowStageInputs extends WindowStageFace {
     if (active) this.pace.wake('speaking');
     this.body?.setSpeaking(this.speakingSources.size - (this.speakingSources.has('filler') ? 1 : 0) > 0, this.fillerShape);
   }
+  /** How far the held cheek went in the pinch that just ended (0–1), read once when its release is reported; null: no soft pinch (the companion's wiring passes it to the touch input). */
+  getPinchStrength(): number | null { return this.body?.figure.pinchStrength() ?? null; }
   setMoodContact(contact: Parameters<S['setMoodContact']>[0]): void {
     const pat = contact?.contact === true;
     if (pat && !this.pat) this.arbiter.touched(); // I-174: you touched her: her own small thing eases out, nothing new for a while
     if (pat || this.pat || contact?.pinch?.pinching || contact?.feeding || (contact?.hover ?? 0) > 0) this.pace.wake('touch'); // a touch and its release
     this.pat = pat;
     this.face.setContact(contact ?? null);
+    this.body?.figure.setPinch(contact?.pinch ?? null, this.gameView()); // I-256: the soft layer reads the same pinch
     // Batch 5 (the companion's setMoodContact): a touch stops new automatic motions; a pat, a snack or a hover hands a chat gesture back.
     this.contactNow = contact ?? null;
     const touching = pat || contact?.feeding === true || (contact?.hover ?? 0) > 0;
@@ -90,6 +93,10 @@ export abstract class WindowStageInputs extends WindowStageFace {
   setUserAway(away: boolean): void { this.pace.setAway(away); }
   /** The control window's hair / chest switches and the physics lab's live values (window-physics.ts). */
   setPhysicsSettings(settings: Parameters<S['setPhysicsSettings']>[0]): void { if (!this.disposed) void this.physics.set(settings); }
+  /** 「软软的」 page (src/stage/deform/soft-report.ts): this stage tells the page what the soft layer can do on this model; the stage connects it to the host. */
+  protected readonly softReport = new SoftReporter('window');
+  /** The page's 「试一下」: she does the tool by herself once (no hand, no event, no reward); the answer goes back at once. */
+  softTry(request: Parameters<S['softTry']>[0]): void { if (!this.disposed) { this.softReport.answer(request, this.body?.figure ?? null); this.pace.wake('expression'); } }
 
   // ---- 拉她 (window-pull.ts; the companion's own pull input in src/mood/ calls these) ---------------------------------------
   pullHit(x: number, y: number): ReturnType<S['pullHit']> { return this.pull.hit(x, y); }
@@ -99,4 +106,9 @@ export abstract class WindowStageInputs extends WindowStageFace {
   setPullStance(stance: Parameters<S['setPullStance']>[0]): void { this.pull.setStance(stance); }
   pullStillAllowed(group: Parameters<S['pullStillAllowed']>[0]): boolean { return this.pull.stillAllowed(group); }
   pullMood(): ReturnType<S['pullMood']> { return this.pull.mood(); }
+  /** I-256: the soft layer's half of a press on her (window-pull.ts): looks only. */
+  softPress(hit: Parameters<S['softPress']>[0], x: number, y: number): void { if (this.pull.softPress(hit, x, y)) this.pace.wake('touch'); }
+  softSpan(): number | null { return this.pull.softSpan(); }
+  softHand(x: number, y: number): void { this.pull.softHand(x, y); }
+  softLetGo(): void { this.pull.softLetGo(); }
 }

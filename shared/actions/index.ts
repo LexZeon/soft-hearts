@@ -10,7 +10,7 @@ export type { Finger, FingerPart, FingerSlot, MorphSlot, NamedFaceShape, SlotPol
 export { HER_ACTION_KNOBS, type HerActionKnobs } from './knobs';
 export { HER_ACTION_HOWS, HER_ACTION_WAITED_MS_MAX, readHerActionHow, type HerActionHow } from '../foundation/her-action-how';
 export { fingerSide, HER_ACTION_DETAILS, HER_ACTION_PART_NAMES, HER_ACTION_SPECS, HER_ACTIONS, herActionMissing, herActionSupport, isHerActionCue } from './her-actions';
-export type { HerActionCue, HerActionId, HerActionMode, HerActionOutcome, HerActionPlayResult, HerActionResource, HerActionSpec, HerActionStatus, HerActionSupport, HerBodyMode, HerFaceMorph, HerFaceScope } from './her-actions';
+export type { HerActionCue, HerActionId, HerActionMode, HerActionOutcome, HerActionPlayResult, HerActionResource, HerActionSpec, HerActionStatus, HerActionSupport, HerBodyMode, HerFaceMorph, HerFaceScope, HerFaceSoft, HerFaceSpec, HerSoftSupport } from './her-actions';
 // Behaviour motion (faces and their bindings), recipes, body motion, idle motion.
 export { BEHAVIOR_SEMANTICS, expressionStrength, isBehaviorFaceBindingId, isBehaviorSemantic, MAX_BEHAVIOR_CUE_AGE_MS, MAX_BEHAVIOR_CUE_LIFETIME_MS, MAX_BEHAVIOR_FACE_STRENGTH, selectBehaviorState } from './behavior-motion';
 export type { BehaviorFaceBindingId, BehaviorMotionCue, BehaviorMotionPlan, BehaviorMotionResource, BehaviorSemantic } from './behavior-motion';

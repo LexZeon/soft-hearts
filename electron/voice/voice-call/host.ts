@@ -27,7 +27,7 @@ import { isCloudTtsProvider } from '../../../shared/voice/tts';
 export type VoiceCallJournalInput =
   | { event: 'start'; via: VoiceCallVia }
   | { event: 'end'; reason: VoiceCallEndReason; seconds: number; turns: number; bargeIns: number; ducks?: { stop: number; resume: number } }
-  | { event: 'claude'; process: ClaudeTimingInfo['process']; firstDeltaMs: number | null }
+  | { event: 'claude'; process: ClaudeTimingInfo['process']; firstDeltaMs: number | null; reuse?: ClaudeTimingInfo['reuse'] }
   /** a clip that did not interrupt her and was not a turn (a count, never words). I-204: its recognized characters and echo match. */
   | { event: 'held'; kind: HeldKind; overHer: boolean; call: boolean; chars?: number; match?: number }
   /** I-204: three or more recognized characters (not her echo) interrupted her; the numbers behind it. */
@@ -218,7 +218,7 @@ export class VoiceCallHost {
   voiceChanged(): void { this.controller.refresh(); }
   /** Claude's timing during a call, as journal numbers. */
   timing(base: ClaudeTimingObserver | undefined, now?: () => number): ClaudeTimingObserver {
-    return teeCallTiming(base, { on: () => this.controller.on, record: (process, firstDeltaMs) => this.ports.journal({ event: 'claude', process, firstDeltaMs }) }, now);
+    return teeCallTiming(base, { on: () => this.controller.on, record: (process, firstDeltaMs, reuse) => this.ports.journal({ event: 'claude', process, firstDeltaMs, ...(reuse ? { reuse } : {}) }) }, now);
   }
   dispose(): void { this.controller.dispose(); }
 

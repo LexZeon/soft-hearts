@@ -19,7 +19,6 @@ import { activeChat, activeVisionSpeechId, clearChat, hostVisible, initiativeGen
 import { addMessage, endReplySpeech } from './chat-view-wiring';
 import { characterName } from './cards-wiring';
 import { petUI } from './pet-window-wiring';
-import { windowUiNow } from './window-controls-wiring';
 import { clearAfterReply } from '../brain';
 import { wireSources } from './sources-wiring';
 export let screenSharingOptions: ScreenSharingOptions | null = null;
@@ -54,7 +53,7 @@ export async function wireVision(): Promise<void> {
   sharingMount.className = isPet ? 'pet-sharing-options' : 'control-sharing-options';
   sharingMount.dataset.moodUi = 'true';
   // I-259 step 4: the options are a slim panel of their own (above the talk bar), so they leave the toolbar and no longer stretch the senses strip.
-  (isPet ? (windowUiNow().slimPanels ? document.body : $('pet-toolbar')) : $('runtime-screen').closest('.settings-section')!).append(sharingMount);
+  (isPet ? document.body : $('runtime-screen').closest('.settings-section')!).append(sharingMount);
   screenSharingOptions = new ScreenSharingOptions(sharingMount, patch => {
     void window.desktop.setVisionOptions(patch).then(applyVisionRuntime, error => {
       notify(String(error), true); screenSharingOptions?.update({ ...visionRuntime, ...runtime });
@@ -161,6 +160,8 @@ export function applyRuntime(next: RuntimeState): void {
   }
   const active = [next.voiceInput ? uiText('语音输入') : '', next.screenSharing ? uiText('屏幕共享') : '', next.cameraSharing ? uiText(next.cameraImages ? (next.cameraLocal ? '摄像头发图片 + 姿势识别' : '摄像头发图片') : '摄像头感知') : ''].filter(Boolean);
   text('privacy-indicator', active.length ? uiTemplate`${active.join(' · ')}已开启` : uiText('输入与共享已关闭'));
+  const senseDot = $<HTMLElement>('header-sense-dot'); // I-264: the header shows a small dot while anything is shared; the words are in the 「…」 menu and on the home 感知 card
+  if (senseDot) { const line = active.length ? uiTemplate`${active.join(' · ')}已开启` : uiText('输入与共享已关闭'); senseDot.hidden = active.length === 0; senseDot.title = line; senseDot.ariaLabel = line; }
   text('privacy-state', next.screenSharing ? uiText('屏幕共享已开启 · 平时只知道你大概在做什么，叫她看才看清楚') : next.cameraImages ? uiText('摄像头发图片已开启 · 平时发消息不附图，叫她看时发清楚的一张') : next.cameraSharing ? uiText('摄像头感知开启中 · 画面只在本机处理，不保存、不上传') : uiText('屏幕与摄像头：共享关闭'));
 }
 export function applyVisionRuntime(state: VisionRuntimeState): void {

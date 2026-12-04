@@ -28,14 +28,14 @@ test('the stylesheet lights the dot of every sense button in the bar and the str
   assert.match(css, /\.ub-sense-dots\s*\{[^}]*pointer-events:none/, 'the small icons cannot be clicked (click-through passes them)');
 });
 
-test('refreshSenseStrip is idempotent and tolerates a window without the strip (switches off)', () => {
+test('refreshSenseStrip is idempotent and tolerates a window without the strip', () => {
   const nodes = new Map<string, { attrs: Record<string, string>; innerHTML: string }>();
   const doc = { getElementById: (id: string) => { const node = nodes.get(id); return node ? { getAttribute: (name: string) => node.attrs[name] ?? null, setAttribute: (name: string, value: string) => { node.attrs[name] = value; }, removeAttribute: (name: string) => { delete node.attrs[name]; }, get innerHTML() { return node.innerHTML; }, set innerHTML(value: string) { node.innerHTML = value; } } : null; } };
-  assert.deepEqual(Object.values(refreshSenseStrip(doc, { more: true })).filter(Boolean), []);
+  assert.deepEqual(Object.values(refreshSenseStrip(doc)).filter(Boolean), []);
   nodes.set('ub-sense-dots', { attrs: {}, innerHTML: '' }); nodes.set('pet-camera-sharing', { attrs: { 'aria-pressed': 'true' }, innerHTML: '' });
-  refreshSenseStrip(doc, { more: false });
+  refreshSenseStrip(doc);
   const first = nodes.get('ub-sense-dots')!.innerHTML;
   assert.match(first, /data-sense="pet-camera-sharing"/);
-  refreshSenseStrip(doc, { more: false });
+  refreshSenseStrip(doc);
   assert.equal(nodes.get('ub-sense-dots')!.innerHTML, first);
 });

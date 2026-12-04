@@ -37,8 +37,19 @@ interface VoiceAppGroup {
   long?: boolean;
   /** I-197: the last leg was dropped for an add-on; the next one carries the add-on line instead of R33's merge line. */
   addOn?: boolean;
+  /** 2026-12-01: what her archive's windows put in front of this utterance's user message (ports.longChatCurrent, windowLead); its first leg is sent with it. */
+  lead?: string;
+  /** The first leg went out (with `lead`); the next legs add only their own sentences. */
+  led?: boolean;
 }
 
+
+/** 2026-12-01: what her window writes in front of `text` as this utterance's user message (VoiceChatHostPorts.longChatCurrent); '' when nothing or unknown. */
+export function windowLead(ports: Pick<VoiceChatHostPorts, 'longChatCurrent'>, groupId: string, text: string): string {
+  let written: string | null | undefined = null;
+  try { written = ports.longChatCurrent?.(groupId, text); } catch { written = null; }
+  return typeof written === 'string' && text && written.endsWith(text) ? written.slice(0, -text.length) : '';
+}
 
 /** The fault event for a capture: only a recognizer failure carries its sanitized, capture-bound diagnostic. */
 export function voiceFaultEvent(capture: Pick<VoiceAppCapture, 'asrFailure' | 'asrCategory'>, stage: string): Extract<VoiceConversationPayload, { type: 'fault' }> {
@@ -156,7 +167,7 @@ export class VoiceChatHost {
         // arrive, so that message stays on the warm process. Only a complete utterance: after a partial one the
         // chat shows sentences Claude never received, and the next message must open a fresh session instead.
         if (value.status === 'complete' && this.current(group.capture))
-          try { ports.claude.regroup?.(group.answered.map(leg => leg.replyId), shown); } catch { /* Then it simply reopens. */ }
+          try { ports.claude.regroup?.(group.answered.map(leg => leg.replyId), group.lead ? [{ role: 'user', content: group.lead + shown[0].content }, ...shown.slice(1)] : shown); } catch { /* Then it simply reopens. */ } // 2026-12-01: as her window will read it
         const effect = group.turn.extend(value.canonicalUserText).then(() => group.turn.settle(value)).then(() => {
           if (!this.current(group.capture)) return;
           this.event(group.capture, { type: 'continuation', groupId: value.groupId, replyId: group.replyId,
@@ -335,6 +346,7 @@ export class VoiceChatHost {
           ? structuredClone(history.messages) : [];
         group = { turn: created, capture, text: '', replyId: leg.replyId, allowSpeech: false, messages,
           base: structuredClone(messages), answered: [], ...(long ? { long: true } : {}) };
+        if (long) group.lead = windowLead(this.ports, leg.groupId, leg.canonicalUserText); // 2026-12-01: read with the window (docs/claude/2026-12-01-call-cold-turns.md)
         this.groups.set(leg.groupId, group);
         await this.ports.ambient()?.acceptUserTurn(leg.groupId, leg.canonicalUserText);
         try { callNote = this.ports.turnNote?.() ?? ''; } catch { callNote = ''; }
@@ -375,7 +387,8 @@ export class VoiceChatHost {
         still: () => segment.glanceStill!(), past: (now: boolean) => segment.pastNote!(now) } : undefined;
       // I-134: a window from her archive is already bounded by its own knobs; only the leg itself goes through the request's checks.
       const checked = validateChatRequest({ id: leg.replyId,
-        messages: active.long ? [{ role: 'user', content: leg.inputText }] : [...active.messages, { role: 'user', content: leg.inputText }], attachments: [] });
+        messages: active.long ? [{ role: 'user', content: (active.led ? '' : active.lead ?? '') + leg.inputText }] : [...active.messages, { role: 'user', content: leg.inputText }], attachments: [] });
+      active.led = true;
       const request = active.long ? { ...checked, messages: [...active.messages, checked.messages.at(-1)!] } : checked;
       this.event(capture, { type: 'continuation', groupId: leg.groupId, replyId: leg.replyId,
         state: leg.merged ? 'merged' : leg.kind === 'continuation' ? 'continuation' : 'request' });
@@ -395,6 +408,7 @@ export class VoiceChatHost {
         // (kept below once it has finished) is what the session records of its reply, so a cut draft does not reopen it.
         session: { key: capture.scope, basePersona: capture.settings.persona, get persona() { return live.withCurrentRecall(persona()); }, messages: request.messages, language,
           shown: () => active.answered.find(answer => answer.replyId === leg.replyId)?.text ?? null,
+          ...(callNote ? { cutTold: true } : {}), // 2026-12-01: this leg tells her where her last reply was cut, so a warm process may take her history's cut form
           ...(relaxed ? { relaxed, ...(onceLine ? { onceLines: () => [onceLine] } : {}) } : {}) },
       }, controller.signal, (type, text) => { if (type === 'delta') beatsIn('delta', text); }, {
         started: supersede => {
@@ -406,7 +420,7 @@ export class VoiceChatHost {
       this.merges.delete(leg.replyId);
       if (!controller.signal.aborted) beats.end((_type, rest) => live.push(rest)); // what the filter held for a marker that never closed
       controller.signal.throwIfAborted(); if (!this.current(capture)) throw Error('语音上下文已改变。');
-      const before = request.messages.slice(0, -1), user: ChatMessage = { role: 'user', content: leg.inputText };
+      const before = request.messages.slice(0, -1), user: ChatMessage = { role: 'user', content: request.messages.at(-1)!.content }; // as written (2026-12-01: with the lead)
       // I-197: an add-on came before her voice started: this leg is dropped (never read, kept on screen or archived), the next one answers both.
       let drop = outcome.superseded && held() && await addOn!.hold(leg.replyId, controller.signal, false) === 'add-on';
       if (outcome.superseded && !drop) {

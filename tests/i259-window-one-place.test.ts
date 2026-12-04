@@ -11,7 +11,7 @@ import { FOLDED_PARTS } from '../src/stage/window-controls/fold-all';
 import { SENSING_CONTROLS } from '../src/stage/window-controls/registry';
 
 test('the call\'s green point is not drawn twice: with the strip on it is hidden, the microphone has its own small icon and the 「更多」 dot', t => {
-  assert.match(css, /body\.ub-sense \.voice-call-dot\s*\{\s*display:none !important/, 'hidden only under the strip\'s own body class: with the switch off the old point is as it was');
+  assert.match(css, /body\.pet-mode \.voice-call-dot\s*\{\s*display:none !important/, 'hidden only under the strip\'s own body class: with the switch off the old point is as it was');
   assert.ok(FOLDED_PARTS.includes('.voice-call-dot'), 'and still part of what folding hides');
   const w = smallWindow(t);
   w.ui.applyRuntime({ ...RUNTIME, voiceInput: true }); // a call turns the microphone on

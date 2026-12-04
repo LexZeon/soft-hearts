@@ -36,6 +36,7 @@ export async function startMoodCompanion(): Promise<void> {
     },
     onSnack: (file, sessionId) => { void feedSnacks?.send(file, sessionId); },
     pull: isPet ? { stage, send: report => { void window.desktop.petTouch(report).catch(() => {}); } } : undefined, // I-136 5a 拉她
+    pinchStrength: () => stage.getPinchStrength(), // I-256: how far the held cheek went, with the pinch's release
     onError: message => notify(message, true),
   });
   await moodCompanion.init();

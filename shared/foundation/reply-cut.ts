@@ -74,6 +74,13 @@ export function cutMarkerText(cut: CutRecord, language: CardLanguage | null | un
   return language === 'en' ? `(${text})` : `（${text}）`; // ui-zh-ok: the marker's brackets
 }
 
+/** Every marker cutMarkerText can make (both languages, every cause and place): what a warm Claude session recognises as the app's line. */
+const MARKER_TEXTS: ReadonlySet<string> = new Set([
+  ...Object.values(MARKERS['zh-CN']).flat().map(text => `（${text}）`), // ui-zh-ok: the marker's brackets
+  ...Object.values(MARKERS.en).flat().map(text => `(${text})`)]);
+/** 2026-12-01 (docs/claude/2026-12-01-call-cold-turns.md): `line` (trimmed) is exactly one of the app's cut markers, never anything she wrote around it. */
+export function isCutMarkerText(line: string): boolean { return typeof line === 'string' && MARKER_TEXTS.has(line.trim()); }
+
 /**
  * Her reply with the marker on its own line at the cut point: how her history reads it, so later turns know which part was heard. The
  * reply's own text is unchanged (the archive keeps it whole); nothing is inserted into an empty reply.

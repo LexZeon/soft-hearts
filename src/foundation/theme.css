@@ -1,0 +1,142 @@
+/* The one colour system of the app (I-264 A, direction B 「清雾」; how to use it: docs/ui/design-system.md).
+   Every window loads this file first (the <link> in its html page); everything else uses the tokens, never a literal colour
+   (tests/ui-theme-scan.test.ts). Light is the default; dark applies when the system is dark, or when <html data-theme="dark">.
+   The host sets Electron's nativeTheme.themeSource from the 「外观」 setting, so `prefers-color-scheme` already is the user's choice in
+   every window; data-theme (src/foundation/theme.ts) says it again where the settings are known. The two dark blocks must stay equal, and
+   shared/foundation/theme-tokens.ts (what the host draws its own small pages with) must say the same: tests/ui-theme.test.ts. */
+:root {
+  color-scheme: light;
+  /* surfaces */
+  --sh-bg: #F5F6FA;
+  --sh-surface: #FFFFFF;
+  --sh-raise: #ECEEF5;
+  --sh-line: #DADEEA;
+  /* words */
+  --sh-text: #232738;
+  --sh-muted: #656B82;
+  /* accent (rose): primary actions, the selected item, she is speaking */
+  --sh-accent: #B93A47;
+  --sh-on-accent: #FFFFFF;
+  /* the icon's own colour: icon and decoration only */
+  --sh-heart: #DC6670;
+  /* sense (teal): the camera, the microphone, the screen or the sound is on. A privacy signal; never used for anything else */
+  --sh-sense: #187A6A;
+  --sh-on-sense: #FFFFFF;
+  /* which sense, where four are told apart by colour alone (full-screen Unbound's dots): all cool, none near the rose */
+  --sh-sense-camera: #187A6A;
+  --sh-sense-microphone: #4C7A12;
+  --sh-sense-screen: #2C6BA0;
+  --sh-sense-audio: #6A4FB0;
+  /* status */
+  --sh-ok: #2F6E1E;
+  --sh-warn: #765A00;
+  --sh-on-warn: #FFFFFF;
+  --sh-danger: #A33B00;
+  --sh-on-danger: #FFFFFF;
+  /* the track of a switch that is off, and other bare controls (3:1 on a surface) */
+  --sh-control: #858BA3;
+  --sh-shade: rgba(35, 39, 56, 0.16);
+  --sh-scrim: rgba(35, 39, 56, 0.42);
+  /* how much of the colour goes into its soft background */
+  --sh-soft: 10%;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --sh-bg: #14161F;
+    --sh-surface: #1D202C;
+    --sh-raise: #272B3A;
+    --sh-line: #363B4D;
+    --sh-text: #ECEEF8;
+    --sh-muted: #A1A7BF;
+    --sh-accent: #F08C95;
+    --sh-on-accent: #2A0D12;
+    --sh-heart: #DC6670;
+    --sh-sense: #6FCDB9;
+    --sh-on-sense: #06231D;
+    --sh-sense-camera: #6FCDB9;
+    --sh-sense-microphone: #A9D26A;
+    --sh-sense-screen: #7FB6E8;
+    --sh-sense-audio: #B7A2F0;
+    --sh-ok: #9CCB7B;
+    --sh-warn: #E8C86C;
+    --sh-on-warn: #2C2200;
+    --sh-danger: #FF9466;
+    --sh-on-danger: #2E1000;
+    --sh-control: #7B819B;
+    --sh-shade: rgba(0, 0, 0, 0.45);
+    --sh-scrim: rgba(8, 9, 14, 0.62);
+    --sh-soft: 14%;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --sh-bg: #14161F;
+  --sh-surface: #1D202C;
+  --sh-raise: #272B3A;
+  --sh-line: #363B4D;
+  --sh-text: #ECEEF8;
+  --sh-muted: #A1A7BF;
+  --sh-accent: #F08C95;
+  --sh-on-accent: #2A0D12;
+  --sh-heart: #DC6670;
+  --sh-sense: #6FCDB9;
+  --sh-on-sense: #06231D;
+  --sh-sense-camera: #6FCDB9;
+  --sh-sense-microphone: #A9D26A;
+  --sh-sense-screen: #7FB6E8;
+  --sh-sense-audio: #B7A2F0;
+  --sh-ok: #9CCB7B;
+  --sh-warn: #E8C86C;
+  --sh-on-warn: #2C2200;
+  --sh-danger: #FF9466;
+  --sh-on-danger: #2E1000;
+  --sh-control: #7B819B;
+  --sh-shade: rgba(0, 0, 0, 0.45);
+  --sh-scrim: rgba(8, 9, 14, 0.62);
+  --sh-soft: 14%;
+}
+/* The same in both themes: made from the colours above (a var() is read where it is used, so these follow the theme). */
+:root {
+  --sh-accent-soft: color-mix(in srgb, var(--sh-accent) 14%, var(--sh-surface));
+  --sh-sense-soft: color-mix(in srgb, var(--sh-sense) var(--sh-soft), var(--sh-surface));
+  --sh-ok-soft: color-mix(in srgb, var(--sh-ok) var(--sh-soft), var(--sh-surface));
+  --sh-warn-soft: color-mix(in srgb, var(--sh-warn) var(--sh-soft), var(--sh-surface));
+  --sh-danger-soft: color-mix(in srgb, var(--sh-danger) var(--sh-soft), var(--sh-surface));
+  --sh-accent-hover: color-mix(in srgb, var(--sh-accent) 88%, var(--sh-text));
+  --sh-accent-line: color-mix(in srgb, var(--sh-accent) 45%, var(--sh-line));
+  --sh-sense-line: color-mix(in srgb, var(--sh-sense) 45%, var(--sh-line));
+  --sh-ok-line: color-mix(in srgb, var(--sh-ok) 40%, var(--sh-line));
+  --sh-warn-line: color-mix(in srgb, var(--sh-warn) 40%, var(--sh-line));
+  --sh-danger-line: color-mix(in srgb, var(--sh-danger) 40%, var(--sh-line));
+  --sh-line-strong: color-mix(in srgb, var(--sh-muted) 45%, var(--sh-line));
+  --sh-accent-veil: color-mix(in srgb, var(--sh-accent) 22%, transparent);
+  --sh-field: var(--sh-bg);
+  --sh-tint: color-mix(in srgb, var(--sh-text) 4%, transparent);
+  --sh-hover: color-mix(in srgb, var(--sh-text) 8%, transparent);
+  --sh-hover-solid: color-mix(in srgb, var(--sh-text) 8%, var(--sh-raise));
+  /* what words sit on when the window itself is transparent: opaque enough over any wallpaper */
+  --sh-overlay: color-mix(in srgb, var(--sh-surface) 96%, transparent);
+  --sh-shadow-s: 0 2px 8px var(--sh-shade);
+  --sh-shadow: 0 6px 24px var(--sh-shade);
+  --sh-shadow-l: 0 16px 60px var(--sh-shade);
+  --sh-radius-s: 8px;
+  --sh-radius-m: 12px;
+  --sh-radius-l: 16px;
+  --sh-radius-pill: 999px;
+  --sh-space-1: 4px;
+  --sh-space-2: 8px;
+  --sh-space-3: 12px;
+  --sh-space-4: 16px;
+  --sh-space-5: 24px;
+  --sh-space-6: 32px;
+  /* the names used before the tokens */
+  --panel: var(--sh-surface);
+  --muted: var(--sh-muted);
+  --line: var(--sh-line);
+  --border: var(--sh-line);
+  --border-color: var(--sh-line);
+  --input: var(--sh-field);
+  --accent: var(--sh-accent);
+  --text: var(--sh-text);
+}

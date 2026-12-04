@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { _electron as electron } from 'playwright';
 import { createClaudeIsolation } from './lib/claude-smoke-fixture.mjs';
 import { closeElectron } from './lib/electron-cleanup.mjs';
+import { petControl, foldAll, closeMoreMenu } from './lib/ui-drive.mjs'; // no-pet-ok: an existing element id or the script variable of the companion window
 
 const workspace = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const out = path.join(workspace, '.local/crown-reach-probe');
@@ -38,7 +39,7 @@ try {
     const bar = document.getElementById('pet-toolbar').getBoundingClientRect();
     const rect = document.querySelector('#stage').getBoundingClientRect();
     return { crown: { x: rect.left + region.x, y: rect.top + region.y, halfHeight: Math.hypot(region.axisYX, region.axisYY), halfWidth: Math.hypot(region.axisXX, region.axisXY) },
-      toolbar: { left: bar.left, top: bar.top, right: bar.right, bottom: bar.bottom }, collapsed: document.getElementById('pet-toolbar').classList.contains('is-collapsed'),
+      toolbar: { left: bar.left, top: bar.top, right: bar.right, bottom: bar.bottom }, collapsed: document.body.classList.contains('ub-folded'),
       viewport: { width: innerWidth, height: innerHeight } };
   });
   const round = value => Math.round(value * 10) / 10;
@@ -58,11 +59,18 @@ try {
     await pet.mouse.move(g.crown.x - 60, g.crown.y + 260); await sleep(1500);
   };
   // A real click: hover reveals the faded toolbar, then the button itself is clicked.
+  // I-264: the old ">" fold key is 「收起这排按钮」 in the 「更多」 panel now (a click on her unfolds), and the camera key is in the 「更多」 panel too.
   const clickToolbar = async id => {
-    const box = await pet.locator(`#${id}`).boundingBox();
+    if (id === 'pet-toolbar-toggle') { // no-pet-ok: an existing element id or the script variable of the companion window
+      if ((await geometry()).collapsed) { const her = await pet.locator('#stage').boundingBox(); await pet.mouse.click(her.x + her.width / 2, her.y + her.height / 2); await sleep(400); await closeMoreMenu(pet).catch(() => {}); return; } // no-pet-ok: an existing element id or the script variable of the companion window
+      await foldAll(pet); await sleep(400); return; // no-pet-ok: an existing element id or the script variable of the companion window
+    }
+    const button = await petControl(pet, id); // no-pet-ok: an existing element id or the script variable of the companion window
+    const box = await button.boundingBox();
     if (!box) throw Error(`${id} has no box`);
     await pet.mouse.move(box.x + box.width / 2, box.y + box.height / 2); await sleep(350);
     await pet.mouse.click(box.x + box.width / 2, box.y + box.height / 2); await sleep(300);
+    await closeMoreMenu(pet).catch(() => {}); // no-pet-ok: an existing element id or the script variable of the companion window
   };
   console.log('camera', JSON.stringify((await controls.evaluate(() => window.desktop.getSettings())).camera));
   await tryCrown('expanded-toolbar');

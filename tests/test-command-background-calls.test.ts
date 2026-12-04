@@ -11,7 +11,7 @@
  */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createRequire, syncBuiltinESMExports } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
@@ -123,6 +123,7 @@ async function assemble(t: TestContext) {
   const directory = await mkdtemp(path.join(os.tmpdir(), 'soft-p1b-calls-'));
   const placeholder = path.join(directory, 'claude-placeholder.exe');
   await writeFile(placeholder, 'not a program\n');
+  await chmod(placeholder, 0o755); // discovery wants the execute bit off Windows (macOS, I-272); never run: the guard refuses it
   const previousClaudePath = process.env.CLAUDE_PATH;
   process.env.CLAUDE_PATH = placeholder;
   const guard = installSpawnGuard(placeholder);

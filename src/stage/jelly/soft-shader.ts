@@ -7,11 +7,13 @@
  * regions, each `offset[r] · mask · (1 - |position - centre[r]| / radius[r])^falloff[r]`, measured on the bind-pose position. When
  * the weights of a vertex's regions add up to more than 1 they are averaged, so no vertex moves further than the largest offset.
  *
- * The patch wraps the material's own onBeforeCompile and cache key and keeps them; unpatch() puts them back exactly. A wrapper
+ * The patch is one stage of the material's compile hook (src/stage/deform/material-hook.ts owns the hook and the key; the soft layer is the
+ * other stage); the jelly alone installs exactly the wrapper below, and unpatch() puts the material's own back exactly. A wrapper
  * captured by someone else meanwhile (the blush and tears layers clone materials and call the original's hook) turns itself
  * transparent once the patch is gone (`live` false), so after "off" no program carries the jelly code.
  */
 import { Vector2, Vector3, type Material, type WebGLProgramParametersWithUniforms, type WebGLRenderer } from 'three';
+import { STAGE_ORDER, addMaterialStage, removeMaterialStage, type MaterialStage } from '../deform/material-hook';
 import { MAX_SOFT_REGIONS, SLOTS } from './soft-regions';
 
 export const JELLY_REGION_ATTRIBUTE = 'shJellyRegion';
@@ -51,7 +53,8 @@ uniform vec3 shJellyCenter[${MAX_SOFT_REGIONS}];
 uniform vec3 shJellyOffset[${MAX_SOFT_REGIONS}];
 uniform vec2 shJellyShape[${MAX_SOFT_REGIONS}];
 `;
-const BODY = `
+/** The jelly's own move, right after skinning (the soft layer's stage reads where it ends: ../deform/deform-shader.ts). */
+export const JELLY_BODY = `
 {
   vec3 shJellyMove = vec3(0.0);
   float shJellySum = 0.0;
@@ -75,17 +78,10 @@ export function injectJelly(vertexShader: string): string | null {
   if (vertexShader.includes(MARK)) return vertexShader;
   if (!vertexShader.includes('#include <skinning_vertex>') || !vertexShader.includes('#include <common>')) return null;
   return vertexShader.replace('#include <common>', `#include <common>\n${DECLARATIONS}`)
-    .replace('#include <skinning_vertex>', `#include <skinning_vertex>\n${BODY}`);
+    .replace('#include <skinning_vertex>', `#include <skinning_vertex>\n${JELLY_BODY}`);
 }
 
-interface Patched {
-  material: Material;
-  onBeforeCompile: Material['onBeforeCompile'];
-  customProgramCacheKey: Material['customProgramCacheKey'];
-  /** True when this material's own key/hook were set as own properties before the patch (else they came from the prototype). */
-  ownHook: boolean;
-  ownKey: boolean;
-}
+interface Patched { material: Material; stage: MaterialStage }
 
 export class JellyMaterialPatch {
   private readonly patched: Patched[] = [];
@@ -110,12 +106,7 @@ export class JellyMaterialPatch {
   /** Puts every patched material's own hook and key back; programs rebuild without the jelly code. */
   unpatch(): void {
     this.state.live = false;
-    for (const entry of this.patched) {
-      const target = entry.material as unknown as Record<string, unknown>;
-      if (entry.ownHook) target.onBeforeCompile = entry.onBeforeCompile; else delete target.onBeforeCompile;
-      if (entry.ownKey) target.customProgramCacheKey = entry.customProgramCacheKey; else delete target.customProgramCacheKey;
-      entry.material.needsUpdate = true;
-    }
+    for (const { material, stage } of this.patched) removeMaterialStage(material, stage);
     this.patched.length = 0;
   }
 
@@ -123,22 +114,22 @@ export class JellyMaterialPatch {
 
   private patch(material: Material): void {
     const state = this.state, uniforms = this.uniforms, self = this;
-    const entry: Patched = { material, onBeforeCompile: material.onBeforeCompile, customProgramCacheKey: material.customProgramCacheKey,
-      ownHook: Object.hasOwn(material, 'onBeforeCompile'), ownKey: Object.hasOwn(material, 'customProgramCacheKey') };
-    const previousHook = entry.onBeforeCompile, previousKey = entry.customProgramCacheKey;
-    material.onBeforeCompile = function (this: Material, shader: WebGLProgramParametersWithUniforms, renderer: WebGLRenderer) {
-      previousHook.call(this, shader, renderer);
-      if (!state.live) return;
-      const changed = injectJelly(shader.vertexShader);
-      if (changed === null) { self.unsupported++; return; }
-      Object.assign(shader.uniforms, uniforms);
-      shader.vertexShader = changed;
+    const stage: MaterialStage = {
+      order: STAGE_ORDER.jelly,
+      hook: previousHook => function (this: Material, shader: WebGLProgramParametersWithUniforms, renderer: WebGLRenderer) {
+        previousHook.call(this, shader, renderer);
+        if (!state.live) return;
+        const changed = injectJelly(shader.vertexShader);
+        if (changed === null) { self.unsupported++; return; }
+        Object.assign(shader.uniforms, uniforms);
+        shader.vertexShader = changed;
+      },
+      key: previousKey => function (this: Material) {
+        const base = previousKey.call(this);
+        return state.live ? `${base}:soft-hearts-jelly-v1` : base;
+      },
     };
-    material.customProgramCacheKey = function (this: Material) {
-      const base = previousKey.call(this);
-      return state.live ? `${base}:soft-hearts-jelly-v1` : base;
-    };
-    material.needsUpdate = true;
-    this.patched.push(entry);
+    this.patched.push({ material, stage });
+    addMaterialStage(material, stage);
   }
 }

@@ -14,6 +14,7 @@ import { atomicWriteFile, type AtomicFileWriter } from '../foundation/atomic-fil
 import { KeptFields, splitUnknownFields, type KnownFields } from '../foundation/unknown-fields';
 import { UNREADABLE_SETTINGS_SAVE_REFUSED, unreadableSettingsName, type UnreadableSettings } from './unreadable-settings';
 
+import { headRhythmOf } from "../foundation/head-rhythm";
 import { KEY_SENTINEL } from "./key-sentinel";
 import { validateSettingsSave } from "./save-form";
 export { KEY_SENTINEL };
@@ -37,7 +38,7 @@ export const SETTINGS_KNOWN_FIELDS: KnownFields = {
   tts: { provider: true, apiHost: true, region: true, model: true, voice: true, instruction: true, emotion: true, rate: true,
     apiKey: true, introduced: true, styleBindings: true, fishApiKey: true, fishVoiceId: true, fishMonthlyCapUsd: true },
   agent: { workingDirectory: true, model: true, writable: true },
-  innerLoop: true, proactiveTalk: true, selfLook: true, experienceJournal: true, crisisRegion: true,
+  innerLoop: true, proactiveTalk: true, selfLook: true, experienceJournal: true, crisisRegion: true, appearance: true, headRhythm: true,
   apiKeyEncrypted: true, voiceInputApiKeyEncrypted: true, ttsApiKeyEncrypted: true, ttsFishApiKeyEncrypted: true,
   // Retired: the oldest profiles' persona, read once into the first card (electron/cards/gene-preinstalled-card.ts).
   systemPrompt: true,
@@ -59,6 +60,7 @@ export interface SecretStorage {
 }
 export const publicSettings = (settings: AppSettings): AppSettings => ({
   ...structuredClone(settings),
+  headRhythm: headRhythmOf(settings), // I-269: what is in force (the channel's default while nothing is chosen)
   ...(settings.voiceInput
     ? {
         voiceInput: {

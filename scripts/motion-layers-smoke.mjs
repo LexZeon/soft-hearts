@@ -1,3 +1,4 @@
+import { closeElectron } from "./lib/electron-cleanup.mjs";
 import assert from "node:assert/strict";
 import { navigateControlPage } from "./lib/control-navigation.mjs";
 import { createClaudeIsolation } from "./lib/claude-smoke-fixture.mjs";
@@ -340,7 +341,7 @@ try {
   const persisted = await settings();
   const persistedNames = assetNames(persisted);
   remoteHistory.push(...await remoteAttempts());
-  await instance.close();
+  if (!(await closeElectron(instance)).closed) throw new Error('the app did not close for the restart');
   instance = undefined;
   await launch();
   await bothPlaying();
@@ -440,5 +441,5 @@ try {
   throw failure;
 } finally {
   try { await writeFile(path.join(output, "report.json"), redactExternal(JSON.stringify(report ?? { status: "FAILED", phase, errors }, null, 2)) + "\n"); }
-  finally { if (instance) await instance.close(); }
+  finally { const shut = await closeElectron(instance); if (!shut.closed) { process.exitCode = 1; console.error(`close: ${shut.error}`); } }
 }

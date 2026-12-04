@@ -103,17 +103,68 @@ export function setupPlan({ platform, arch, nodeVersion, packageManager, args })
   platformTarget(platform, arch);
   if (platform === 'win32') throw new Error('On Windows use scripts/setup.ps1 under the current permitted policy. This entry cannot replace a refused PowerShell operation.');
   checkNode(nodeVersion);
-  if (args.some(arg => !['--check-only', '--no-launch'].includes(arg))) throw new Error('Usage: node scripts/setup.mjs [--check-only] [--no-launch]');
+  if (args.length > 1 || args.some(arg => !['--check-only', '--no-launch', '--start'].includes(arg))) throw new Error('Usage: node scripts/setup.mjs [--check-only | --no-launch | --start]');
   const version = pinnedPnpm(packageManager);
   if (args.includes('--check-only')) return { version, commands: [], launch: false };
+  // A later start (I-272, macOS): the built app as it is, nothing installed or built.
+  if (args.includes('--start')) return { version, commands: [], launch: true };
+  // As scripts/setup.ps1: install, prepare Electron, type check (a warning only: an error must not keep her from starting), build.
   return {
     version,
     commands: [
       ['install', '--frozen-lockfile'],
-      ['run', 'build'],
+      ['run', 'build:app'],
     ],
+    typecheck: ['run', 'typecheck'],
     launch: !args.includes('--no-launch'),
   };
+}
+
+// A parent Claude Code session's variables (docs/claude/2026-11-25-claude-env-from-session.md): the same lists as
+// shared/brain/claude-session-env.ts and scripts/setup.ps1 (tests/setup-platform.test.mjs compares them). Started from inside a
+// session (a marker is set), the programs setup starts for the user (the app, "claude auth status") get neither that session's
+// own CLAUDE* variables nor its endpoint and credential plumbing; the user's own choices (CLAUDE_USER_VARIABLES) stay. Without a
+// marker nothing is removed. Names only: no value is ever printed.
+export const CLAUDE_SESSION_MARKERS = Object.freeze(['CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT', 'CLAUDE_CODE_SSE_PORT', 'CLAUDE_CODE_SESSION_ID',
+  'CLAUDE_CODE_HOST_SESSION_ID', 'CLAUDE_CODE_EXECPATH', 'CLAUDE_CODE_CHILD_SESSION', 'CLAUDE_CODE_DESKTOP_APP_VERSION', 'CLAUDE_AGENT_SDK_VERSION']);
+export const CLAUDE_SESSION_PLUMBING = Object.freeze(['ANTHROPIC_BASE_URL', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_API_KEY', 'ANTHROPIC_CUSTOM_HEADERS',
+  'ANTHROPIC_BEDROCK_BASE_URL', 'ANTHROPIC_VERTEX_BASE_URL', 'ANTHROPIC_FOUNDRY_BASE_URL', 'ANTHROPIC_FOUNDRY_API_KEY',
+  'ANTHROPIC_UNIX_SOCKET', 'CLAUDE_CODE_OAUTH_TOKEN']);
+export const CLAUDE_USER_VARIABLES = Object.freeze(['CLAUDE_PATH', 'CLAUDE_CONFIG_DIR', 'CLAUDE_CODE_GIT_BASH_PATH', 'CLAUDE_CODE_USE_BEDROCK',
+  'CLAUDE_CODE_USE_VERTEX', 'CLAUDE_CODE_USE_FOUNDRY', 'CLAUDE_CODE_SKIP_BEDROCK_AUTH', 'CLAUDE_CODE_SKIP_VERTEX_AUTH', 'CLAUDE_CODE_SKIP_FOUNDRY_AUTH']);
+
+/** The variable names to leave out of a child started from setup (sorted); none when no marker is set. */
+export function claudeSessionVariables(env) {
+  const names = Object.keys(env);
+  if (!names.some(name => CLAUDE_SESSION_MARKERS.includes(name.toUpperCase()) && String(env[name] ?? '').trim() !== '')) return [];
+  return [...new Set(names.filter(name => {
+    const upper = name.toUpperCase();
+    const plumbing = CLAUDE_SESSION_PLUMBING.includes(upper) || /^ANTHROPIC_[A-Z0-9_]*(?:_URL|_TOKEN|_KEY|_HEADERS|_SOCKET)$/.test(upper);
+    return plumbing || (upper.startsWith('CLAUDE') && !CLAUDE_USER_VARIABLES.includes(upper));
+  }))].sort();
+}
+
+/** A copy of `env` without those variables, and their names (for one line of output). The given object is not changed. */
+export function withoutClaudeSession(env) {
+  const dropped = claudeSessionVariables(env);
+  const child = { ...env };
+  for (const name of dropped) delete child[name];
+  return { env: child, dropped };
+}
+
+// Read-only, as setup.ps1's Test-ClaudeLogin: asks the official CLI whether it is signed in (`claude auth status`, JSON) without a
+// parent session's variables. true / false, or null when it cannot tell. Never prints account details or touches credentials.
+export function claudeLoggedIn(file, env, run = defaultStatusRunner) {
+  return run(file, withoutClaudeSession(env).env).then(
+    out => { try { return Boolean(JSON.parse(String(out)).loggedIn); } catch { return null; } },
+    () => null,
+  );
+}
+function defaultStatusRunner(file, env) {
+  return new Promise((resolve, reject) => {
+    execFile(file, ['auth', 'status'], { timeout: 15000, windowsHide: true, env: { ...env, NO_COLOR: '1', DISABLE_AUTOUPDATER: '1' } },
+      (error, stdout) => stdout ? resolve(stdout) : reject(error ?? new Error('no answer')));
+  });
 }
 
 export function applicationEnvironment(env, nodeExecutable, claudePath) {

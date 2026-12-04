@@ -1179,5 +1179,203 @@
   "tests": [
    "tests/fake-agent-chat.test.ts"
   ]
+ },
+ {
+  "id": "I265-7-journal-any-word",
+  "part": "mood",
+  "file": "shared/mood/journal-entries.ts",
+  "find": " || (v.emoji !== undefined && !isMoodBookEmoji(v.emoji))",
+  "replace": "",
+  "what": "体验记录里能写进目录以外的表情",
+  "tests": [
+   "tests/i265-emoji-by-haiku.test.ts"
+  ]
+ },
+ {
+  "id": "I266-26-journal-any-text",
+  "part": "mood",
+  "file": "shared/mood/journal-entries.ts",
+  "find": "(v.playful !== undefined && (!has(MOOD_BOOK_PLAYFUL, v.playful) || v.emoji === undefined || v.by !== 'tail'))",
+  "replace": "false",
+  "what": "体验记录的\"是不是玩闹\"里能写进别的字",
+  "tests": [
+   "tests/i266-emoji-density.test.ts"
+  ]
+ },
+ {
+  "id": "PS-1-host-takes-raw",
+  "part": "mood",
+  "file": "electron/mood/mood.ts",
+  "find": "const strength = readPinchStrength(input.strength);",
+  "replace": "const strength = (input as { strength?: number }).strength ?? null;",
+  "what": "主机不核捏脸力度（超界值、非数字原样交给她）",
+  "tests": [
+   "tests/pinch-strength.test.ts"
+  ]
+ },
+ {
+  "id": "PS-2-host-strength-leaks",
+  "part": "mood",
+  "file": "electron/mood/mood.ts",
+  "find": "} finally { this.pinchStrength = null; }",
+  "replace": "} finally { /* kept */ }",
+  "what": "捏脸力度留在主机里，下一次捏脸的反应带着上一次的力度",
+  "tests": [
+   "tests/pinch-strength.test.ts"
+  ]
+ },
+ {
+  "id": "PS-3-host-second-report",
+  "part": "mood",
+  "file": "electron/mood/mood.ts",
+  "find": "        s.accepted = true;\n        // I-256: how far the cheek was pulled",
+  "replace": "        // I-256: how far the cheek was pulled",
+  "what": "一次捏脸可以重复奖励（接受后不再标记已接受）",
+  "tests": [
+   "tests/pinch-strength.test.ts"
+  ]
+ },
+ {
+  "id": "PS-4-clamp",
+  "part": "mood",
+  "file": "shared/behaviors/touch-response/strength.ts",
+  "find": "Math.round(Math.min(1, Math.max(0, value)) * 100) / 100",
+  "replace": "Math.round(value * 100) / 100",
+  "what": "捏脸力度不夹在 0～1",
+  "tests": [
+   "tests/pinch-strength.test.ts"
+  ]
+ },
+ {
+  "id": "PS-5-nonfinite",
+  "part": "mood",
+  "file": "shared/behaviors/touch-response/strength.ts",
+  "find": "if (typeof value !== 'number' || !Number.isFinite(value)) return null;",
+  "replace": "if (typeof value !== 'number') return null;",
+  "what": "捏脸力度不是有限数字也收",
+  "tests": [
+   "tests/pinch-strength.test.ts"
+  ]
+ },
+ {
+  "id": "PS-6-brain-repick-twice",
+  "part": "mood",
+  "file": "electron/mood/touch/brain.ts",
+  "find": "const kept = (this.faceMarks.get(view.characterId) ?? []).filter(mark => !(mark.id === previous.face && mark.at === previous.at));",
+  "replace": "const kept = (this.faceMarks.get(view.characterId) ?? []);",
+  "what": "一次捏脸换了几张脸，每张都算「刚露过」",
+  "tests": [
+   "tests/pinch-strength.test.ts"
+  ]
+ },
+ {
+  "id": "PS-8-window-reads-raw",
+  "part": "mood",
+  "file": "src/mood/pinch-report.ts",
+  "find": "try { strength = readPinchStrength(read?.()); } catch { strength = null; }",
+  "replace": "try { strength = read?.() ?? null; } catch { strength = null; }",
+  "what": "小窗的触碰输入不核力度（超界或非数字原样发出）",
+  "tests": [
+   "tests/cheek-pinch-dom.test.ts"
+  ]
+ },
+ {
+  "id": "PS-9-speak-pinch",
+  "part": "mood",
+  "file": "shared/behaviors/touch-response/speak.ts",
+  "find": "(input.kind === 'pull' || input.kind === 'pinch') && finite(input.strength)",
+  "replace": "input.kind === 'pull' && finite(input.strength)",
+  "what": "捏脸的力度不进开口的机会",
+  "tests": [
+   "tests/pinch-strength.test.ts"
+  ]
+ },
+ {
+  "part": "mood",
+  "tests": [
+   "tests/pinch-strength.test.ts"
+  ],
+  "id": "PS-13-drag-still",
+  "file": "shared/stage/pinch-drag.ts",
+  "find": "(distance - PINCH_DRAG.still) / (PINCH_DRAG.full - PINCH_DRAG.still)",
+  "replace": "distance / PINCH_DRAG.full",
+  "what": "手抖、按住不动也算力度（没有 0.04 头宽的死区）"
+ },
+ {
+  "part": "mood",
+  "tests": [
+   "tests/pinch-strength.test.ts"
+  ],
+  "id": "PS-15-stepper-repeat",
+  "file": "src/mood/pinch-steps.ts",
+  "find": "if (step <= this.told) return null;",
+  "replace": "if (step < this.told) return null;",
+  "what": "同一个台阶在一次捏脸里报了又报"
+ },
+ {
+  "part": "mood",
+  "tests": [
+   "tests/pinch-strength.test.ts"
+  ],
+  "id": "PS-16-stepper-stream",
+  "file": "src/mood/pinch-steps.ts",
+  "find": "if (!this.read || !Number.isFinite(now) || now - this.looked < this.everyMs) return null;",
+  "replace": "if (!this.read || !Number.isFinite(now)) return null;",
+  "what": "按住期间不限频，每次都看"
+ },
+ {
+  "part": "mood",
+  "tests": [
+   "tests/pinch-strength.test.ts"
+  ],
+  "id": "PS-17-host-step-repeat",
+  "file": "electron/mood/pinch-step.ts",
+  "find": "(s.stepped ?? 0) >= step",
+  "replace": "(s.stepped ?? 0) > step",
+  "what": "主机对同一个台阶不限次（每个台阶只收一次）"
+ },
+ {
+  "part": "mood",
+  "tests": [
+   "tests/pinch-strength.test.ts"
+  ],
+  "id": "PS-18-host-step-values",
+  "file": "electron/mood/pinch-step.ts",
+  "find": "if (value.step !== 1 && value.step !== 2) throw new Error('捏脸力度台阶不正确。');",
+  "replace": "",
+  "what": "主机收了 1、2 以外的台阶"
+ },
+ {
+  "part": "mood",
+  "tests": [
+   "tests/pinch-strength.test.ts"
+  ],
+  "id": "PS-19-host-step-after-accept",
+  "file": "electron/mood/pinch-step.ts",
+  "find": "s.mode !== 'cheek' || s.accepted || !expressions",
+  "replace": "s.mode !== 'cheek' || !expressions",
+  "what": "捏脸已接受之后还收台阶"
+ },
+ {
+  "part": "mood",
+  "tests": [
+   "tests/pinch-strength.test.ts"
+  ],
+  "id": "PS-20-brain-not-published",
+  "file": "electron/mood/touch/brain.ts",
+  "find": "this.safe(() => this.ports.mood()?.touchFaceChanged(), undefined); // published: the stage eases to it",
+  "replace": "",
+  "what": "她换了脸但没发布，屏幕上的脸不变"
+ },
+ {
+  "part": "mood",
+  "tests": [
+   "tests/pinch-strength.test.ts"
+  ],
+  "id": "PS-21-brain-step-off",
+  "file": "electron/mood/touch/brain.ts",
+  "find": "|| !view.expressions || !face || face.characterId !== characterId) return;\n      this.repickPinch",
+  "replace": "|| !face || face.characterId !== characterId) return;\n      this.repickPinch",
+  "what": "自动表现关着也按台阶换脸"
  }
 ]

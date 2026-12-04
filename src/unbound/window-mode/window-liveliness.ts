@@ -14,6 +14,7 @@ import type { WindowFaceRig } from './window-face-rig';
 import { gazeDebug, flatGazeFrame } from '../../senses';
 import { WindowGaze } from './window-gaze';
 import { WindowProceduralLife, withLife } from './window-proc-life';
+import { WindowHeadRhythm, withHeadRhythm } from './window-head-rhythm';
 import { talkSignal } from '../../../shared/stage';
 import { WindowSleep, type WindowSleepFrame } from './window-sleep';
 import type { WindowGamesFrame } from './window-games';
@@ -46,6 +47,10 @@ export interface WindowLivelyInput {
     show: { clip: string; elapsedMs: number; strength: number } | null; showBlocked: boolean; overlay: ((remember: (bone: Bone) => void) => void) | null } | null;
   /** Batch 6 (row 37, window-music.ts): the nod and the listening look for procedural life, and whether the dance holds her (life gives way). */
   music?: { beat: { headX: number; headZ: number; bodyZ: number } | null; dancing: boolean } | null;
+  /** I-269: one of her own motions, a face shape or a reaction to your pose has her (the stage's motions): the head's rhythm gives way. */
+  performing?: boolean;
+  /** I-269: a picked motion holds her head, her default stand not counted (window-face-rig.ts headPicked); absent: whatever the face says. */
+  headPicked?: boolean;
   /** I-174 item 1: her own small things (window-arbiter.ts): laid over her body's goals; a glance takes the cursor's pull away (she looks at you). */
   ownLife?: WindowLifeOverlay | null;
 }
@@ -53,6 +58,8 @@ export interface WindowLivelyInput {
 export class WindowLiveliness {
   readonly gaze: WindowGaze;
   readonly life = new WindowProceduralLife();
+  /** I-269: the head's rhythm while nothing holds her head (window-head-rhythm.ts). */
+  readonly headRhythm = new WindowHeadRhythm();
   readonly sleep: WindowSleep;
   /** The last frame's sleep (the pace reads whether it is easing). */
   lastSleep: WindowSleepFrame | null = null;
@@ -78,7 +85,11 @@ export class WindowLiveliness {
       camera: input.camera, lift: input.lift, width: input.width, height: input.height, scene: input.scene, preview: input.env.capability?.sleep === true });
     const look = this.gaze.frame(delta, { follow: input.follow, allowed: shown.gaze.allowed, pointer: input.pointer, eyes: input.eyes,
       thinking: input.thinking, speaking, mood: view });
-    const laid = withGames(withSleep(withLife(shown, life, look?.user ?? null), sleep), games), glance = input.ownLife?.look ?? 0;
+    const rhythm = this.headRhythm.frame(delta, body.figure.mesh, { view, lifeOn: this.life.on, temper: this.life.temper, owners: { ...owners, head: input.headPicked ?? owners.head }, adjusting: input.adjusting, pulled: input.pulled,
+      games: input.handHeld || games?.head === true, music: input.music?.dancing === true || !!input.music?.beat, show: !!reactions?.show, performing: input.performing === true, asleep: sleep.performing,
+      activity, ownLife: input.ownLife ?? null, face: shown, talking, pointer: input.follow ? input.pointer : null, eyes: input.eyes,
+      user: look && this.gaze.fresh ? look.user : null, atUser: this.gaze.atUser, eyesShown: body.figure.gazeShown.eyes, headShown: body.figure.gazeShown.head });
+    const laid = withGames(withSleep(withHeadRhythm(withLife(shown, life, look?.user ?? null, rhythm.own), rhythm), sleep), games), glance = input.ownLife?.look ?? 0;
     const goals = glance > 0 ? { ...laid, gaze: { ...laid.gaze, pull: laid.gaze.pull * (1 - Math.min(1, glance)) } } : laid;
     body.figure.setBreath(input.breath * sleep.breath);
     body.frame(delta, { pointer: input.pointer, eyes: input.eyes, follow: input.follow, pat: input.pat, face: goals, aim: look?.aim ?? null,

@@ -19,15 +19,14 @@
  * Units: the scene is in model units (one unit = MMD_UNIT_M meters), so the skinned mesh, its IK and its physics keep the scale
  * they were made for; the camera, her place and her gait are in meters.
  */
-import { AnimationClip, Bone, Box3, Euler, Matrix4, Quaternion, Texture, Vector3, type Material, type SkinnedMesh } from 'three';
+import { AnimationClip, Bone, Box3, Euler, Quaternion, Texture, Vector3, type Material, type SkinnedMesh } from 'three';
 import { MMDLoader } from 'three/examples/jsm/loaders/MMDLoader.js';
 import { LayeredMmdAnimation, type MotionLayerClips } from '../stage/motion-layers';
 import { withKeyframeInterpolation } from '../stage/keyframe-interpolation';
 import { createVmdParser, type VmdDataTransform } from '../foundation/vmd';
 import { createModelLoadingManager } from '../stage/model-loading';
 import { relaxedArmRoll } from '../stage/procedural';
-import { JellyMaterialPatch, StageJelly, StagePull, createJellyUniforms, type LocalModelPhysics, type StagePullHit, type StageView } from '../stage/model-physics';
-import type { ModelPhysicsSettings } from '../../shared/stage';
+import type { DeformToolName, ModelPhysicsSettings } from '../../shared/stage';
 import { MMD_UNIT_M, type Placement } from '../../shared/unbound/world';
 import { BodyDynamics, BreathOscillator, EyeMovement, MOTION_GROUPS, RotationSpring, substeps } from './dynamics';
 import { BodyRig, ContactOwner, type FootReport } from './contact';
@@ -36,7 +35,7 @@ import { VmdStyleFilter } from './style-filter';
 import { IntentLayer } from './intent-layer';
 import { ArmReach } from './arm-reach';
 import type { MorphSlot } from '../../shared/actions';
-import type { MouthBase } from '../../shared/behaviors/part-mix/interface';
+import type { MouthBase, RoundMouth } from '../../shared/behaviors/part-mix/interface';
 import { DEFAULT_GAIT_KNOBS } from './gait';
 import { REST_TARGETS, asksForGaze, type BodySense, type PoseTargets } from './motion/generator';
 import { toHerFrame, type V3 } from './motion/lens-align';
@@ -45,8 +44,9 @@ import { expMap } from './dynamics';
 import { ClipSwitchBridge } from './clip-switch';
 import { figureBone } from './model/figure-bones';
 import { blinkMorph, eyeTurnGain, measureEyeRooms } from './model/eye-turn-gain';
+import { measureEyeAnchors, type EyeAnchor } from './model/eye-anchors';
 import { measureFace } from './model/face-measure'; // I-192: her face for the arrival targets
-import { JellyProgramWarmer } from './jelly-warm'; // step 6: the jelly's programs compiled ahead, not at the first touch
+import { FigureSoft, type LocalModelPhysics, type PinchNow, type StagePullHit, type StageView } from './figure-soft'; // the jelly, 拉她 and the soft layer (I-238)
 import type { FaceGeometry } from '../../shared/unbound/arrival';
 
 /** Scene units per meter. */
@@ -162,11 +162,8 @@ export class UnboundFigure {
   private breathStrength = 0.5;
   private armsOwned = false;
   private physics: LocalModelPhysics | null = null;
-  /** I-147 全身果冻 layers 2 and 3 (src/stage/jelly/stage-jelly.ts, the companion's own class); null unless a lab tuning turns one on. */
-  private jelly: StageJelly | null = null;
-  private jellyWarm: JellyProgramWarmer | null = null;
-  /** Step 5 拉她 (src/stage/pull/): the same layer as the companion's, without her legs (the gait and its IK own them). */
-  private readonly pulling = new StagePull(undefined, { legs: false });
+  /** Everything soft about her: the jelly, 拉她, the soft layer (figure-soft.ts); called at its places in the frame. */
+  private readonly soft: FigureSoft;
   private disposed = false;
   private framed = false;
   private lastReport: FigureReport | null = null;
@@ -206,6 +203,7 @@ export class UnboundFigure {
     const bounds = figureBounds(mesh);
     this.heightUnits = Math.max(1, bounds.max.y - bounds.min.y);
     this.floorUnits = -bounds.min.y;
+    this.soft = new FigureSoft(mesh);
     this.animation = new LayeredMmdAnimation(mesh);
     this.clipSwitch = new ClipSwitchBridge(mesh);
     this.head =findBone(mesh, ['頭', 'head', 'Head']);
@@ -323,7 +321,7 @@ export class UnboundFigure {
   setGazeParams(params: Partial<EyeHeadParams>): void { this.gaze = new EyeHeadCoordinator(params); this.gazeRecenterBase = this.gaze.params.recenterShare; }
   setSlotMorphs(map: Partial<Record<MorphSlot, number>> | null): void { this.intent.setSlotMorphs(map); }
   /** I-175: her mouth's eased "lip-sync owns the opening" (mouth.ts) and the base shape her face wrote last (intent-layer.ts). */
-  setMouthTalk(talk: number): void { this.intent.setMouthTalk(talk); }
+  setMouthTalk(talk: number, roundMouth?: RoundMouth): void { this.intent.setMouthTalk(talk, roundMouth); }
   get mouthBase(): MouthBase { return this.intent.mouthBase; }
   get handClearance(): number | null { return this.reach.clearance(); }
   get handsUp(): number { return this.reach.raised; }
@@ -332,31 +330,46 @@ export class UnboundFigure {
   setBreath(strength: number): void { if (Number.isFinite(strength)) this.breathStrength = Math.min(1, Math.max(0, strength)); }
   attachPhysics(physics: LocalModelPhysics | null): void { this.physics?.dispose(); this.physics = physics; }
   get hasPhysics(): boolean { return !!this.physics; }
-  /** Nothing is drawn (I-154 window mode, hidden): physics pauses, the jelly layers clear (nothing on screen to jump from); the next frame resumes. */
-  hidePhysics(): void { this.physics?.setVisible(false); this.jelly?.hide(); }
+  /** Nothing is drawn (I-154 window mode, hidden): physics pauses, the soft layers clear; the next frame resumes. */
+  hidePhysics(): void { this.physics?.setVisible(false); this.soft.hide(); }
   /** Step 1B: the physics budget follows the quality tier (in place; no rebuild). */
   configurePhysics(settings: ModelPhysicsSettings): void { this.physics?.configure(settings); }
-  /** I-147: the model's lab tuning for the jelly layers (exactly as before while it turns none on). */
-  configureJelly(settings: ModelPhysicsSettings): void {
-    this.jelly = StageJelly.next(this.jelly, settings.tuning, settings.touchSoft); // step 5d: 碰了才软 as on the companion
-    if (this.jelly) (this.jellyWarm ??= new JellyProgramWarmer(this.mesh, materials => new JellyMaterialPatch(createJellyUniforms()).ensure(materials))).setWanted(true);
-  }
+  /** I-147, I-238: the model's lab tuning for the jelly and the soft layer. */
+  configureJelly(settings: ModelPhysicsSettings): void { this.soft.configure(settings); }
+  /** I-256: the touch input's pinch and its view, for the soft layer (read only). */
+  setPinch(pinch: PinchNow | null, view: StageView | null): void { this.soft.setPinch(pinch, view); }
+  get softState() { return this.soft.state; }
+  /** I-256: how far the held cheek went in the pinch that just ended (0–1); null: none. */
+  pinchStrength(): number | null { return this.soft.pinchStrength(); }
+  trySoft(tool: 'any' | DeformToolName, side: 1 | -1 = 1): boolean { return this.soft.tryOut(tool, side); }
+  /** The settings page 「软软的」 (src/stage/deform/soft-report.ts): look at the model for the soft layer, and what was found. */
+  lookSoft(): void { this.soft.look(); }
+  softReport() { return this.soft.report(); }
+  /** The soft layer's puff, read only: what her face does that swells the cheeks, and the cheek-puff action's shape. */
+  setPuff(face: Parameters<FigureSoft['setPuff']>[0]): void { this.soft.setPuff(face); }
+  setPuffAction(puff: number, pout = 0): void { this.soft.setPuffAction(puff, pout); }
+  /** The soft layer's box (src/stage/deform/box/), read only: what her face and mood show that gives her head and chest a little shape. */
+  setSoftFace(face: Parameters<FigureSoft['setFace']>[0]): void { this.soft.setFace(face); }
+  /** The cheek-puff action may be done by the soft layer here (it is on, the puff is on, her cheeks were found). */
+  get softPuffReady(): boolean { return this.soft.puffReady; }
 
   // ---- step 5 拉她 (src/unbound/pull-input.ts drives these; the layer is src/stage/pull/) --------------------------------------
   /** The piece of her under the window point (CSS px), or null. */
-  pullHit(view: StageView, x: number, y: number): StagePullHit | null { this.pulling.bind(this.mesh); return this.pulling.hit(view, x, y, this.heightUnits); }
-  pullStart(hit: StagePullHit, view: StageView): boolean {
-    const started = this.pulling.start(hit, view);
-    if (started) this.pulling.soft.pullStart(this.jelly, hit.point, view.camera); // 5d: the touched spot gives
-    return started;
-  }
-  pullTo(view: StageView, x: number, y: number): void { this.pulling.to(view, x, y); }
-  pullEnd(): void { this.pulling.end(); this.pulling.soft.pullEnd(this.jelly); }
-  setPullStance(stance: { compliance: number; pace: number } | null): void { this.pulling.setStance(stance); }
-  get pullEngaged(): boolean { return this.pulling.engaged; }
-  get pullState() { return this.pulling.getState(); }
+  pullHit(view: StageView, x: number, y: number): StagePullHit | null { return this.soft.pullHit(view, x, y, this.heightUnits); }
+  pullStart(hit: StagePullHit, view: StageView): boolean { return this.soft.pullStart(hit, view); }
+  pullTo(view: StageView, x: number, y: number): void { this.soft.pulling.to(view, x, y); }
+  pullEnd(): void { this.soft.pullEnd(); }
+  /** The soft layer's half of a press on her (looks only): taken? the hand, let go (figure-soft.ts). */
+  softPress(view: StageView, x: number, y: number): boolean { return this.soft.pressBody(view, x, y); }
+  /** The soft stretch of the press just taken (CSS px; null: none). */
+  softSpanPx(): number | null { return this.soft.bodySpan(); }
+  softHand(view: StageView, x: number, y: number): void { this.soft.handTo(view, x, y); }
+  softLetGo(): void { this.soft.letGo(); }
+  setPullStance(stance: { compliance: number; pace: number } | null): void { this.soft.pulling.setStance(stance); }
+  get pullEngaged(): boolean { return this.soft.pulling.engaged; }
+  get pullState() { return this.soft.pulling.getState(); }
   /** The pull as her body shows it, meters on her floor (x across, z toward you); zero when settled. */
-  pullShownM(): { x: number; z: number } { const v = this.pulling.shownPull(new Vector3()); return { x: v.x / UNITS_PER_M, z: v.z / UNITS_PER_M }; }
+  pullShownM(): { x: number; z: number } { const v = this.soft.pulling.shownPull(new Vector3()); return { x: v.x / UNITS_PER_M, z: v.z / UNITS_PER_M }; }
   /** Where her root is now (m on her floor). */
   get rootM(): { x: number; z: number } { const r = this.gait?.rootState; return r ? { x: r.x, z: r.z } : { x: this.pending.goal.xM, z: -this.pending.goal.depthM }; }
   /** Her goal and root speed now (m, m/s on her floor; I-209 step 3: the stage keeps the goal clear of the others). */
@@ -364,18 +377,13 @@ export class UnboundFigure {
   get velocityM(): { x: number; z: number } { return this.gait?.velocity ?? { x: 0, z: 0 }; }
   /** Step 5c: walk toward this point (m on her floor). Only the gait's goal: it alone moves her feet, at her walking speed at most. */
   followTo(point: { x: number; z: number }): void { if (Number.isFinite(point.x) && Number.isFinite(point.z)) this.gait?.setGoal(point.x, point.z); }
-  private framePull(delta: number): void {
-    this.mesh.updateMatrixWorld(true);
-    this.pulling.apply({ remember: bone => this.remember(bone) }, delta, this.heightUnits);
-    if (this.pulling.grabbed) this.pulling.soft.pullHold(this.jelly, this.pulling.shownPull(new Vector3()));
-  }
 
   /** One frame (see the order at the top). */
   frame(delta: number, physicsDelta = delta): void {
     if (this.disposed) return;
     this.framed = true;
     this.physics?.restore();
-    this.jelly?.remove(); // last frame's follow-through (it ran after the residuals, so it comes off before them)
+    this.soft.restore(); // last frame's follow-through (it ran after the residuals, so it comes off before them)
     this.restoreResiduals();
     this.motionLayer?.restore();
     this.clipSwitch.restore();
@@ -408,6 +416,8 @@ export class UnboundFigure {
     this.rotate(this.chest, breath * 0.012, 0, 0);
     if (!this.lean.idle) this.rotateBy(this.chest, this.lean.quaternion(this.turn), false);
     this.applyGaze();
+    const showOff = this.soft.trialTurn(delta); // 「试一下」 of the soft layer's box: she turns her head twice herself
+    if (showOff !== 0) this.rotate(this.head ?? this.neck, 0, showOff, 0);
     const down = this.dynamics.value('armsDown');
     if (down > 1e-4) for (const arm of this.arms) this.rotate(arm.bone, 0, 0, arm.roll * down);
     if (!this.armSwing.idle) {
@@ -426,7 +436,7 @@ export class UnboundFigure {
     const root = gait.rootState;
     this.placeMesh(root.x, root.z, root.heading);
     if (this.reach.active) { this.mesh.updateMatrixWorld(true); this.reach.apply(bone => this.remember(bone)); } // showcase: hands, after the body they ride on
-    if (this.pulling.engaged) this.framePull(delta); // step 5: after the body it rides on, before her feet (the lean moves her weight; the gait steps)
+    if (this.soft.pulling.engaged) this.soft.framePull(bone => this.remember(bone), delta, this.heightUnits); // step 5: after the body it rides on, before her feet (the lean moves her weight; the gait steps)
 
     // Her feet, last: the reach guard may lower her hips a little; then the only write of the foot targets, then IK.
     let reachDrop = 0;
@@ -446,7 +456,7 @@ export class UnboundFigure {
     this.lastSense = this.measureSense(gait);
     if (this.overlay) { this.mesh.updateMatrixWorld(true); this.overlay(bone => this.remember(bone), delta); this.mesh.updateMatrixWorld(true); }
 
-    if (this.jelly) { this.jelly.frame(this.mesh, delta); if (this.jelly.idle) { this.jelly.dispose(); this.jelly = null; this.jellyWarm?.setWanted(false); } } // after the final pose, before physics
+    this.soft.frame(delta, breath, gait.hopLift); // after the final pose, before physics
     this.physics?.setVisible(true);
     this.physics?.frame(physicsDelta);
   }
@@ -455,8 +465,7 @@ export class UnboundFigure {
     if (this.disposed) return;
     this.disposed = true;
     this.physics?.dispose(); this.physics = null;
-    this.jelly?.dispose(); this.jelly = null;
-    this.jellyWarm?.dispose(); this.jellyWarm = null;
+    this.soft.dispose();
     this.clipSwitch.dispose();
     this.animation.dispose();
     this.mesh.removeFromParent();
@@ -560,35 +569,3 @@ export class UnboundFigure {
 }
 
 const AXIS_X = new Vector3(1, 0, 0), AXIS_Y = new Vector3(0, 1, 0);
-
-export interface EyeAnchor { offset: Vector3; sizeM: number | null }
-/**
- * U2: the visible eye of each eye bone, at rest. MMD eye bones sit at the eyeball's pivot, a few cm behind the eye and often off
- * to one side of the iris (Gene: about 5 cm behind, 1.3 cm inward): bringing the bone to the lens would put the camera inside her
- * head and the iris off the screen (the first preview did both). The vertices the eye bone moves (its own skin weight is the
- * largest) are the eye; the front half of them is what you see. Offset (model units, from the bone, in its rest frame): their
- * centre across and up, their 85th percentile forward (the surface). Size: how tall that front is (m, 5th–95th percentile).
- * A model whose eye bones move no vertices of their own: 1 cm in front of the bone, size unknown (the near plane still guards).
- */
-export function measureEyeAnchors(mesh: SkinnedMesh, eyes: readonly Bone[]): EyeAnchor[] {
-  const position = mesh.geometry.getAttribute('position'), skinIndex = mesh.geometry.getAttribute('skinIndex'), skinWeight = mesh.geometry.getAttribute('skinWeight');
-  const fallback = (): EyeAnchor => ({ offset: new Vector3(0, 0, 0.01 / MMD_UNIT_M), sizeM: null });
-  if (!position || !skinIndex || !skinWeight) return eyes.map(fallback);
-  const bones = mesh.skeleton.bones, at = (values: number[], q: number) => values[Math.min(values.length - 1, Math.max(0, Math.floor(q * (values.length - 1))))];
-  return eyes.map(eye => {
-    const index = bones.indexOf(eye);
-    if (index < 0) return fallback();
-    const rest = new Vector3().setFromMatrixPosition(new Matrix4().copy(mesh.skeleton.boneInverses[index]).invert());
-    const points: Vector3[] = [];
-    for (let i = 0; i < position.count; i++) {
-      let best = -1, weight = 0;
-      for (let k = 0; k < skinIndex.itemSize; k++) { const w = skinWeight.getComponent(i, k); if (w > weight) { weight = w; best = skinIndex.getComponent(i, k); } }
-      if (best === index) points.push(new Vector3(position.getX(i) - rest.x, position.getY(i) - rest.y, position.getZ(i) - rest.z));
-    }
-    if (points.length < 12) return fallback();
-    const zs = points.map(p => p.z).sort((a, b) => a - b), middle = at(zs, 0.5);
-    const front = points.filter(p => p.z >= middle);
-    const xs = front.map(p => p.x).sort((a, b) => a - b), ys = front.map(p => p.y).sort((a, b) => a - b);
-    return { offset: new Vector3(xs.reduce((a, b) => a + b, 0) / xs.length, ys.reduce((a, b) => a + b, 0) / ys.length, at(zs, 0.85)), sizeM: (at(ys, 0.95) - at(ys, 0.05)) * MMD_UNIT_M };
-  });
-}

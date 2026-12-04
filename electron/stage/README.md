@@ -53,6 +53,8 @@
 - **过期的不算数**：过期的拖动结束不写设置；找回桌宠时让进行中的拖动过期；生活动作要核对心情的 token、是否允许、资源是不是登记过的，不把本地路径交给窗口。测试：`tests/stage-gates.test.ts`。
 - **只给控制窗口的**：「试一下」、个性化保存、身体研究、体检开关只能由控制窗口发起；体检结果只认桌宠报的。测试：`tests/stage-gates.test.ts`、`tests/wiring-golden.test.mjs`。
 - **让位不抢用户的手、不瞬移、不存盘**（X-549）：只在她的身体真挡住控制窗口的输入那一条、用户没在拖她时让；最多 320 DIP，缓动；用户亲手放在那儿就不动，直到控制窗口挪动或重新出现；别人挪过她就以新位置为家；只调 `setBounds`，置顶不变。测试：`tests/companion-step-aside.test.ts`、`tests/control-avoid-wiring.test.ts`，变异 `T253-S1`～`S13`。
+- **独立表情的小窗（2026-12-01）**：不靠藏着的窗口会画。从没显示过的窗口不能 `hide()`（Electron 45 上它从此不画），藏着时显卡进程重置过也不画；所以发了 250 毫秒没画好就先空着打开，900 毫秒还没有就重建，坏了的下一次重建；贴图最多等 400 毫秒。每个表情一行体验记录 `emoji`（显示了，或封闭的原因）。隐藏窗口画不画，不能用 Playwright 验（它会让页面照样画），用 `scripts/dev/emoji-show-check.mjs`。记录：`docs/claude/2026-12-01-emoji-not-shown.md`；测试：`tests/single-emoji-window.test.ts`、`tests/emoji-journal.test.ts`；变异 EM50～EM67。
+- **表情上了屏就钉住（2026-12-01）**：还没画出来之前照旧按她的头找位置（气泡来了换地方、没空位就不发）；一旦上了屏，位置和大小不再变，她动、气泡长过来、显示区变了都不挪，直到淡出。小窗在 `single-emoji-window.ts` 的同步里只跟她的置顶，全屏在 `src/unbound/emoji.ts`。测试：`tests/single-emoji-window.test.ts`、`tests/single-emoji-both-places.test.ts`；变异 EF-1、EF-2。
 - **表情预览发给每个窗口的舞台**，不只一个。测试：`tests/stage-gates.test.ts`。
 - **发布的心情带身体姿态**（`withBodyPose`），窗口读心情也带。测试：`tests/stage-gates.test.ts`、金标准。
 - **退出和挂掉要收拾**：关桌宠时置顶守护停；退出时单 emoji 窗口和提示清理；桌宠渲染进程挂掉时重置鼠标接收、取消拖动。金标准的 `beforeQuit`、`secureWindow` 两节钉着。

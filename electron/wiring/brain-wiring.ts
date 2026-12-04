@@ -63,7 +63,7 @@ import { asrTask, readingInputSpeech, userActivity, type SensesProvides } from '
 import { attachMood, publishMood, reactions, touchBrain, type MoodProvides } from './mood-wiring';
 import { feeding, proactiveSpeechGate, takeMeThere } from './initiative-wiring';
 import { movingMemory, herNote, textInvitationMemory, userProfileManagement } from './memory-wiring';
-import { VISUAL_GENE_SHA, bodyModelGeneration, herHereNow, herOnScreen, visualBehaviors, visualGeneReceipt } from './stage-wiring';
+import { VISUAL_GENE_SHA, bodyModelGeneration, emojiForJudge, herHereNow, herOnScreen, visualBehaviors, visualGeneReceipt } from './stage-wiring';
 import type { VoiceProvides } from './voice-wiring';
 import type { SettingsProvides } from './settings-wiring';
 import type { ActionsProvides } from './actions-wiring';
@@ -254,7 +254,7 @@ export async function startCompanion(store: SettingsStore, characterCards: Chara
   companion.pose.setCoverYawn(() => herActions.issue('cover-yawn')); // I-006 第 2 步: a breather's sleepy yawn behind her hand (whole-body framing only, the stage decides)
   companion.setChatActions(chatActions); // skeleton step 5: the small actions this model can do join her reply's gesture words; the stage decides
   companion.setDraftFill(true); // F4: a reply the draft filter emptied gets one short line of her own (electron/brain/draft-fill.ts)
-  companion.setSpeakOnly(speakOnlyAppJudge(SPEAK_ONLY_ON, async (prompt, system, signal) => (await quickLineWithClaude(prompt, system, signal)).text, () => reactions.speakOnlyWarm())); // I-098 speak-only (electron/brain/speak-only/rules.ts): the mood book is a second step on the reactions' warm haiku when it is there
+  companion.setSpeakOnly(speakOnlyAppJudge(SPEAK_ONLY_ON, async (prompt, system, signal) => (await quickLineWithClaude(prompt, system, signal)).text, () => reactions.speakOnlyWarm(), emojiForJudge)); // I-098 speak-only (electron/brain/speak-only/rules.ts): the mood book is a second step on the reactions' warm haiku when it is there
   companion.setReplyOpening(APP_REPLY_OPENING); // I-046: only what she writes after the turn's opening marker is shown, read aloud and archived (electron/brain/reply-opening.ts)
   attachMood(companion); // 心情 (electron/wiring/mood-wiring.ts): I-027 the mood judge's developer line and observer, I-037 the reactions' port
   // 熟悉度: the active card decides whether she gets familiar slowly and how fast (its reaction tendencies).

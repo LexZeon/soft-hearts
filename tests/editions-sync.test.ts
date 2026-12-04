@@ -30,7 +30,7 @@ function sh(cwd: string, ...args: string[]) {
 function write(dir: string, file: string, text: string) { fs.writeFileSync(path.join(dir, file), text); }
 
 function makeWorld() {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'editions-sync-'));
+  const root = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'editions-sync-')); // macOS: git reports /private/var, not the /var symlink
   const repo = path.join(root, 'repo');
   fs.mkdirSync(repo);
   sh(repo, 'init', '-q', '-b', 'main');
