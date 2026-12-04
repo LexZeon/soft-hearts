@@ -1,7 +1,7 @@
 export const FAKE_DSH_REPLY: readonly string[];
 export interface FakeHarnessStreams {
   stdin: NodeJS.ReadableStream;
-  stdout: { write(chunk: string): unknown };
+  stdout: { write(chunk: string, done?: () => void): unknown };
   stderr: { write(chunk: string): unknown };
   env?: Record<string, string | undefined>;
   argv?: readonly string[];
@@ -16,5 +16,7 @@ export function readFakeDshLogs(folder: string): { spawns: { index: number; pid:
 export const FAKE_DSH_ARGS: readonly string[];
 export const FAKE_DSH_OWN_FILES: readonly string[];
 export const FAKE_DSH_HOLD: string;
+export const FAKE_DSH_DUMP: string;
+export function fakeComposedTree(cwd: string, mcp?: boolean): string;
 export function fakeSmokeTurn(turn: any): Promise<void>;
 export function runFakeHarnessProgram(options: { marker: string; respond: (logFile: string) => (turn: any) => Promise<void> | void; argv?: readonly string[] }): unknown;

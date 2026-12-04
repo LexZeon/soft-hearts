@@ -54,12 +54,19 @@ export async function harnessWorld(options: HarnessWorldOptions = {}) {
   const home = options.home ?? await mkdtemp(path.join(tmpdir(), 'sh-deep-harness-'));
   const fakes: FakeHarness[] = [];
   const spawned: { program: string; args: readonly string[]; cwd: string; env: NodeJS.ProcessEnv }[] = [];
+  /** The tree checks before each start (`--dump-config`): answered by the fake (FAKE_DSH_TREE), kept apart from the chat processes. */
+  const dumps: { program: string; args: readonly string[]; cwd: string; env: NodeJS.ProcessEnv; records: Record<string, unknown>[] }[] = [];
   const resident = new HarnessResident({
     findProgram: async () => options.program === undefined ? FAKE_DSH : options.program,
     homeRoot: () => home,
     resources: () => HARNESS_RESOURCES,
     environment: () => ({ PATH: 'D:\\tools', ...(options.base ?? {}) }),
     spawn: (program, args, spawn) => {
+      if (args.includes('--dump-config')) {
+        const made = fakeProcess({ ...spawn.env, ...(options.fake ?? {}) }, args, spawn.cwd);
+        dumps.push({ program, args, cwd: spawn.cwd, env: spawn.env, records: made.control.records });
+        return made.process;
+      }
       spawned.push({ program, args, cwd: spawn.cwd, env: spawn.env });
       // FAKE_DSH_PROCESS: which process this is (1, 2, ...), for a scene that acts only in the first.
       const made = fakeProcess({ ...spawn.env, FAKE_DSH_PROCESS: String(fakes.length + 1), ...(options.fake ?? {}) }, args, spawn.cwd, options.failStart);
@@ -73,7 +80,7 @@ export async function harnessWorld(options: HarnessWorldOptions = {}) {
   });
   const slot = createHarnessChatSlot(resident, { firstResponseMs: options.firstResponseMs });
   return {
-    home, resident, slot, fakes, spawned,
+    home, resident, slot, fakes, spawned, dumps,
     /** Every request the fakes received, in order. */
     requests: () => fakes.flatMap(fake => fake.records.filter(entry => entry.type === 'request')) as { method: string; params: Record<string, unknown> }[],
     prompts: () => fakes.flatMap(fake => fake.records.filter(entry => entry.type === 'prompt')) as { sessionId: string; scene: string; prompt: { type: string; text?: string }[] }[],

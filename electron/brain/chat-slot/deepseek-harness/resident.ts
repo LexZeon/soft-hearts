@@ -14,13 +14,15 @@
 //     leave the main process: Harness signs in with its own stored login) and minus a permission mode that could skip approvals;
 //   - `initialize` (the app offers no file system and no terminal), spare sessions, route and thinking choice per session
 //     (routing.ts), the plugin's stderr lines, crash and stop (`session/cancel`, then the process tree).
-// It never reads Harness's credentials, never writes under ~/.dsh, and never decides what is safe: the line (slot.ts) reports, the
-// board decides.
+// It never reads Harness's credentials and never writes under ~/.dsh. One refusal is its own: before every start it asks Harness for
+// the composed tree (--dump-config) and does not start when an MCP client or a tool is left in it (tree-check.ts; 2026-12-04). Otherwise
+// it never decides what is safe: the line (slot.ts) reports, the board decides.
 import type { ClaudeLaunch } from '../../claude-launch';
 import { copyFile, mkdir, readdir, rm, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { AcpClient, AcpClosedError, type AcpUpdate } from './acp';
 import { betterRoute, currentOption, pickRoute, thinkingOff, type HarnessRoute } from './routing';
+import { checkHarnessTree, TREE_WORDS, unsafeWords } from './tree-check';
 
 /** The plugin's stderr events this file passes on (soft-hearts-chat.mjs). */
 export type PluginEvent =
@@ -45,7 +47,7 @@ export interface HarnessSession {
 
 /** Why the resident could not give a session: the line turns it into the board's failure kind. */
 export class HarnessUnavailableError extends Error {
-  constructor(readonly why: 'not-found' | 'no-route' | 'start-failed' | 'crashed' | 'disposed', message: string, readonly detail = '') {
+  constructor(readonly why: 'not-found' | 'no-route' | 'start-failed' | 'crashed' | 'disposed' | 'unsafe-tree', message: string, readonly detail = '') {
     super(message);
     this.name = 'HarnessUnavailableError';
   }
@@ -79,6 +81,8 @@ export const HARNESS_PATCH_FILE = 'chat-only.yml';
 export const HARNESS_PLUGIN_FILE = 'soft-hearts-chat.mjs';
 /** The arguments, exactly. The patch goes by its plain name: the process runs in the folder that holds it. */
 export const HARNESS_ARGS = Object.freeze(['--profile', 'acp', '--patch', HARNESS_PATCH_FILE]) as readonly string[];
+/** The same, asking only for the composed tree (no session, no model call, no plugin started): checked before every start (tree-check.ts). */
+export const HARNESS_DUMP_ARGS = Object.freeze([...HARNESS_ARGS, '--dump-config']) as readonly string[];
 
 /**
  * The global persona prefix (SH_FRAME): only seen when the plugin's per-session persona is not there (it shadows this), and then the
@@ -147,6 +151,8 @@ export interface ResidentOptions {
   /** The folder every session is opened on (neutralDirectory). */
   sessionDirectory?(): string;
   startTimeoutMs?: number;
+  /** How long the tree check before a start may take (tree-check.ts). */
+  treeTimeoutMs?: number;
   /** How long a stop waits for Harness's own `session/cancel` before the process tree goes. */
   cancelGraceMs?: number;
   /** When a finished conversation's files are looked for once more (Harness may write its cache just after the close). */
@@ -198,6 +204,8 @@ export class HarnessResident {
   private stderrTail = '';
   /** Started processes, for the tests (the second turn must not start another). */
   starts = 0;
+  /** How long the last tree check took (ms), for the record. */
+  lastTreeMs: number | null = null;
 
   constructor(private readonly options: ResidentOptions) {}
 
@@ -376,6 +384,15 @@ export class HarnessResident {
     await copyFile(path.join(resources, HARNESS_PATCH_FILE), path.join(home.root, HARNESS_PATCH_FILE));
     await copyFile(path.join(resources, HARNESS_PLUGIN_FILE), path.join(home.root, HARNESS_PLUGIN_FILE));
     const env = harnessEnvironment(this.options.environment(), home);
+    // Her chat has no tools: the tree this start would run, composed by Harness itself, must hold no MCP client and no tool (tree-check.ts).
+    const tree = await checkHarnessTree(this.options.spawn, program, HARNESS_DUMP_ARGS, { cwd: home.root, env }, path.join(home.root, HARNESS_PLUGIN_FILE),
+      this.options.treeTimeoutMs ?? 30_000, this.options.killTree ?? defaultKill);
+    this.lastTreeMs = tree.ms;
+    if (!tree.ok) {
+      if (tree.why !== 'unsafe') this.crashes.push(Date.now()); // a check that cannot run is not run again at every turn
+      throw tree.why === 'unsafe' ? new HarnessUnavailableError('unsafe-tree', unsafeWords(tree.findings), JSON.stringify(tree.findings).slice(0, MAX_STDERR))
+        : new HarnessUnavailableError('start-failed', TREE_WORDS[tree.why], tree.detail);
+    }
     let child: HarnessProcess;
     try { child = this.options.spawn(program, HARNESS_ARGS, { cwd: home.root, env }); }
     catch (error) {

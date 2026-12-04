@@ -39,6 +39,8 @@ export function unavailableFailure(error: unknown): ChatFailure {
   if (error instanceof HarnessUnavailableError) {
     if (error.why === 'not-found') return { kind: 'not-found', message: HARNESS_WORDS.notFound, detail: '', unsafe: false };
     if (error.why === 'no-route') return { kind: 'login-expired', message: HARNESS_WORDS.noRoute, detail: '', unsafe: false };
+    // Her chat's tree held an MCP client or a tool (tree-check.ts): a safety stop, like a tool list reported at the start.
+    if (error.why === 'unsafe-tree') return { kind: 'other', message: error.message, detail: error.detail.slice(0, MAX_DETAIL), unsafe: true };
     const said = harnessFailureKind(error.detail);
     return { kind: said === 'other' ? 'other' : said, message: error.message, detail: error.detail.slice(0, MAX_DETAIL), unsafe: false };
   }

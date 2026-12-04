@@ -5,6 +5,8 @@
 //
 // For every agent (one ACP session = one agent), at creation, with Harness's documented agent-scoped prompt contributions
 // (@deepseek-ai/dsh-system-prompt README: "registering through agent.ctx affects that agent alone and shadows a same-named global"):
+//   0. (first) no tools: every global tool hidden from the agent and every call refused (closeTools; 2026-12-04, after an MCP client
+//      in the user's own acp layer was measured reaching the model: docs/claude/2026-12-04-deep-acp-mcp.md).
 //   1. her persona: the section `deployment:persona-prefix` reads the app's prompt for this session from
 //      $SH_PERSONAS/<session id>.txt (written by the app right after session/new, removed when the session closes), literally
 //      (`interpolate: false`, so a `{{...}}` in a card is text). Said once per session: {"type":"persona","session":id,"ok":true|false}.
@@ -29,14 +31,40 @@ export function personaFor(id, directory = process.env.SH_PERSONAS) {
   try { return readFileSync(path.join(directory, id + '.txt'), 'utf8'); } catch { return null; }
 }
 
-/** Tool names a step's tool set positively names (best effort; an unknown shape says nothing). */
-export function toolNames(toolSet) {
+/**
+ * Tool names a step's tool set positively names (best effort; an unknown shape says nothing). Harness 0.2.2's step tool set is a
+ * resolved view (`view(scope)` -> a Map by name; measured 2026-12-04: the older shapes below never matched it, so a tool that reached
+ * the model went unreported): read with the agent as the scope when it is given.
+ */
+export function toolNames(toolSet, scope) {
   if (!toolSet || typeof toolSet !== 'object') return null;
   const pick = list => Array.isArray(list) ? list.map(item => typeof item === 'string' ? item : item && typeof item.name === 'string' ? item.name : null) : null;
   for (const list of [pick(toolSet.schemas), pick(toolSet.tools), pick(toolSet.names)]) {
     if (list && list.every(item => typeof item === 'string')) return list;
   }
+  if (scope !== undefined && typeof toolSet.view === 'function') {
+    try { const view = toolSet.view(scope); if (view && typeof view.keys === 'function') return [...view.keys()].filter(name => typeof name === 'string'); } catch { /* unknown */ }
+  }
   return null;
+}
+
+/** Why every tool call is refused (the model sees this if one ever got through). */
+export const NO_TOOLS_REASON = 'soft hearts: this chat has no tools.';
+
+/**
+ * Her session sees no tool and can run none (2026-12-04): every global tool hidden from this agent (`tools.restrict({ allow: [] })`,
+ * Harness's own per-agent mask; it holds for tools registered later too) and every call refused (`tools.guard`). Before her chat
+ * starts, the app also checks Harness's composed tree has no MCP client or tool (tree-check.ts): this is the layer inside the process.
+ * Returns what could not be done (empty: both took).
+ */
+export function closeTools(agentCtx) {
+  const missing = [];
+  const tools = agentCtx?.tools;
+  try { if (typeof tools?.restrict === 'function') tools.restrict({ allow: [] }); else missing.push('tool restriction'); }
+  catch (error) { missing.push(`tool restriction: ${String(error?.message ?? error).slice(0, 120)}`); }
+  try { if (typeof tools?.guard === 'function') tools.guard(() => NO_TOOLS_REASON); else missing.push('tool guard'); }
+  catch (error) { missing.push(`tool guard: ${String(error?.message ?? error).slice(0, 120)}`); }
+  return missing;
 }
 
 /** Called by Harness with the plugin's context. */
@@ -47,6 +75,8 @@ export function apply(ctx) {
     const agent = payload?.agent;
     const id = String(agent?.session?.id ?? '');
     const prompt = agent?.ctx?.systemPrompt;
+    // First, before anything else of the session: no tool visible, none runnable.
+    if (id) for (const what of closeTools(agent?.ctx)) say({ type: 'hook-missing', session: id, what });
     if (!id || !prompt || typeof prompt.section !== 'function' || typeof prompt.context !== 'function') {
       say({ type: 'hook-missing', session: id, what: 'scoped system prompt' });
       return undefined;
@@ -57,7 +87,7 @@ export function apply(ctx) {
         text: context => {
           const persona = personaFor(id);
           if (!told.has(id)) { told.add(id); say({ type: 'persona', session: id, ok: persona !== null }); }
-          const names = toolNames(context?.toolSet);
+          const names = toolNames(context?.toolSet, context?.scope ?? agent);
           if (names && names.length) say({ type: 'tools', session: id, names: names.slice(0, 50) });
           // No file: the app put the persona inside the message instead (its fallback); the shipped frame says where to find it.
           return persona ?? (process.env.SH_FRAME ?? '');

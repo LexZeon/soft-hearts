@@ -41,6 +41,13 @@
 - { id: web-search-deepseek, disabled: true }
 - { id: mcp-resources, disabled: true }
 - { id: plan-mode, disabled: true }
+# The app's own internal channel, if someone registered it in the acp profile (the documented entry ids): an MCP client there would be
+# started inside her chat's process. A patch can only name an entry by id (Harness skips one without an id: "id is required for
+# non-insert patches"), so an MCP client under any other id is not reached here: the app composes the tree before every start
+# (--dump-config) and refuses to start her chat when one is left (electron/brain/chat-slot/deepseek-harness/tree-check.ts). An id
+# that is not there is only a warning (measured 2026-12-04: docs/claude/2026-12-04-deep-acp-mcp.md).
+- { id: mcp-soft-hearts-deep, disabled: true }
+- { id: mcp-soft-hearts-deep-dev, disabled: true }
 # Never read AGENTS.md or other instructions from a folder.
 - { id: agent-instructions, disabled: true }
 # No extra model call to title a session.

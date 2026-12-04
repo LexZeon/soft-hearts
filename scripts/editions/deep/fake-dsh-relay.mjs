@@ -13,7 +13,7 @@ import { readFileSync } from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { runFakeHarnessProgram } from './fake-dsh.mjs';
+import { FAKE_DSH_DUMP, runFakeHarnessProgram } from './fake-dsh.mjs';
 
 export const FAKE_DSH_RELAY_MARKER = '--fake-dsh-relay';
 const RELAY_FILE = 'relay.json';
@@ -68,6 +68,8 @@ function main() {
   const logFile = argv[1] ?? '';
   const name = path.basename(logFile);
   const spawn = /^spawn-(\d{1,3})\.jsonl$/.test(name) ? parseInt(name.slice(6), 10) : -1;
+  // The app's tree check before a start (--dump-config) prints a tree and ends: nothing to relay, so the runner never sees it.
+  if (argv.includes(FAKE_DSH_DUMP)) { runFakeHarnessProgram({ marker: FAKE_DSH_RELAY_MARKER, argv, respond: () => async () => {} }); return; }
   const { pipe } = JSON.parse(readFileSync(path.join(path.dirname(logFile), RELAY_FILE), 'utf8'));
   const socket = net.createConnection(pipe);
   socket.setEncoding('utf8');

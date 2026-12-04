@@ -1,5 +1,5 @@
 {
-  "sourceCommit": "e0bda617ed272a3140586d227cdfad39ff547913",
+  "sourceCommit": "9edd595860834a4b1f05658f4e180a6fe3d76f30",
   "publicClaudeMd": true,
   "publicUrl": "https://github.com/LexZeon/soft-hearts",
   "urlRewrittenFiles": 8,
@@ -14,7 +14,7 @@
     "lines": 0,
     "files": 0
   },
-  "fileCount": 4467,
+  "fileCount": 4480,
   "excluded": [
     "docs/claude/",
     "handbook/",

@@ -266,7 +266,8 @@ test('6 冒烟：块经启动口起 DSH_PATH 指的占位文件，拦截器换�
     assert.ok(wait.interrupted && wait.replies === 0, 'the held turn was cancelled (session/cancel)');
     assert.ok(one.replies === 1 && fresh.replies === 1 && !one.interrupted && !fresh.interrupted);
     assert.deepEqual(state().denied, []);
-    assert.equal(state().spawned.length, 1);
+    // Two launches: the tree check before the start (--dump-config; the fake logs it as a helper) and the one process for the run.
+    assert.equal(state().spawned.length, 2);
     assert.deepEqual(launchFailures(standIn, state().spawned, read.spawns, 3), [], 'model, findings, counts and the fake\'s start, as the smoke checks them');
     // Without the per-session model the interposer's empty command-line model would be a failure (Claude's check).
     assert.notDeepEqual(launchFailures({ ...standIn, modelOn: 'argv' },state().spawned, read.spawns, 3), []);
@@ -315,7 +316,7 @@ async function harnessWorldWith(home: string, respond: (turn: unknown) => Promis
     spawn: (_program, args, options) => {
       const stdin = new PassThrough(), stdout = new PassThrough(), stderr = new PassThrough(), events = new EventEmitter();
       const child = { stdin, stdout, stderr, pid: 9, once(event: string, listener: (...values: any[]) => void) { events.once(event, listener); return child; }, kill() { events.emit('close', null); return true; } };
-      startFakeHarness({ stdin, stdout, stderr, env: options.env as Record<string, string>, argv: [...args], cwd: options.cwd, respond });
+      startFakeHarness({ stdin, stdout, stderr, env: options.env as Record<string, string>, argv: [...args], cwd: options.cwd, respond, exit: code => { events.emit('close', code); } });
       return child as unknown as HarnessProcess;
     },
     startTimeoutMs: 5_000,

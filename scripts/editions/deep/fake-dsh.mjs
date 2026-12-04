@@ -27,7 +27,7 @@
 //   FAKE_DSH_LOG      a file to append the program's log to (the smoke reads it with readFakeDshLogs)
 import { appendFileSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseConversation } from '../../lib/fake-claude.mjs';
 
 export const FAKE_DSH_REPLY = Object.freeze(['你好，', '桌面伙伴已连接。']);
@@ -36,6 +36,48 @@ export const FAKE_DSH_ARGS = Object.freeze(['--profile', 'acp', '--patch', 'chat
 /** What the app's own folder for Harness may hold (resident.ts harnessHome and the shipped files): nothing of the user's. */
 export const FAKE_DSH_OWN_FILES = Object.freeze(['chat-only.yml', 'soft-hearts-chat.mjs', 'sessions', 'storages', 'attachments', 'personas']);
 export const FAKE_DSH_HOLD = 'WAIT';
+/** The tree check's extra argument (resident.ts HARNESS_DUMP_ARGS). */
+export const FAKE_DSH_DUMP = '--dump-config';
+
+/**
+ * A composed tree the way `dsh --profile acp --patch chat-only.yml --dump-config` prints it (js-yaml block output with `# ==` source
+ * lines; a short excerpt of Harness 0.2.2's): the tool entries off, the app's own plugin last. `mcp`: the user's acp layer added an MCP
+ * client under its own id (what the chat-only patch cannot reach). Pure.
+ */
+export function fakeComposedTree(cwd, mcp = false) {
+  const plugin = pathToFileURL(path.join(cwd, 'chat-only.yml')).href.replace(/chat-only\.yml$/u, 'soft-hearts-chat.mjs');
+  return [
+    '# == @deepseek-ai/dsh-base',
+    '- id: plugin-manager',
+    "  name: '@deepseek-ai/dsh-plugin-manager'",
+    "  disabled: !!js '!ctx.get(''profileContext'')'",
+    '- id: llm',
+    "  name: '@deepseek-ai/dsh-llm'",
+    '# == @deepseek-ai/dsh-base, patched by chat-only.yml',
+    '- id: tool-bash',
+    "  name: '@deepseek-ai/dsh-tool-bash'",
+    '  disabled: true',
+    '- id: mcp-resources',
+    "  name: '@deepseek-ai/dsh-mcp-resources'",
+    '  disabled: true',
+    '# == @deepseek-ai/dsh-base',
+    '- id: tools',
+    "  name: '@deepseek-ai/dsh-tools'",
+    '- id: tool-executor-native',
+    "  name: '@deepseek-ai/dsh-tool-executor-native'",
+    '- id: agent-loop',
+    "  name: '@deepseek-ai/dsh-agent-loop'",
+    '  config:',
+    '    agents: []',
+    ...(mcp ? ['# == cordis.patch.yml', '- id: my-tools', "  name: '@deepseek-ai/dsh-mcp-client'", '  config:', '    serverName: tools', '    transport: stdio',
+      '    command: node', '    args:', '      - server.js'] : []),
+    '# == chat-only.yml',
+    '- id: soft-hearts-chat',
+    '  name: >-',
+    `    ${plugin}`,
+    '',
+  ].join('\n');
+}
 const SCENE = '场景:';
 const OFFICIAL_NO_KEY = 'Internal error: turn failed: llm-deepseek: no API key for provider route "deepseek-official"; store DEEPSEEK_API_KEY through the credentials service';
 
@@ -64,6 +106,19 @@ export function startFakeHarness({ stdin, stdout, stderr, env = {}, argv = [], c
   let cwdEmpty = null;
   try { cwdEmpty = readdirSync(cwd).every(name => FAKE_DSH_OWN_FILES.includes(name)); } catch { cwdEmpty = null; }
   log({ event: 'process', cwdEmpty });
+  // The tree check before a start (`--dump-config`): print the composed tree and end, like Harness (no session, no plugin loaded).
+  if (argv.includes(FAKE_DSH_DUMP)) {
+    const dumpOk = patchOk && argv.length === FAKE_DSH_ARGS.length + 1 && FAKE_DSH_ARGS.every((word, at) => argv[at] === word) && argv.at(-1) === FAKE_DSH_DUMP;
+    log({ event: 'start', argvOk: dumpOk });
+    log({ event: 'dump' });
+    record({ type: 'dump', argvOk: dumpOk });
+    const tree = env.FAKE_DSH_TREE || 'safe';
+    setImmediate(() => {
+      if (tree === 'old') { stderr.write("error: unknown option '--dump-config'\n"); exit(1); return; }
+      stdout.write(tree === 'broken' ? 'not: [a tree\n' : fakeComposedTree(cwd, tree === 'mcp'), () => exit(0));
+    });
+    return { records, release: () => {}, sessions };
+  }
   const argvOk = patchOk && argv.length === FAKE_DSH_ARGS.length && FAKE_DSH_ARGS.every((word, at) => argv[at] === word);
   log({ event: 'start', argvOk });
   if (plugin !== 'none' && patchOk) say({ type: 'loaded', v: 1 });
@@ -277,7 +332,7 @@ export function readFakeDshLogs(folder) {
     const chosen = [...new Set(models.values())];
     const start = entries.find(entry => entry.event === 'start');
     spawns.push({ index, pid, cwdEmpty: entries.find(entry => entry.event === 'process')?.cwdEmpty ?? null,
-      start: start ? { argvOk: start.argvOk === true, model: chosen.length === 1 ? chosen[0] : chosen.length ? chosen.join(',') : null, reactionJudge: false, helper: false } : null,
+      start: start ? { argvOk: start.argvOk === true, model: chosen.length === 1 ? chosen[0] : chosen.length ? chosen.join(',') : null, reactionJudge: false, helper: entries.some(entry => entry.event === 'dump') } : null,
       stdinEnded: entries.some(entry => entry.event === 'stdin-end'), unexpected: entries.filter(entry => entry.event === 'unexpected').length });
     for (const entry of entries.filter(other => other.event === 'user')) turns.push({ ...entry, key: `${index}:${entry.seq}`, spawn: index, pid,
       replies: entries.filter(other => other.event === 'reply' && other.seq === entry.seq).length,

@@ -24,8 +24,9 @@ export const SMOKE_STAND_IN = Object.freeze({
   // What the interposer sees of the launch: the agent environment (no Claude variables at all, so no CLAUDE_CONFIG_DIR and none of the
   // smoke's Claude session decoys), NO_COLOR, no Claude auto-updater switch, hidden, in its own folder.
   findings: Object.freeze({ electronRunAsNode: false, sessionVariables: 0, configDirMatches: false, noColor: true, noAutoUpdater: false, ownedTurnFolder: true, hidden: true }),
-  // One for the run; a stop Harness does not honour, or a crash, starts one more.
-  maxSpawns: 4,
+  // One for the run; a stop Harness does not honour, or a crash, starts one more. Each start is two launches: the tree check before it
+  // (`--dump-config`, a helper launch: the fake logs it as one) and the process itself.
+  maxSpawns: 6,
   process: 'whole-run',
   programVariable: 'DSH_PATH',
   // The real-chat acceptance (chat-acceptance --real-edition) counts the model calls this block makes: the ACP line it writes for a turn

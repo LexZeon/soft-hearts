@@ -1894,6 +1894,12 @@
    "brain"
   ]
  },
+ "tests/deep-harness-tree.test.ts": {
+  "owner": "brain",
+  "parts": [
+   "brain"
+  ]
+ },
  "tests/default-place-near-first.test.ts": {
   "owner": "unbound",
   "parts": [

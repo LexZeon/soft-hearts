@@ -166,7 +166,7 @@ Click-through is your own setting. Showing or hiding her (tray menu, `Ctrl+Alt+P
 
 Chat uses your own DeepSeek Harness (the signed-in `dsh` command), with `deepseek-flash` by default and DeepSeek V4 Pro as the other choice. As a fallback, type your own DeepSeek API key into Settings → Chat connection → 「改用 API 密钥直连」: it is stored with the system's secure storage, used only from your computer, sent only to DeepSeek's API, and billed to your own DeepSeek balance. This edition uses DeepSeek only.
 
-Chat uses one persistent `dsh --profile acp` process of your own Harness with the app's chat-only patch: every tool off, no telemetry, no session log sent along, her sessions kept in the app's own folder and removed when each conversation ends. The app takes `DEEPSEEK_API_KEY` out of that process's environment, never reads Harness's sign-in files and never writes under `~/.dsh`. With your own API key set, chat goes to DeepSeek's API directly instead. See `electron/brain/chat-slot/deepseek-harness/`.
+Chat uses one persistent `dsh --profile acp` process of your own Harness with the app's chat-only patch: every tool off, no telemetry, no session log sent along, her sessions kept in the app's own folder and removed when each conversation ends. Before every start the app asks Harness for the composed setup (`--dump-config`, no model call) and does not start her chat while an MCP server or a tool is left in the `acp` profile, so never register MCP servers there. The app takes `DEEPSEEK_API_KEY` out of that process's environment, never reads Harness's sign-in files and never writes under `~/.dsh`. With your own API key set, chat goes to DeepSeek's API directly instead. See `electron/brain/chat-slot/deepseek-harness/`.
 
 </details>
 
@@ -423,7 +423,7 @@ pnpm start
 
 默认借你自己的 DeepSeek Harness（已登录的 `dsh` 命令）聊天，默认模型 `deepseek-flash`，另一个选择是 DeepSeek V4 Pro。备用办法是在「设置 → 聊天连接 → 改用 API 密钥直连」里填你自己的 DeepSeek API 密钥：它用系统的安全存储保存，只在你自己的电脑上使用，只发给 DeepSeek 的接口，记在你自己的 DeepSeek 余额上。这一版只用 DeepSeek，不连接其他模型服务。
 
-聊天借用户自己 Harness 的一个长驻 `dsh --profile acp` 进程，带着应用自己的只聊天补丁：工具全关、遥测关、不随请求附带会话日志，她的会话存在应用自己的文件夹里、每段聊天结束就删。应用从那个进程的环境里去掉 `DEEPSEEK_API_KEY`，从不读 Harness 的登录文件，也不往 `~/.dsh` 里写东西。填了自己的 API 密钥时，聊天改为直接走 DeepSeek 的接口。实现见 `electron/brain/chat-slot/deepseek-harness/`。
+聊天借用户自己 Harness 的一个长驻 `dsh --profile acp` 进程，带着应用自己的只聊天补丁：工具全关、遥测关、不随请求附带会话日志，她的会话存在应用自己的文件夹里、每段聊天结束就删。每次启动前，应用先让 Harness 给出合成后的配置（`--dump-config`，不调模型），`acp` 配置里还有 MCP 服务器或工具开着就不启动她的聊天，所以不要把 MCP 服务器登记在那里。应用从那个进程的环境里去掉 `DEEPSEEK_API_KEY`，从不读 Harness 的登录文件，也不往 `~/.dsh` 里写东西。填了自己的 API 密钥时，聊天改为直接走 DeepSeek 的接口。实现见 `electron/brain/chat-slot/deepseek-harness/`。
 
 </details>
 

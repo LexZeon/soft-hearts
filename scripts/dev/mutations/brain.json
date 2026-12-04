@@ -5648,6 +5648,149 @@
   ]
  },
  {
+  "id": "DHT1-unsafe-tree-starts-anyway",
+  "part": "brain",
+  "file": "electron/brain/chat-slot/deepseek-harness/resident.ts",
+  "find": "    if (!tree.ok) {\n",
+  "replace": "    if (!tree.ok && tree.why !== 'unsafe') {\n",
+  "what": "deep：启动前查树发现 MCP 客户端或工具，照样起她的聊天进程（用户 acp 层的 MCP 服务器会在她的聊天里启动）",
+  "tests": [
+   "tests/deep-harness-tree.test.ts"
+  ]
+ },
+ {
+  "id": "DHT2-old-harness-starts-unchecked",
+  "part": "brain",
+  "file": "electron/brain/chat-slot/deepseek-harness/resident.ts",
+  "find": "    if (!tree.ok) {\n",
+  "replace": "    if (!tree.ok && tree.why === 'unsafe') {\n",
+  "what": "deep：Harness 太旧或查树失败时不拒绝，直接起她的聊天进程（看不到树也放行）",
+  "tests": [
+   "tests/deep-harness-tree.test.ts"
+  ]
+ },
+ {
+  "id": "DHT3-mcp-client-not-a-risk",
+  "part": "brain",
+  "file": "electron/brain/chat-slot/deepseek-harness/tree-check.ts",
+  "find": "  if (/mcp/iu.test(own)) return 'mcp';\n",
+  "replace": "",
+  "what": "deep：查树不再把 MCP 客户端当风险",
+  "tests": [
+   "tests/deep-harness-tree.test.ts"
+  ]
+ },
+ {
+  "id": "DHT4-expression-disabled-counted-off",
+  "part": "brain",
+  "file": "electron/brain/chat-slot/deepseek-harness/tree-check.ts",
+  "find": "      if (entry.disabled === 'yes') continue;\n",
+  "replace": "      if (entry.disabled !== 'no') continue;\n",
+  "what": "deep：查树把 !!js 表达式的 disabled 当成关着（看不出的当安全）",
+  "tests": [
+   "tests/deep-harness-tree.test.ts"
+  ]
+ },
+ {
+  "id": "DHT5-groups-not-looked-into",
+  "part": "brain",
+  "file": "electron/brain/chat-slot/deepseek-harness/tree-check.ts",
+  "find": "      if (entry.children) { walk(entry.children); continue; }\n",
+  "replace": "      if (entry.children) continue;\n",
+  "what": "deep：查树不看组（cordis:group）里面，组里的 MCP 客户端漏过去",
+  "tests": [
+   "tests/deep-harness-tree.test.ts"
+  ]
+ },
+ {
+  "id": "DHT6-include-allowed",
+  "part": "brain",
+  "file": "electron/brain/chat-slot/deepseek-harness/tree-check.ts",
+  "find": "      if (entry.name === 'cordis:include') { found.push({ kind: 'include', id: entry.id, name: entry.name }); continue; }\n",
+  "replace": "      if (entry.name === 'cordis:include') continue;\n",
+  "what": "deep：查树放行看不到内容的 include 条目",
+  "tests": [
+   "tests/deep-harness-tree.test.ts"
+  ]
+ },
+ {
+  "id": "DHT7-unknown-package-allowed",
+  "part": "brain",
+  "file": "electron/brain/chat-slot/deepseek-harness/tree-check.ts",
+  "find": "  if (!name.startsWith(HARNESS_SCOPE)) return 'unknown-plugin';\n",
+  "replace": "  if (!name.startsWith(HARNESS_SCOPE)) return null;\n",
+  "what": "deep：查树放行 Harness 以外的插件包",
+  "tests": [
+   "tests/deep-harness-tree.test.ts"
+  ]
+ },
+ {
+  "id": "DHT8-any-file-plugin-allowed",
+  "part": "brain",
+  "file": "electron/brain/chat-slot/deepseek-harness/tree-check.ts",
+  "find": "    return file !== null && samePath(file, ownPlugin, platform) ? null : 'unknown-plugin';\n",
+  "replace": "    return null;\n",
+  "what": "deep：查树把任何文件插件都当成她自己的插件放行",
+  "tests": [
+   "tests/deep-harness-tree.test.ts"
+  ]
+ },
+ {
+  "id": "DHT9-unreadable-dump-passes",
+  "part": "brain",
+  "file": "electron/brain/chat-slot/deepseek-harness/tree-check.ts",
+  "find": "  try { entries = parseComposedTree(run.stdout); } catch (error) { return { ok: false, why: 'failed', detail: error instanceof Error ? error.message : String(error), ms }; }\n",
+  "replace": "  try { entries = parseComposedTree(run.stdout); } catch { return { ok: true, ms }; }\n",
+  "what": "deep：读不懂的树当成安全放行",
+  "tests": [
+   "tests/deep-harness-tree.test.ts"
+  ]
+ },
+ {
+  "id": "DHT10-channel-id-left-on",
+  "part": "brain",
+  "file": "scripts/editions/deep/harness/chat-only.yml",
+  "find": "- { id: mcp-soft-hearts-deep, disabled: true }\n",
+  "replace": "",
+  "what": "deep：只聊天补丁不再关掉应用自己频道在 acp 里的登记（mcp-soft-hearts-deep）",
+  "tests": [
+   "tests/deep-harness-tree.test.ts"
+  ]
+ },
+ {
+  "id": "DHT11-plugin-tools-not-closed",
+  "part": "brain",
+  "file": "scripts/editions/deep/harness/soft-hearts-chat.mjs",
+  "find": "    if (id) for (const what of closeTools(agent?.ctx)) say({ type: 'hook-missing', session: id, what });\n",
+  "replace": "",
+  "what": "deep：Harness 里的插件不再在会话一开始挡住全部工具、拒绝每次调用",
+  "tests": [
+   "tests/deep-harness-tree.test.ts"
+  ]
+ },
+ {
+  "id": "DHT12-plugin-restricts-nothing",
+  "part": "brain",
+  "file": "scripts/editions/deep/harness/soft-hearts-chat.mjs",
+  "find": "tools.restrict({ allow: [] }); else missing.push('tool restriction');",
+  "replace": "tools.restrict({ deny: [] }); else missing.push('tool restriction');",
+  "what": "deep：插件的工具遮罩什么都不挡（deny 空）",
+  "tests": [
+   "tests/deep-harness-tree.test.ts"
+  ]
+ },
+ {
+  "id": "DHT13-tool-report-blind-again",
+  "part": "brain",
+  "file": "scripts/editions/deep/harness/soft-hearts-chat.mjs",
+  "find": "  if (scope !== undefined && typeof toolSet.view === 'function') {\n",
+  "replace": "  if (false && typeof toolSet.view === 'function') {\n",
+  "what": "deep：插件的工具报告又读不懂 Harness 0.2.2 的步骤工具集（工具到了模型那里也报不出来）",
+  "tests": [
+   "tests/deep-harness-tree.test.ts"
+  ]
+ },
+ {
   "id": "i262-care-keep-line-removed",
   "part": "brain",
   "file": "shared/foundation/i139-texts.ts",
