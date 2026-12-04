@@ -19,7 +19,7 @@
  *    hash and refuses a save for any other key; the profile holds part names and measured numbers, never a path.
  * Music (batch 6) needs nothing here: its samples come from the wiring, and only while the user's own 和她一起听 switch is on.
  */
-import type { HerLifeMotionResource, ModelProfileCacheView } from '../../../shared/stage';
+import type { HerLifeMotionResource, ModelProfileCacheView, SoftReport } from '../../../shared/stage';
 import type { AssetRef } from '../../../shared/foundation/settings';
 import type { BehaviorMotionResource, BodyMotionPlan, BodyMotionResource, BodyStageObservation, ChatGestureResource, HerActionOutcome,
   HerActionResource } from '../../../shared/actions';
@@ -47,11 +47,17 @@ export interface WindowStageHost {
   getModelProfile?(): Promise<ModelProfileCacheView>;
   /** 2026-11-27: hands the host the check-up built on load, once per model (src/stage/model-profile-save.ts); false: refused. */
   saveModelProfile?(modelKey: string, profile: unknown): Promise<boolean>;
+  /**
+   * 2026-12-01 (docs/claude/2026-12-01-deform-page.md): what the soft layer can do on this model, for the 「软软的」 page (a closed report the host
+   * checks whole: which tool can be used and why not, what a frame costs); the answer says whether a page asked lately. Only the companion window's
+   * port has it; the control window's preview does not report.
+   */
+  reportSoft?(report: SoftReport): Promise<boolean>;
 }
 /** Every method the engine may call, by name. */
 export const WINDOW_STAGE_HOST_METHODS: readonly (keyof WindowStageHost)[] = Object.freeze(['isBehaviorModelSupported', 'resolveChatGesture',
   'resolveHerAction', 'reportHerAction', 'getBehaviorBodyPlan', 'resolveBehaviorBody', 'resolveBehaviorMotion', 'resolveHerLifeMotion', 'getRestStand',
-  'getModelProfile', 'saveModelProfile']);
+  'getModelProfile', 'saveModelProfile', 'reportSoft']);
 
 /** Picks the engine's port out of the companion window's preload: a new object with the allowed methods only, each bound. */
 export function windowStageHost(desktop: WindowStageHost): WindowStageHost {
@@ -67,5 +73,6 @@ export function windowStageHost(desktop: WindowStageHost): WindowStageHost {
     getRestStand: async () => (await desktop.getRestStand?.()) ?? null,
     getModelProfile: () => desktop.getModelProfile!(),
     saveModelProfile: (modelKey: string, profile: unknown) => desktop.saveModelProfile!(modelKey, profile),
+    reportSoft: (report: SoftReport) => desktop.reportSoft ? desktop.reportSoft(report) : Promise.resolve(false),
   });
 }

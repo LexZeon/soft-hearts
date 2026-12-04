@@ -4,11 +4,11 @@
  "slack": 4096,
  "hotspots": {
   "electron/main.ts": {
-   "bytes": 63592,
+   "bytes": 63240,
    "reason": "2026-11-17 baseline when the check was added"
   },
   "src/main.ts": {
-   "bytes": 5915,
+   "bytes": 5912,
    "reason": "2026-11-17 baseline when the check was added"
   },
   "shared/contracts.ts": {
@@ -16,8 +16,8 @@
    "reason": "2026-11-17 baseline when the check was added"
   },
   "electron/safety/preload.ts": {
-   "bytes": 37094,
-   "reason": "2026-11-28: rememberGreeting forwards its one mode argument (+8, docs/claude/2026-11-28-first-greeting-race.md); and (docs/claude/2026-11-28-i246-shared-pieces.md): three typed entries on one line, getAgentKey / setAgentKey / clearAgentKey (control window only), for the API-key panel of an edition whose chat agent signs in with a key; the preload is one explicit whitelist object and cannot be split. The host answers only { stored, wanted }, never the key"
+   "bytes": 37298,
+   "reason": "2026-12-01 2026-12-01 (docs/claude/2026-12-01-deform-page.md): the soft layer settings page needs four typed entries (getSoft, trySoft, reportSoft, onSoft: the wiring golden reads the preload's literal invoke and subscribe calls, so they cannot be spread in from another file). +204 bytes, nothing else of the preload changed"
   }
  },
  "handlers": {

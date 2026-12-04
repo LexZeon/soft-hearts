@@ -802,5 +802,175 @@
   "tests": [
    "tests/edition-lacks.test.ts"
   ]
+ },
+ {
+  "id": "I264A-6-appearance-not-saved",
+  "part": "settings",
+  "file": "electron/settings/validation.ts",
+  "find": "    appearance: appearancePreference(s.appearance),\n",
+  "replace": "",
+  "what": "外观：选的深浅色没存下来，重启就变回去",
+  "tests": [
+   "tests/ui-theme.test.ts"
+  ]
+ },
+ {
+  "id": "I264A-11-choice-not-handed-over",
+  "part": "settings",
+  "file": "electron/settings/appearance.ts",
+  "find": "  if (theme.themeSource !== wanted) theme.themeSource = wanted;",
+  "replace": "",
+  "what": "外观：选了深色或浅色，窗口一个都没跟着变",
+  "tests": [
+   "tests/ui-theme.test.ts"
+  ]
+ },
+ {
+  "id": "ST-I264-compat-leaf",
+  "part": "settings",
+  "file": "src/settings/panel-registry.ts",
+  "find": "owns: ['user-profile-toggle']",
+  "replace": "owns: ['user-profile-toggle-moved']",
+  "what": "旧的一个叶子编号（画像与称呼）在新结构里没有地方可去",
+  "tests": [
+   "tests/panel-registry.test.ts",
+   "tests/home-panel.test.mjs"
+  ]
+ },
+ {
+  "id": "ST-I264-search-leaf-names",
+  "part": "settings",
+  "file": "src/settings/panel-search.ts",
+  "find": ", ...leafTexts.map(item => item.text)].join",
+  "replace": "].join",
+  "what": "搜索不再按旧入口的名字找（搜「头发跟随」找不到所在分区）",
+  "tests": [
+   "tests/panel-registry.test.ts",
+   "tests/home-panel.test.mjs"
+  ]
+ },
+ {
+  "id": "ST-I264-assistant-first",
+  "part": "settings",
+  "file": "src/settings/home.ts",
+  "find": "root.replaceChildren(hero, common, all);",
+  "replace": "root.replaceChildren(common, hero, all);",
+  "what": "首页上 Claude 助手的输入框不再排第一",
+  "tests": [
+   "tests/panel-registry.test.ts",
+   "tests/home-panel.test.mjs"
+  ]
+ },
+ {
+  "id": "ST-I264-focus-missing",
+  "part": "settings",
+  "file": "src/settings/panel-focus.ts",
+  "find": "if (!shown.length) return 0;",
+  "replace": "",
+  "what": "分区里的元素还没出现时，整页被藏空",
+  "tests": [
+   "tests/panel-registry.test.ts",
+   "tests/home-panel.test.mjs"
+  ]
+ },
+ {
+  "id": "ST-I264-senses-only-off",
+  "part": "settings",
+  "file": "src/settings/home-cards.ts",
+  "find": "if (box?.checked) box.click();",
+  "replace": "if (box) box.click();",
+  "what": "首页「全部关闭」会把没开着的感知也点开",
+  "tests": [
+   "tests/panel-registry.test.ts",
+   "tests/home-panel.test.mjs"
+  ]
+ },
+ {
+  "id": "ST-I264-hidden-wins",
+  "part": "settings",
+  "file": "src/settings/style.css",
+  "find": "[hidden] {\n  display: none !important;\n}\n",
+  "replace": "",
+  "what": "带 hidden 的按钮又被 inline-flex 盖过，空按钮、取消、重试冒出来",
+  "tests": [
+   "tests/home-panel.test.mjs"
+  ]
+ },
+ {
+  "id": "ST-I264-home-top",
+  "part": "settings",
+  "file": "src/settings/panel-view.ts",
+  "find": "if (home) home.scrollTop = 0;",
+  "replace": "",
+  "what": "首页再打开时停在上次滚到的位置，看不到 Claude 助手的标题",
+  "tests": [
+   "tests/home-panel.test.mjs"
+  ]
+ },
+ {
+  "id": "ST-I264-unbound-in-header",
+  "part": "settings",
+  "file": "src/settings/header-menu.ts",
+  "find": "headerAnchor.insertAdjacentElement('beforebegin', entry);",
+  "replace": "",
+  "what": "「让她出来」留在「…」菜单里，头部看不到",
+  "tests": [
+   "tests/home-panel.test.mjs"
+  ]
+ },
+ {
+  "id": "ST-I264-strip-list-from",
+  "part": "settings",
+  "file": "src/settings/panel-view.ts",
+  "find": "export const STRIP_LIST_FROM = 7;",
+  "replace": "export const STRIP_LIST_FROM = 99;",
+  "what": "七个以上的分区又挤成一排",
+  "tests": [
+   "tests/home-panel.test.mjs"
+  ]
+ },
+ {
+  "id": "HR-setting-checked",
+  "part": "settings",
+  "file": "electron/settings/validation.ts",
+  "find": "...(headRhythmLevel(s.headRhythm) ? { headRhythm: headRhythmLevel(s.headRhythm)! } : {}),",
+  "replace": "...(s.headRhythm ? { headRhythm: s.headRhythm } : {}),",
+  "what": "主机不校验「待着时头动得多少」",
+  "tests": [
+   "tests/head-rhythm-setting.test.ts"
+  ]
+ },
+ {
+  "id": "HR-setting-unchosen",
+  "part": "settings",
+  "file": "electron/foundation/head-rhythm.ts",
+  "find": "(!chosen && level === headRhythmDefault(channel))",
+  "replace": "false",
+  "what": "没选过也被存成选了（换渠道后默认不跟着走）",
+  "tests": [
+   "tests/head-rhythm-setting.test.ts"
+  ]
+ },
+ {
+  "id": "HR-stable-off",
+  "part": "settings",
+  "file": "shared/foundation/channel-defaults.ts",
+  "find": "return channel === 'stable' ? 'off' : 'mid';",
+  "replace": "return 'mid';",
+  "what": "稳定版没选过时也开着",
+  "tests": [
+   "tests/head-rhythm-setting.test.ts"
+  ]
+ },
+ {
+  "id": "HR-focus-view",
+  "part": "settings",
+  "file": "electron/stage/her-life/host.ts",
+  "find": "const focus = Math.round(Math.min(1, Math.max(0, Number(input.busy?.focus) || 0)) * 10) / 10,",
+  "replace": "const focus = Number(input.busy?.focus) || 0,",
+  "what": "专心的程度原样交给窗口（不取整，变一点就发一次）",
+  "tests": [
+   "tests/head-rhythm-setting.test.ts"
+  ]
  }
 ]

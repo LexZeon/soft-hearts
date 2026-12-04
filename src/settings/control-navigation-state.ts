@@ -79,6 +79,11 @@ export const CONTROL_NAVIGATION: readonly ControlNavigationGroup[] = navigationF
       leaf("appearance", "physics-chest", "胸部弹性", "physics-chest-enabled"),
       leaf("appearance", "physics-quality", "物理质量", "physics-quality"),
     ]),
+    group("appearance-soft", "软软的", [
+      leaf("appearance", "soft-layer", "软软的（脸颊、身体的软）", "soft-layer-setting"),
+      leaf("appearance", "soft-touch", "碰了才软", "soft-touch-gate"),
+      leaf("appearance", "head-rhythm", "待着时头动得多少", "head-rhythm-setting"),
+    ]),
     group("appearance-camera", "镜头", [
       leaf("appearance", "camera-edit", "调整模式入口", "camera-edit"),
       leaf("appearance", "camera-values", "角度、距离与中心", "camera-section"),
@@ -162,9 +167,10 @@ export const CONTROL_NAVIGATION: readonly ControlNavigationGroup[] = navigationF
     leaf("privacy", "privacy-face-check", "认出是不是你（Beta）", "face-check"),
     leaf("privacy", "privacy-pose-sensing", "本机姿态感知组件", "pose-sensing"),
     leaf("privacy", "privacy-ui-language", "界面语言", "interface-language"),
+    leaf("privacy", "privacy-theme", "外观（深色 / 浅色）", "theme-setting"), // I-264 A 「外观」
     leaf("privacy", "privacy-agent-channel", "Claude 内部通道", "agent-channel"),
     leaf("privacy", "privacy-proactive-talk", "她主动找你说话", "proactive-talk-section"),
-    leaf("privacy", "privacy-channel-gates", "还在试用的功能（让她出来、碰了才软）", "channel-gates"),
+    leaf("privacy", "privacy-channel-gates", "还在试用的功能（让她出来、三人同框）", "channel-gates"),
     leaf("privacy", "privacy-feed", "喂食认图", "feed-recognition"),
     leaf("privacy", "privacy-crisis-region", "所在地区（求助信息用）", "crisis-region-section"),
     leaf("privacy", "privacy-user-activity", "知道你是不是在忙", "user-activity"),

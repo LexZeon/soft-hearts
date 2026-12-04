@@ -170,9 +170,9 @@ function texts(): Record<string, string> {
 
 /** sha256 of each text at b63aa359 (switch off, stable switch defaults). session-system:default, session-system:speak-only, chat-system:fallback and the inner-loop texts (six) re-pinned 2026-11-24 on purpose for I-206 (guilt / leaving wording removed; session was 20f1c369…33c5). session-system:default was re-pinned on 2026-11-19 for the slow_warm_up rename; it was c3e76d5f…db78. */
 const GOLDEN: Record<string, string> = {
-  'session-system:default': 'c752893ed8051a83a57cf0e897527a97420af612888e4dd130dcfd8bbf7057a0',
-  'session-system:speak-only': 'ca1e392df5f21b0587cb38a70cc5822c83e11ed4925382ac2e490fff9d8a0fbf',
-  'chat-system:fallback': 'b37e113da31acb25f9a0b9de8f9bfb5691ee223fe5076904e534e3d700e153fc',
+  'session-system:default': '97b11592f678fbee94afb5a6a56337d26d0569b46cd9e054c17160193b1d7904',
+  'session-system:speak-only': 'e064d0a3a8173a230d85a364d8197ad44360618ba44d6cb7f38be9faaa1671c8',
+  'chat-system:fallback': 'e06d0fb01ad512488038d9fa3d130ac81755f0eb9d5c2c3a0a4307733da44d38',
   'claude-system:one-off': 'c5a657a67b849c235054b8cacb1b89b409e4b58a26ae71af3897a6b5e4133e9b',
   'follow-up-header': '754f7f01dde5296e7898b83fa02785d5826333a9202eb84ed0477e46a940d4ee',
   'compose:opening': 'fa7f4ff590066d55e9bdb4160ef69a6f9010285e465dab3329f6b64b0c82b9f6',

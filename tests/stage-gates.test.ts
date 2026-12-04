@@ -219,11 +219,20 @@ test('the topmost guard is started and returns her to the top of the band at her
 // ---------------------------------------------------------------- the single emoji
 
 test('single emoji: never while she is dragged or hidden, and a new body model or a hidden pet drops a waiting one', () => {
-  const available = (pet: Win, active: boolean) => option<() => boolean>('singleEmojiCues', 'available', { pet, store: { current: { model: {} } }, petWindowDrag: { active } })();
+  const available = (pet: Win, active: boolean, out = false) => option<() => boolean>('singleEmojiCues', 'available', { pet, store: { current: { model: {} } }, petWindowDrag: { active }, out: () => out })();
   assert.equal(available(win(2), false), true);
   assert.equal(available(win(2), true), false, 'not while she is dragged');
   assert.equal(available(win(2, { visible: false }), false), false);
   assert.equal(available(win(2, { minimized: true }), false), false);
+  assert.equal(available(win(2, { visible: false }), false, true), true, 'out in full screen: the companion window is away, she is not (2026-11-30)');
+  for (const out of [true, false]) {
+    const went: string[] = [];
+    const ports = { out: () => out, emojiOut: { show: () => { went.push('full screen'); return true; }, clear: () => went.push('clear full screen') },
+      singleEmojiWindow: { show: () => { went.push('window'); return true; }, clear: () => went.push('clear window') } };
+    assert.equal(option<(cue: unknown) => boolean>('singleEmojiCues', 'show', ports)({}), true);
+    option<() => void>('singleEmojiCues', 'hide', ports)();
+    assert.deepEqual(went, [out ? 'full screen' : 'window', 'clear window', 'clear full screen']);
+  }
   let invalidated = 0;
   for (const event of ['hide', 'minimize']) {
     const before = invalidated;

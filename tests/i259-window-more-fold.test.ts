@@ -5,7 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { installPetWindow } from './helpers/pet-window-dom';
-import { ALL_ON, RUNTIME, WINDOW_UI_ALL_OFF, css, smallWindow } from './helpers/i259-small-window';
+import { RUNTIME, css, smallWindow } from './helpers/i259-small-window';
 import { renderPet } from '../src/stage/PetUI';
 import { PET_FLOATING_NOT_POPUPS, PET_POPUPS } from '../src/stage/pet-popups';
 import { FOLDED_EXEMPT, FOLDED_PARTS, FoldAll, unfoldOnClickingHer } from '../src/stage/window-controls/fold-all';
@@ -95,24 +95,23 @@ test('the buttons moved into the strip and the panel still do what they did', t 
   assert.equal(w.byId('ub-more').dataset.tooltip?.startsWith('更多'), true, 'the new buttons get hover words too');
 });
 
-test('switches off: the window has none of interface B (no body class, no pill, the old talk bar)', t => {
-  const w = smallWindow(t, WINDOW_UI_ALL_OFF);
-  for (const name of ['ub-sense', 'ub-more', 'ub-folded']) assert.equal(w.body.classList.contains(name), false, name);
-  assert.equal(w.document.querySelector('.ub-bar'), null);
-  assert.equal(w.document.querySelector('.ub-bar-pill'), null);
-  assert.equal(w.document.getElementById('ub-sense-bar'), null);
-  assert.equal(w.document.getElementById('ub-more-panel'), null);
-  assert.equal(w.byId('chat-input').getAttribute('placeholder'), '和我说点什么…', 'the old placeholder');
-  assert.equal(w.byId('pet-toolbar-toggle').textContent, '>');
+test('the window is drawn as interface B at once: the bar, its pill, the strip and the 「更多」 panel are there, and nothing starts folded', t => {
+  const w = smallWindow(t);
+  assert.equal(w.body.classList.contains('ub-folded'), false);
+  assert.ok(w.document.querySelector('.ub-bar'));
+  assert.ok(w.document.querySelector('.ub-bar-pill'));
+  assert.ok(w.document.getElementById('ub-sense-bar'));
+  assert.ok(w.document.getElementById('ub-more-panel'));
+  assert.notEqual((w.byId('chat-input') as unknown as { placeholder?: string }).placeholder, '和我说点什么…', 'the talk bar\'s own placeholder, not the old one');
 });
 
 test('folded: every part of the window\'s interface is hidden by one rule, and every part of the markup is either hidden or never drawn by itself', t => {
   const hidden = (selector: string) => css.includes(`body.ub-folded ${selector}`) && /body\.ub-folded[^{]*\{\s*display:none !important/.test(css);
   for (const selector of FOLDED_PARTS) assert.ok(hidden(selector), `${selector} must be hidden while folded (window-controls.css)`);
   assert.match(css, /body\.ub-folded #pet-reply-reader\s*\{\s*display:none !important/, 'the last selector of the list carries the declaration');
-  // Every top-level piece of the small window's markup (all switches on).
+  // Every top-level piece of the small window's markup.
   const dom = installPetWindow(t);
-  renderPet(dom.app as unknown as HTMLElement, ALL_ON);
+  renderPet(dom.app as unknown as HTMLElement);
   const exempt = new Set(Object.keys(FOLDED_EXEMPT));
   const stray = dom.app.children.filter(node => !FOLDED_PARTS.some(selector => node.matches(selector)) && !exempt.has(node.id) && ![...exempt].some(name => node.classList.contains(name)))
     .map(node => node.id || node.className);

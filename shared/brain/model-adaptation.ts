@@ -8,7 +8,7 @@
  */
 import type { ModelProfile } from '../stage';
 import { FINGER_WORDS, STANDARD_PARENTS, structureDifferences, type Finger, type StandardBone, type StructureDifference } from '../actions';
-import { HER_ACTIONS, HER_ACTION_PART_NAMES, HER_ACTION_SPECS, herActionSupport, type HerActionId, type HerActionSupport } from '../actions';
+import { HER_ACTIONS, HER_ACTION_PART_NAMES, HER_ACTION_SPECS, herActionSupport, type HerActionId, type HerActionSupport, type HerSoftSupport } from '../actions';
 import type { HaikuMatches } from '../stage';
 
 /** Gene's standard skeleton: each standard bone's nearest standard ancestor (the universal skeleton's STANDARD_PARENTS). */
@@ -23,8 +23,8 @@ export interface ModelAdaptation {
   fingerIssues: ModelProfile['bones']['fingerIssues'];
 }
 /** `haiku`: bones haiku matched for this model (they count as there, as on the capability card). */
-export function modelAdaptation(profile: ModelProfile | null | undefined, haiku: HaikuMatches = {}): ModelAdaptation {
-  return { actions: herActionSupport(profile, haiku.bones ?? {}, haiku.morphs ?? {}), structure: profile ? structureDifferences(GENE_STANDARD_PARENTS, profile.bones.parents ?? {}) : [],
+export function modelAdaptation(profile: ModelProfile | null | undefined, haiku: HaikuMatches = {}, soft: HerSoftSupport = {}): ModelAdaptation {
+  return { actions: herActionSupport(profile, haiku.bones ?? {}, haiku.morphs ?? {}, soft), structure: profile ? structureDifferences(GENE_STANDARD_PARENTS, profile.bones.parents ?? {}) : [],
     fingerIssues: [...profile?.bones.fingerIssues ?? []] };
 }
 

@@ -7,14 +7,15 @@
 import { spawn } from 'node:child_process';
 import { spawnClaudeRunner, type ClaudeCodeRunner } from './claude-code-link';
 // I-246 deep: the checked line itself lives with the agent programs (a block that keeps its agent program running starts it the same way).
-import { commandShellLine, needsCommandShell } from '../../brain';
+import { commandShellLine, needsCommandShell, withProgramFolders } from '../../brain';
 
 export { commandShellLine, needsCommandShell };
 
 /** A runner for an agent program: direct for a program file, through checked cmd.exe for a script. */
 export function agentRunner(program: string, env: NodeJS.ProcessEnv, gate?: () => Promise<{ release(): void }>,
   platform: NodeJS.Platform = process.platform): ClaudeCodeRunner {
-  if (!needsCommandShell(program, platform)) return spawnClaudeRunner(program, env, [], undefined, gate);
+  // I-272: on macOS and Linux a Dock or Finder start has a short PATH; the program's own folder and the usual ones are added (Windows: unchanged).
+  if (!needsCommandShell(program, platform)) return spawnClaudeRunner(program, withProgramFolders(env, program, { platform }), [], undefined, gate);
   const runOne: ClaudeCodeRunner = (args, timeoutMs) => new Promise(resolve => {
     const line = commandShellLine(program, args);
     if (line === null) { resolve({ code: null, stdout: '', stderr: '', error: '这个程序要经 cmd.exe 启动，参数里有不能交给它的字符，没有启动。' }); return; }

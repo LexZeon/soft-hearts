@@ -16,6 +16,7 @@ import { StartWarmer, type StartOpeningInput } from './long-chat/start-warm';
 import { planOnceLines, type OnceLine, type OpeningMemory, type RelaxedChat } from './i139-chat';
 import { callGlanceKnobs, glancesMustGo, glanceTag, HeldGlances, keepsGlances, pastGlancesLine, readGlanceMark, type CallGlanceKnobs } from './call-glances';
 import { continuable, extendReply, forgetReplyOutput, recordTurn, regroupTurns, settleShownTurns, type SessionLogTurn } from './claude-session-log';
+import { adoptToldCut } from './claude-session-cut';
 
 type Emit = (type: StreamEvent['type'], text: string) => void;
 
@@ -466,6 +467,8 @@ export class PersistentClaudeChat {
         session.known = [];
         plan = planSessionTurn(null, history);
       }
+      // 2026-12-01: her newest reply was cut (a call's barge-in) and this turn tells her so: the record takes her history's cut form (claude-session-cut.ts).
+      if (session && !plan && input.cutTold && adoptToldCut(session.known, history)) plan = planSessionTurn(session.known, history);
       if (session && !plan) session = this.closeSession('diverged', `diverged-${explainDivergence(session.known, history)}`);
       let processKind: ClaudeTimingInfo['process'] = 'warm';
       let reuse: FirstCharReuse = 'warm';

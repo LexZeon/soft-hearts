@@ -21,7 +21,7 @@ const read = (file: string) => readFileSync(path.join(root, file), 'utf8');
 const leavesOf = (nodes: readonly ControlNavigationNode[]): string[] => nodes.flatMap(node => isNavigationGroup(node) ? leavesOf(node.children) : [node.id]);
 
 /** The panels and tools the app mounts: classes made with `new` by the control window's wiring and the developer panel, and the mount functions of its buttons. */
-const MOUNT_FILES = ['src/wiring/control-window-wiring.ts', 'src/wiring/memory-wiring.ts', 'src/wiring/senses-wiring.ts', 'src/wiring/mood-wiring.ts', 'src/mood/MoodCompanion.ts'];
+const MOUNT_FILES = ['src/wiring/control-window-wiring.ts', 'src/wiring/memory-wiring.ts', 'src/wiring/senses-wiring.ts', 'src/wiring/mood-wiring.ts', 'src/wiring/soft-layer-wiring.ts', 'src/mood/MoodCompanion.ts'];
 const PANEL_CLASS = /\bnew ([A-Z]\w*(?:Panel|Controls|Section|Cards|Page|Tasks|Library|Toggle|Notice|Switch|History|Button|Options))\(/gu;
 const MOUNT_FUNCTION = /\b(mount\w+Button)\(/gu;
 function mountedPanels(sources: Record<string, string> = Object.fromEntries(MOUNT_FILES.map(file => [file, read(file)]))): string[] {

@@ -25,7 +25,9 @@ export const TAKE_ME_THERE_PLACES = {
   // The stable channel's switches that start off (让她出来, 碰了才软).
   'trial-features': place('privacy-channel-gates', '还在试用的功能', '还在试用的功能', '试用的功能', '试用功能', '试验功能', '试用开关'),
   'unbound-entry': place('privacy-channel-gates', '让她出来（Unbound）', '让她出来', 'Unbound', 'unbound', '出来玩', '她出来'),
-  'touch-soft': place('privacy-channel-gates', '碰了才软', '碰了才软', '拉她', '拉伸', '果冻', '软一点', '软体', '陷下去'),
+  // moved to 「软软的」 on 她 (docs/claude/2026-12-01-deform-page.md); the old words still find it.
+  'touch-soft': place('soft-touch', '碰了才软', '碰了才软', '拉她', '拉伸', '果冻', '软一点', '软体', '陷下去'),
+  'soft-layer': place('soft-layer', '软软的', '软软的', '变形器', '软层', '捏脸软', '脸颊软', '软糯', '写实手感', '卡通手感', '软硬手感'),
   // The companion window's own switches (显示桌宠, 始终置顶, 鼠标穿透).
   'companion-window': place('privacy-pet', '桌宠窗口（置顶、鼠标穿透）', '穿透模式', '鼠标穿透', '点击穿透', '穿透', '始终置顶', '置顶', '桌宠窗口', '显示桌宠'), // no-pet-ok: privacy-pet is the existing navigation leaf id
   // Voice and call.
@@ -52,6 +54,7 @@ export const TAKE_ME_THERE_PLACES = {
   motion: place('motion-bundled', '动作库', '动作库', '预装动作', '本地动作', 'VMD', '动作设置'),
   physics: place('physics-hair', '头发和胸部物理', '头发物理', '胸部物理', '头发跟随', '胸部弹性', '物理质量', '物理开关'),
   'stage-camera': place('camera-values', '镜头', '镜头设置', '调镜头', '取景', '全身取景', '半身取景', '镜头角度'),
+  'head-rhythm': place('head-rhythm', '待着时头动得多少', '待着时的头', '头的节奏', '头动得多少', '头动多少', '待机头动'), // I-269
   'single-emoji': place('appearance-emoji', '独立表情与贴纸', '独立表情', '角色贴纸', '表情贴纸', '贴纸'),
   'natural-motion': place('natural-gaze', '自然表现', '视线跟随', '呼吸幅度', '渲染帧率', '帧率', '自然表现'),
   // Connection and voice output.
@@ -60,6 +63,7 @@ export const TAKE_ME_THERE_PLACES = {
   'face-check': place('privacy-face-check', '认出是不是你（Beta）', '认出是不是你', '认脸', '脸部识别', '登记我的脸', '登记脸'),
   'pose-sensing': place('privacy-pose-sensing', '本机姿态感知组件', '姿态感知', '姿势识别组件', '感知组件'),
   'ui-language': place('privacy-ui-language', '界面语言', '界面语言', '界面换成', '换成英文界面', '换界面语言'),
+  theme: place('privacy-theme', '外观（深色 / 浅色）', '外观设置', '深色模式', '浅色模式', '暗色模式', '夜间模式', '界面颜色'), // I-264: right under the interface language
   'agent-channel': place('privacy-agent-channel', 'Claude 内部通道', '内部通道', '三方互通', '通道设置', '接入命令'),
   'feed-recognition': place('privacy-feed', '喂食认图', '喂食认图', '认图', '喂食设置'),
   'proactive-talk': place('privacy-proactive-talk', '她主动找你说话', '主动找我说话', '主动说话', '主动聊天', '主动搭话'),

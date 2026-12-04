@@ -4,6 +4,7 @@
 // Optional: MMD_TEST_CANDIDATE_MANIFEST=<validated.json>; defaults to source/../validated.json.
 // Optional: MMD_TEST_EXPECTED_STAGE_SHA256=<group-reviewed merged Stage hash>.
 // Every profile/card/message is synthetic. No renderer-created crying state is injected.
+import { closeElectron } from './lib/electron-cleanup.mjs';
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { createReadStream } from 'node:fs';
@@ -296,7 +297,7 @@ try {
   console.error(error);
 } finally {
   const cleanup = { appClosed: false, fakeClaudeExited: false, syntheticProfileRetained: true };
-  try { if (instance) await instance.close(); cleanup.appClosed = true; } catch (error) { errors.push({ type: 'cleanup-app', message: String(error) }); process.exitCode = 1; }
+  { const shut = await closeElectron(instance); cleanup.appClosed = shut.closed; if (!shut.closed) { errors.push({ type: 'cleanup-app', message: shut.error }); process.exitCode = 1; } }
   const fake = await claude.close(); cleanup.fakeClaudeExited = fake.fakeClaudeExited;
   if (!fake.fakeClaudeExited || !fake.claudeHomeEmpty) { errors.push({ type: 'cleanup-fake-claude', ...fake }); process.exitCode = 1; }
   try {

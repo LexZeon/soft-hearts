@@ -60,7 +60,7 @@ export async function startCardStickers(store: SettingsStore): Promise<void> {
     context:singleEmojiContext,store:stickerStore,
     identity:async()=>{const model=store.current.model,context=singleEmojiContext();if(!model||store.current.provider.kind!=='claude')return null;const modelKey=await blushCalibrations.keyForModel(model.path);if(context!==singleEmojiContext()||model.url!==store.current.model?.url)return null;return{context,modelUrl:model.url,binding:{characterId:characterCards.getActive().id,modelKey}};},
     publish:value=>{const { controls } = cardsNeeds; /* read when called */ if(controls&&!controls.isDestroyed())controls.webContents.send('desk:character-stickers',value);},
-    preview:async assetId=>{const view=await characterStickerHost!.get(),asset=view.saved.find(a=>a.id===assetId);return !!asset&&!!singleEmojiCues?.offer('sticker-preview-'+randomUUID(),asset.intent,singleEmojiContext());},
+    preview:async assetId=>{const view=await characterStickerHost!.get(),asset=view.saved.find(a=>a.id===assetId);return !!asset&&await singleEmojiCues?.preview(asset.intent,singleEmojiContext())==='shown';},
     // No transport: native pre-dispatch input/read and save-domain proof is not granted.
   });
   });

@@ -77,6 +77,8 @@ export interface VoiceOutputOptions {
    * voice skips): her bubble shows it then (src/voice/bubble-follow-view.ts). Reply segments only; never a preview.
    */
   onSegmentHeard?(fact: { replyId: string; segmentIndex: number; phase: 'start' | 'end' | 'skip' }): void;
+  /** 2026-12-01: adds the device watch's numbers to a finished record (src/voice/device-slow.ts); never throws into playback. */
+  annotate?(record: SpeechDiagnosticRecord, replyId?: string): SpeechDiagnosticRecord;
   /** Small adapters allow lifecycle tests without a browser or audio device. */
   createSystem?(onSpeaking: (active: boolean) => void, hooks?: SpeechOutputHooks): SystemVoice;
   createPlayer?(callbacks: StreamCallbacks): StreamVoice;
@@ -220,7 +222,7 @@ export class VoiceOutput {
   private readonly diagnostics: SpeechDiagnostics;
 
   constructor(private readonly options: VoiceOutputOptions) {
-    this.diagnostics = new SpeechDiagnostics({ now: () => this.now(), sink: record => options.api.recordSpeechDiagnostic?.(record) });
+    this.diagnostics = new SpeechDiagnostics({ now: () => this.now(), sink: (record, replyId) => options.api.recordSpeechDiagnostic?.(options.annotate?.(record, replyId) ?? record) });
     // R02: lip-sync for system speech follows the engine's progress, not only its start event.
     const hooks: SpeechOutputHooks = { onMouth: active => this.systemMouth(active), onEvent: event => this.systemEvent(event) };
     this.system = options.createSystem?.(value => this.systemSpeaking(value), hooks) ?? new SpeechOutput(value => this.systemSpeaking(value), hooks);

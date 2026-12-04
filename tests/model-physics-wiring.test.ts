@@ -62,6 +62,7 @@ function hostHarness(persist: (input: unknown) => Promise<ModelPhysicsSettings>)
     // (tests/physics-tuning-host.test.ts covers the tuning itself).
     physicsWithTuning: (settings: ModelPhysicsSettings) => settings,
     registerPhysicsLabHandlers: () => {},
+    acceptDeformSettings: async () => {}, // the soft layer's part, its own store (tests/deform-store.test.ts)
   };
   execute(hostSource, ['host', 'scopedHost'], sandbox, ['getModelPhysicsSettings', 'setModelPhysicsSettings']);
   const invoke = (method: string, id = 1, mainFrame = true, ...args: unknown[]) => {

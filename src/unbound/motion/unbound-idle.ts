@@ -93,7 +93,7 @@ export class UnboundIdleLayer {
     this.spring(wanted ? 1 : 0, step);
     const calm = this.calm.frame(step, this.owner.talking === true);
     if (this.w > 0) {
-      body.setPoseTargets(layerIdle(this.owner, sample, this.weight, idleHeadScale(calm, this.owner.headHeld ?? 0))); // I-175: a nod or a tilt holds the head: her own sway yields
+      body.setPoseTargets(layerIdle(this.owner, sample, this.weight, idleHeadScale(calm, this.owner.headHeld ?? 0) * (this.owner.idleHead ?? 1))); // I-269 trims it; I-175: a nod or a tilt holds the head: her own sway yields
       this.layered = true; this.dirty = false;
     } else if (this.dirty || this.layered) {
       body.setPoseTargets(this.owner);

@@ -6,6 +6,7 @@
  * registered for the companion, a few numbers about the screen, and her reply text.
  */
 import type { ModelPhysicsSettings } from '../stage';
+import type { HeadRhythmLevel } from '../foundation/settings';
 import { DEPTH_RANGE_M, VIEWER_DISTANCE_RANGE_M, type PhysicalScreen, type Placement, type Rect } from './world';
 import type { LookSpot } from './screen-terms';
 import { PEEK_KNOB_RANGES, type PeekView } from './director';
@@ -52,6 +53,10 @@ export const UNBOUND_REQUESTS = Object.freeze({
   resolveBehaviorMotion: 'unbound:resolve-behavior-motion',
   /** Batches D, F: one fact of hers ({ kind, value }, shared/unbound/sense-relay.ts HER_FACT_KINDS), from the shown window only (electron/unbound/sense-bridge.ts). */
   herFact: 'unbound:her-fact',
+  /** 2026-11-30: whether the standalone emoji it was given showed (shared/unbound/emoji.ts; electron/unbound/emoji-bridge.ts). */
+  emojiShown: 'unbound:emoji-shown',
+  /** 2026-12-01: what her stage tells the soft layer's settings page (shared/stage/deform-page.ts SoftReport), from the shown window only (electron/unbound/soft-bridge.ts). */
+  softReport: 'unbound:soft-report',
 } as const);
 export const UNBOUND_EVENTS = Object.freeze({
   scene: 'unbound:scene',
@@ -78,6 +83,8 @@ export const UNBOUND_EVENTS = Object.freeze({
   speechFace: 'unbound:speech-face',
   /** Batch C: one of her actions (desk:her-action) while she is out; her answer goes back by reportHerAction. */
   herAction: 'unbound:her-action',
+  /** 2026-12-01: the settings page's 「试一下」 for the soft layer (shared/stage/deform-page.ts SoftTry); her answer is in her next softReport. */
+  softTry: 'unbound:soft-try',
 } as const);
 
 export interface UnboundMotion {
@@ -112,6 +119,8 @@ export interface UnboundScene {
   /** The companion's 呼吸 setting (0..1). */
   breath: number;
   physics: ModelPhysicsSettings | null;
+  /** I-269 「待着时头动得多少」 (AppSettings.headRhythm, as in force); absent: off. */
+  headRhythm?: HeadRhythmLevel;
   world: UnboundWorld;
   /**
    * I-212: an entry's start in screen terms (shared/unbound/screen-terms LookSpot), present until the page has reported her height: the page

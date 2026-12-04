@@ -3,7 +3,9 @@
 // the synthetic Claude Code (scripts/lib/claude-smoke-fixture.mjs) and a stubbed desktopCapturer that returns a generated
 // 32×32 frame and counts calls — no real screen pixels, camera, microphone or account. The companion opens at the top-left corner.
 //   node scripts/look-smoke.mjs
+import { closeElectron } from './lib/electron-cleanup.mjs';
 import { _electron as electron } from 'playwright';
+import { openChatPanel } from './lib/control-navigation.mjs';
 import { createClaudeFixture } from './lib/claude-smoke-fixture.mjs';
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -64,10 +66,11 @@ try {
     pet = instance.windows().find(page => page.url().includes('index.html') && new URL(page.url()).searchParams.has('pet'));
     return controls && pet;
   }, 'both app windows');
+  await openChatPanel(controls); // I-264: the control window opens on the home page
   for (const [kind, page] of [['controls', controls], ['pet', pet]]) {
     page.setDefaultTimeout(15000);
     page.on('pageerror', error => errors.push(`${kind}: ${error.message}`));
-    await page.waitForSelector('#chat-input');
+    await openChatPanel(page); // I-264: the control window opens on the home page
     await page.waitForFunction(() => !!window.desktop?.getRuntimeState);
   }
   await instance.evaluate(({ desktopCapturer, nativeImage, screen }) => {
@@ -89,7 +92,7 @@ try {
   await send(pet, '今天好累啊');
   await settled(1);
   assert.equal(turns[0].images, 0);
-  assert.equal(turns[0].sight, '【此刻的感知】你看不到用户的屏幕和摄像头画面。');
+  assert.match(turns[0].sight, /^【此刻的感知】你看不到用户的屏幕和摄像头画面/u); // more sentences follow now (hearing, sleepiness); the sight sentence is what this checks
   check('sharing off: an ordinary message says she cannot see, no frame');
 
   await pet.evaluate(() => window.desktop.setRuntimeState({ screenSharing: true }));
@@ -107,7 +110,7 @@ try {
     await send(index % 2 ? controls : pet, text);
     await settled(2 + index);
     assert.equal(turns.at(-1).images, 0, text);
-    assert.equal(turns.at(-1).sight, '【此刻的感知】用户开着屏幕共享，但这一轮你没看画面；想看要用户叫你。', text);
+    assert.ok(turns.at(-1).sight.startsWith('【此刻的感知】用户开着屏幕共享，但这一轮你没看画面；想看要用户叫你。'), text); // the line carries more sentences now (sleepiness, hearing): the sight sentence is what this checks
   }
   assert.equal(await captures(), 0);
   assert.equal(new Set(turns.slice(1, 4).map(turn => turn.spawn)).size, 1, 'ordinary turns stay on one warm process');
@@ -159,7 +162,7 @@ try {
     await send(pet, text);
     await settled(next);
     assert.deepEqual([turns.at(-1).user, turns.at(-1).images], [text, 0]);
-    assert.equal(turns.at(-1).sight, '【此刻的感知】用户开着屏幕共享，但这一轮你没看画面；想看要用户叫你。', text);
+    assert.ok(turns.at(-1).sight.startsWith('【此刻的感知】用户开着屏幕共享，但这一轮你没看画面；想看要用户叫你。'), text); // the line carries more sentences now (sleepiness, hearing): the sight sentence is what this checks
   }
   assert.equal(await captures(), 4, 'a refused turn takes no frame');
   const ask = turns.length + 1;
@@ -186,7 +189,7 @@ try {
   console.error(error);
   process.exitCode = 1;
 } finally {
-  await instance?.close().catch(() => {});
+  await closeElectron(instance);
   await claude.close().catch(() => {});
   const resolved = path.resolve(temporary);
   assert.equal(path.dirname(resolved), path.resolve(os.tmpdir()));

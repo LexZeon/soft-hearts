@@ -34,6 +34,8 @@ export interface PoseTargets {
   talking?: boolean;
   /** I-175 step 4, optional: how much a deliberate head action (a nod, a beat's tilt) holds her head now (0..1; shared/behaviors/part-mix/lids-head.ts). Only the idle layer reads it: its own head sway yields. */
   headHeld?: number;
+  /** I-269, optional: how much of the idle's own head drift stays while the head's rhythm is here (0..1; absent: all). Only the idle layer reads it, its head and neck only. */
+  idleHead?: number;
   /** Where she stands (her floor, world m): the gait walks there. null: stay. */
   place: { x: number; z: number } | null;
   /** Who she turns to when not walking (a far point on her floor, world m); null: whoever the scene says (you). */
@@ -155,6 +157,8 @@ export interface ShowcaseGaze { mode: 'lens' | 'away'; yaw: number; pitch: numbe
 /** Named face cues 0..1 (layer 2 maps them to the model's expression slots). */
 export interface ShowcaseFace {
   confirm: number; warm: number; laugh: number; pout: number; shy: number; surprise: number; sly: number; content: number; yawn: number;
+  /** A close moment's (kiss, hug) pucker, 0..1: written in `pout` too, so the soft cheeks and brows follow; the still pout's fit to her lips leaves it alone (faceNamed marks it). */
+  close?: number;
   /** Brows lifting on a stressed syllable while she talks (0..1). */
   stress: number;
   /** Eyes closed / half closed (own world), 0..1. */

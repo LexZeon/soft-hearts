@@ -29,6 +29,8 @@ export interface HerTouchPorts {
   view(view: MoodView | null): void;
   /** The touch input's feedback for her face, or null when it ended. */
   contact(feedback: TouchFeedback | null): void;
+  /** I-256: how far the held cheek went in the pinch that ends now (0–1), for its one release report; null or absent: none. */
+  pinchStrength?(): number | null;
   /** A touch session is open (not a mere hover over her scalp). */
   interacting?(active: boolean): void;
   /** A short line for the user (a snack dropped too far from her mouth, a host refusal). */
@@ -62,6 +64,7 @@ export class HerOutTouch {
       onCancel: reason => this.reset(reason),
       blocksPoint: (x, y) => this.ports.blocks?.(x, y) === true,
       acceptsDrop: this.ports.dropZone ? (x, y) => this.ports.dropZone!(x, y) : undefined,
+      pinchStrength: this.ports.pinchStrength ? () => this.ports.pinchStrength!() : undefined,
     });
   }
 

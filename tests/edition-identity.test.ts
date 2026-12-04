@@ -47,7 +47,8 @@ test('the profile folders her memories live in: soft-hearts-claude (stable) and 
   assert.ok(autoLinkAllowed(path.join(appData, 'soft-hearts-claude-dev'), appData, {}, 'win32'));
   assert.ok(!autoLinkAllowed(path.join(appData, 'soft-hearts-next'), appData, {}, 'win32'));
   // Downloaded components (pose, speech, faces, voiceprint) stay where they were downloaded to.
-  assert.equal(defaultComponentRoot({ LOCALAPPDATA: 'C:\\Users\\someone\\AppData\\Local' }), path.join('C:\\Users\\someone\\AppData\\Local', 'soft-hearts-claude', 'components'));
+  // (LOCALAPPDATA is a Windows variable and component runtimes are win32-only by design, so this one line runs on Windows only.)
+  if (process.platform === 'win32') assert.equal(defaultComponentRoot({ LOCALAPPDATA: 'C:\\Users\\someone\\AppData\\Local' }), path.join('C:\\Users\\someone\\AppData\\Local', 'soft-hearts-claude', 'components'));
 });
 
 test('the product, executable, app id and shortcut names', { skip: skipUnlessClaudeEdition() }, () => {

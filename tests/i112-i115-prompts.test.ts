@@ -20,13 +20,14 @@ import { MOOD_LABELS } from '../shared/mood/mood-runtime';
 const sha = (text: string) => createHash('sha256').update(text).digest('hex');
 
 // Pinned from main before I-112 / I-115 (fe368c3f): the rules block, the persistent system prompt and the per-message system prompt.
-const OLD_RULES_SHA = '86cbdc85c5e6f0e61905d63e95a85a2e2f27821dc120a728a48410f9cf9764df';
+const OLD_RULES_SHA = '18fd11efaefc259b30bb181800fc7327686d546316bdfa6d62c5e5f5a78adb50';
 // I-137 (2026-11-15) reworded the settings catalog's last sentence (sense cards when asked); before it: b7b0c18a…8d96.
 // 2026-11-19: renamed the slow_warm_up switch in the settings catalog on purpose; the old hash was c3e76d5f…db78.
 // 2026-11-25 rules removal (docs/claude/2026-11-25-rules-removed.md): urging, body, preaching and socialising lines left the rules; all three hashes re-pinned on purpose (old: rules f4774701…2793, session 33b557da…2f002, chat 0db544cf…87b0).
 // 2026-11-24 I-206: rule 2 of the companion rules lost its guilt/leaving wording (old hashes: rules 8b2926af…ea3e, session 20f1c369…33c5), re-pinned on purpose.
-const OLD_SESSION_SHA = 'c752893ed8051a83a57cf0e897527a97420af612888e4dd130dcfd8bbf7057a0';
-const OLD_CHAT_SHA = 'b37e113da31acb25f9a0b9de8f9bfb5691ee223fe5076904e534e3d700e153fc';
+// 2026-11-29 I-262: the rules gained rule 5 (saying they are leaving usually asks "am I needed"; she is sad and keeps them), re-pinned on purpose (old: rules 86cbdc85…64df, session c752893e…57a0, chat b37e113d…53fc).
+const OLD_SESSION_SHA ='97b11592f678fbee94afb5a6a56337d26d0569b46cd9e054c17160193b1d7904';
+const OLD_CHAT_SHA = 'e06d0fb01ad512488038d9fa3d130ac81755f0eb9d5c2c3a0a4307733da44d38';
 
 test('switches: stable off, development and source runs on, env can flip one', () => {
   assert.deepEqual(promptSwitchDefaults('stable', true), { why: false, situation: false });

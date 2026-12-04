@@ -86,7 +86,7 @@
       "inputSchema": {
         "type": "object",
         "properties": {
-          "id": { "type": "string", "enum": ["read_aloud", "readout_volume", "pet_visible", "always_on_top", "follow_mouse", "breath", "fps", "slow_warm_up", "realer_emotions", "experience_journal", "voice_provider", "drama3_monthly_limit", "recycle_bin_days", "voice_input", "voice_call", "local_asr", "click_through", "ui_language", "developer_mode", "music_strength", "music_always_dance", "voice_rate", "voice_mood_influence", "voice_first_chunk", "pause_talk", "chat_model", "proactive_vision", "feed_recognition", "pose_sensing", "physics_hair", "physics_chest", "physics_quality", "mood_judge", "user_activity", "new_reactions", "proactive_talk", "self_look", "crisis_region", "unbound_default_place", "her_own_time_quota"] },
+          "id": { "type": "string", "enum": ["read_aloud", "readout_volume", "pet_visible", "always_on_top", "follow_mouse", "breath", "fps", "slow_warm_up", "realer_emotions", "experience_journal", "voice_provider", "drama3_monthly_limit", "recycle_bin_days", "voice_input", "voice_call", "local_asr", "click_through", "ui_language", "developer_mode", "music_strength", "music_always_dance", "voice_rate", "voice_mood_influence", "voice_first_chunk", "pause_talk", "chat_model", "proactive_vision", "feed_recognition", "pose_sensing", "physics_hair", "physics_chest", "physics_quality", "mood_judge", "user_activity", "new_reactions", "proactive_talk", "self_look", "crisis_region", "appearance", "head_rhythm", "soft_layer", "soft_feel", "soft_grab", "soft_grab_amount", "soft_grab_rebound", "soft_puff", "soft_puff_amount", "soft_spot", "soft_spot_amount", "soft_spot_rebound", "soft_box", "soft_box_amount", "soft_box_breath", "unbound_default_place", "her_own_time_quota"] },
           "value": { "description": "布尔、整数或枚举值，见 list_settings" },
           "duration": { "type": "string", "enum": ["day", "week", "month", "forever"], "description": "只在打开更真实的情绪（realer_emotions true）时用：开多久，day 一天、week 一周、month 一个月、forever 一直开。不填就是一周。到时间它会自己关掉，不弹窗，她也不会提；用户说了开多久就照用户的，没说就不填。" },
           "userWords": { "type": "string", "maxLength": 2000, "description": "三方互通打开时必填：用户在这次对话里说的原话，原样复制（不要改写，不要替用户编）。没有原话就先问用户。三方互通关着时可以省略（会弹窗确认）。" }
@@ -185,7 +185,7 @@
       "tier": "reversible",
       "description": "打开 soft hearts 的控制窗口并跳到某一页，带用户去那里自己操作（和她聊天里的「带我去」是同一件事）。只导航：不改任何设置，不开任何权限，不填任何东西。I-173：手册（read_handbook）里每一项都有 goTo；通道改不了的（write 写着“还不能”或“不开放”，包括密钥和百炼的连接地址），用 {\"item\": \"手册里的 id\"} 带用户直接到那一项，那一项会闪一下高亮，比如 {\"item\": \"tts_fish_key\"}（Drama 3 的 Key）、{\"item\": \"character_voice\"}（「角色」页「她的声音」）、{\"item\": \"speech_beats\"}。删除角色卡带上 character（角色卡 id）：{\"item\": \"character_delete\", \"character\": \"…\"} 会打开那张卡的「更多」菜单。也可以只给 page：bailian-key（百炼语音）、fish-key（Drama 3 语音）、voice-scheme（朗读声音）、character-voice（她的声音）、delete-character（角色卡片的「更多 → 删除」）、chat-page（聊天页）、her-folder、import-character、import-model、delete-memory、delete-data、screen、camera、mic、listen、claude-tasks、task-folder、developer-mode、physics-lab、unbound-lab、trial-features、unbound-entry、touch-soft、companion-window、voiceprint、user-profile、touching-help、characters-page、character-persona、motion、physics、stage-camera、face-check、ui-language、agent-channel、journal 等。打开开发者模式里的页只是带过去，不会替用户打开开发者模式；隐私、花钱、权限的开关仍然只由用户自己点或按各自的规矩。",
       "inputSchema": { "type": "object", "properties": {
-        "page": { "type": "string", "enum": ["task-folder", "claude-tasks", "screen", "camera", "mic", "listen", "bailian-key", "fish-key", "voice-scheme", "delete-memory", "delete-data", "import-character", "import-model", "her-folder", "convert-character", "claude-assistant", "chat-page", "developer-mode", "physics-lab", "unbound-lab", "trial-features", "unbound-entry", "touch-soft", "companion-window", "voiceprint", "voice-input", "user-profile", "moving-memory", "our-things", "people-things", "memory-search", "touching-help", "delete-character", "characters-page", "character-voice", "character-persona", "character-response", "blush-calibration", "reaction-dispositions", "bundled-model", "motion", "physics", "stage-camera", "single-emoji", "natural-motion", "chat-model", "face-check", "pose-sensing", "ui-language", "agent-channel", "feed-recognition", "proactive-talk", "crisis-region", "user-activity", "mood-judge", "reactions", "journal"] },
+        "page": { "type": "string", "enum": ["task-folder", "claude-tasks", "screen", "camera", "mic", "listen", "bailian-key", "fish-key", "voice-scheme", "delete-memory", "delete-data", "import-character", "import-model", "her-folder", "convert-character", "claude-assistant", "chat-page", "developer-mode", "physics-lab", "unbound-lab", "trial-features", "unbound-entry", "touch-soft", "soft-layer", "companion-window", "voiceprint", "voice-input", "user-profile", "moving-memory", "our-things", "people-things", "memory-search", "touching-help", "delete-character", "characters-page", "character-voice", "character-persona", "character-response", "blush-calibration", "reaction-dispositions", "bundled-model", "motion", "physics", "stage-camera", "head-rhythm", "single-emoji", "natural-motion", "chat-model", "face-check", "pose-sensing", "ui-language", "theme", "agent-channel", "feed-recognition", "proactive-talk", "crisis-region", "user-activity", "mood-judge", "reactions", "journal"] },
         "item": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-z][a-z0-9_]*$", "description": "手册（read_handbook）里那一项的 id，比如 tts_fish_key、character_voice；给了就不用 page（也可以一起给，要对得上）" },
         "character": { "type": "string", "description": "角色卡 id（UUID，来自 list_characters），只和 item: character_delete 或 page: delete-character 一起用：打开那张卡的「更多」菜单" }
       }, "additionalProperties": false }
@@ -859,6 +859,163 @@
       "kind": "enum",
       "tier": "reversible",
       "choices": [{ "value": "auto", "label": "自动（按系统时区猜）" }, { "value": "US", "label": "美国" }, { "value": "CA", "label": "加拿大" }, { "value": "CN", "label": "中国大陆" }, { "value": "TW", "label": "台湾" }, { "value": "HK", "label": "香港" }, { "value": "other", "label": "其他地区（只写当地的紧急电话）" }]
+    },
+    {
+      "id": "appearance",
+      "chat": "turn",
+      "chatWords": ["深色模式", "浅色模式", "暗色模式", "夜间模式", "(?:界面|外观).{0,4}(?:深色|浅色)", "\\b(?:dark|light) mode\\b"],
+      "label": "外观（深色 / 浅色）",
+      "description": "soft hearts 界面的深浅色：控制窗口、小窗和全屏里的界面一起变，马上生效。system 跟着 Windows 的深浅色走（默认）。只是颜色，不涉及隐私和用量，可以直接改，随时改回。",
+      "kind": "enum",
+      "tier": "reversible",
+      "choices": [{ "value": "system", "label": "跟随系统" }, { "value": "light", "label": "浅色" }, { "value": "dark", "label": "深色" }]
+    },
+    {
+      "id": "head_rhythm",
+      "chat": "turn",
+      "chatWords": ["(?:头|脑袋).{0,6}(?:动|转|晃|歪).{0,4}(?:多|少|一点|别|不要|关)", "(?:少|多|别|不要).{0,4}(?:动|转|晃|歪).{0,2}(?:头|脑袋)", "东张西望", "\\bhead\\b.{0,12}\\b(?:move|movement|still|tilt)"],
+      "label": "待着时头动得多少",
+      "description": "没人理她的时候，头隔几秒看一眼别处、歪一歪，再停下来（鼠标停 8 秒算没人理，一动她就看回来；看着鼠标或看着你时只偶尔歪头，眼睛不离开；聊天时不变）。off 关（和以前一样），low 少，mid 中，high 多。小窗和全屏一起变，马上生效。不涉及隐私和用量，可以直接改，随时改回。",
+      "kind": "enum",
+      "tier": "reversible",
+      "choices": [{ "value": "off", "label": "关" }, { "value": "low", "label": "少" }, { "value": "mid", "label": "中" }, { "value": "high", "label": "多" }]
+    },
+    {
+      "id": "soft_layer",
+      "chat": "turn",
+      "chatWords": ["软软的", "捏脸.{0,6}(?:软|硬|写实|卡通|幅度|开|关)", "(?:写实|软糯|卡通).{0,3}(?:手感|一档|一点)", "脸颊?.{0,3}(?:软一点|硬一点|软些|硬些)", "\\bsoft(?:ness)?\\b.{0,12}\\b(?:cheek|pinch|face|layer)", "pinch.{0,12}\\b(?:softer|firmer|realistic|cartoon)"],
+      "label": "软软的（总开关）",
+      "description": "你捏她、拉她的时候，被碰的地方像真的皮肉一样软一点；不碰时她和现在一模一样（只改画出来的样子，不动骨头、不改表情）。小窗和全屏一起变，马上生效。默认关。不涉及隐私和用量，可以直接改，随时改回。",
+      "kind": "boolean",
+      "tier": "reversible",
+      "choices": [{ "value": true, "label": "打开" }, { "value": false, "label": "关闭" }]
+    },
+    {
+      "id": "soft_feel",
+      "chat": "turn",
+      "chatWords": ["软软的", "捏脸.{0,6}(?:软|硬|写实|卡通|幅度|开|关)", "(?:写实|软糯|卡通).{0,3}(?:手感|一档|一点)", "脸颊?.{0,3}(?:软一点|硬一点|软些|硬些)", "\\bsoft(?:ness)?\\b.{0,12}\\b(?:cheek|pinch|face|layer)", "pinch.{0,12}\\b(?:softer|firmer|realistic|cartoon)"],
+      "label": "软软的：整体手感",
+      "description": "一档管全部：real 写实（默认，幅度小、回弹闷），soft 软糯（软一些），toon 卡通（最夸张）。换一档，捏脸的幅度和回弹跟着换。马上生效，随时改回。",
+      "kind": "enum",
+      "tier": "reversible",
+      "choices": [{ "value": "real", "label": "写实" }, { "value": "soft", "label": "软糯" }, { "value": "toon", "label": "卡通" }]
+    },
+    {
+      "id": "soft_grab",
+      "chat": "turn",
+      "chatWords": ["软软的", "捏脸.{0,6}(?:软|硬|写实|卡通|幅度|开|关)", "(?:写实|软糯|卡通).{0,3}(?:手感|一档|一点)", "脸颊?.{0,3}(?:软一点|硬一点|软些|硬些)", "\\bsoft(?:ness)?\\b.{0,12}\\b(?:cheek|pinch|face|layer)", "pinch.{0,12}\\b(?:softer|firmer|realistic|cartoon)"],
+      "label": "软软的：捏脸",
+      "description": "你捏住她的脸颊往外拉时，脸颊跟着手走，松手后弹回去（要先打开软软的总开关才看得见；这个模型认不出她的脸颊时用不了）。",
+      "kind": "boolean",
+      "tier": "reversible",
+      "choices": [{ "value": true, "label": "打开" }, { "value": false, "label": "关闭" }]
+    },
+    {
+      "id": "soft_grab_amount",
+      "chat": "turn",
+      "chatWords": ["软软的", "捏脸.{0,6}(?:软|硬|写实|卡通|幅度|开|关)", "(?:写实|软糯|卡通).{0,3}(?:手感|一档|一点)", "脸颊?.{0,3}(?:软一点|硬一点|软些|硬些)", "\\bsoft(?:ness)?\\b.{0,12}\\b(?:cheek|pinch|face|layer)", "pinch.{0,12}\\b(?:softer|firmer|realistic|cartoon)"],
+      "label": "软软的：捏脸拉得多远",
+      "description": "捏脸时脸颊最多被拉出多远，单位是她头宽的百分之几，3 到 30。写实档默认 7（6.5），软糯 14，卡通 30。",
+      "kind": "number",
+      "tier": "reversible",
+      "min": 3, "max": 30, "step": 1, "unit": "% 头宽",
+      "presets": [{ "value": 7, "label": "写实 7" }, { "value": 14, "label": "软糯 14" }, { "value": 30, "label": "卡通 30" }]
+    },
+    {
+      "id": "soft_grab_rebound",
+      "chat": "turn",
+      "chatWords": ["软软的", "捏脸.{0,6}(?:软|硬|写实|卡通|幅度|开|关)", "(?:写实|软糯|卡通).{0,3}(?:手感|一档|一点)", "脸颊?.{0,3}(?:软一点|硬一点|软些|硬些)", "\\bsoft(?:ness)?\\b.{0,12}\\b(?:cheek|pinch|face|layer)", "pinch.{0,12}\\b(?:softer|firmer|realistic|cartoon)"],
+      "label": "软软的：捏脸回弹快慢",
+      "description": "捏脸松手后弹回去有多快，0 最慢（沉一点、闷一点），100 最快（轻一点、跳一下），默认 50。",
+      "kind": "number",
+      "tier": "reversible",
+      "min": 0, "max": 100, "step": 5, "unit": "%",
+      "presets": [{ "value": 15, "label": "慢 15" }, { "value": 50, "label": "适中 50" }, { "value": 85, "label": "快 85" }]
+    },
+    {
+      "id": "soft_puff",
+      "chat": "turn",
+      "chatWords": ["软软的", "鼓腮.{0,6}(?:软|硬|幅度|开|关)", "脸颊?.{0,3}(?:鼓|大一点|小一点)", "\\bpuff(?:ed|ing)?\\b.{0,12}\\b(?:cheek|face|layer)", "cheeks?.{0,12}\\b(?:puff|swell)"],
+      "label": "软软的：鼓脸",
+      "description": "她鼓腮、撅嘴、嚼点心时，脸颊从里往外鼓一点（要先打开软软的总开关才看得见；这个模型认不出她的脸颊时用不了；模型自己有鼓腮形状时用它自己的）。",
+      "kind": "boolean",
+      "tier": "reversible",
+      "choices": [{ "value": true, "label": "打开" }, { "value": false, "label": "关闭" }]
+    },
+    {
+      "id": "soft_puff_amount",
+      "chat": "turn",
+      "chatWords": ["软软的", "鼓腮.{0,6}(?:软|硬|幅度|开|关)", "脸颊?.{0,3}(?:鼓|大一点|小一点)", "\\bpuff(?:ed|ing)?\\b.{0,12}\\b(?:cheek|face|layer)", "cheeks?.{0,12}\\b(?:puff|swell)"],
+      "label": "软软的：鼓脸鼓多大",
+      "description": "鼓脸最多鼓出多大，单位是她头宽的百分之几，1 到 6（这是她有意做的动作自己的上限；屏幕上实际画出的最大位移比它小一点，默认 5 约 4%）。",
+      "kind": "number",
+      "tier": "reversible",
+      "min": 1, "max": 6, "step": 1, "unit": "% 头宽",
+      "presets": [{ "value": 2, "label": "小 2" }, { "value": 5, "label": "适中 5" }, { "value": 6, "label": "大 6" }]
+    },
+    {
+      "id": "soft_spot",
+      "chat": "turn",
+      "chatWords": ["软软的", "(?:拉|扯|拽).{0,6}(?:身体|衣服|袖子).{0,8}(?:软|硬|写实|卡通|幅度|开|关|跟手|回弹)", "(?:身体|衣服|袖子).{0,3}(?:软一点|硬一点|软些|硬些)", "(?:写实|软糯|卡通).{0,3}(?:手感|一档|一点)", "\\bsoft(?:ness)?\\b.{0,12}\\b(?:body|clothes|sleeve|layer)", "(?:pull|tug).{0,12}\\b(?:softer|firmer|realistic|cartoon)"],
+      "label": "软软的：拉身体和衣服",
+      "description": "拉她的袖子、衣服、手时，抓住的那一小块先跟着手走，身体再跟上；松手弹回，轻点会凹一下（要先打开软软的总开关才看得见；头发、裙摆这些归物理管的地方不动）。",
+      "kind": "boolean",
+      "tier": "reversible",
+      "choices": [{ "value": true, "label": "打开" }, { "value": false, "label": "关闭" }]
+    },
+    {
+      "id": "soft_spot_amount",
+      "chat": "turn",
+      "chatWords": ["软软的", "(?:拉|扯|拽).{0,6}(?:身体|衣服|袖子).{0,8}(?:软|硬|写实|卡通|幅度|开|关|跟手|回弹)", "(?:身体|衣服|袖子).{0,3}(?:软一点|硬一点|软些|硬些)", "(?:写实|软糯|卡通).{0,3}(?:手感|一档|一点)", "\\bsoft(?:ness)?\\b.{0,12}\\b(?:body|clothes|sleeve|layer)", "(?:pull|tug).{0,12}\\b(?:softer|firmer|realistic|cartoon)"],
+      "label": "软软的：拉身体跟手多远",
+      "description": "拉她的身体和衣服时，那一小块最多跟着手走多远，单位是她头宽的百分之几，2 到 12（衣服再多三成）。写实档默认 6，软糯 9，卡通 12。",
+      "kind": "number",
+      "tier": "reversible",
+      "min": 2, "max": 12, "step": 1, "unit": "% 头宽",
+      "presets": [{ "value": 6, "label": "写实 6" }, { "value": 9, "label": "软糯 9" }, { "value": 12, "label": "卡通 12" }]
+    },
+    {
+      "id": "soft_spot_rebound",
+      "chat": "turn",
+      "chatWords": ["软软的", "(?:拉|扯|拽).{0,6}(?:身体|衣服|袖子).{0,8}(?:软|硬|写实|卡通|幅度|开|关|跟手|回弹)", "(?:身体|衣服|袖子).{0,3}(?:软一点|硬一点|软些|硬些)", "(?:写实|软糯|卡通).{0,3}(?:手感|一档|一点)", "\\bsoft(?:ness)?\\b.{0,12}\\b(?:body|clothes|sleeve|layer)", "(?:pull|tug).{0,12}\\b(?:softer|firmer|realistic|cartoon)"],
+      "label": "软软的：拉身体回弹快慢",
+      "description": "拉身体松手后弹回去有多快，0 最慢（沉一点、闷一点），100 最快（轻一点、跳一下），默认 50。",
+      "kind": "number",
+      "tier": "reversible",
+      "min": 0, "max": 100, "step": 5, "unit": "%",
+      "presets": [{ "value": 15, "label": "慢 15" }, { "value": 50, "label": "适中 50" }, { "value": 85, "label": "快 85" }]
+    },
+    {
+      "id": "soft_box",
+      "chat": "turn",
+      "chatWords": ["软软的", "(?:头|身体|脸|胸口|肩).{0,4}(?:肉感|肉肉的)", "肉感", "(?:呼吸).{0,6}(?:看得见|看得到|看不见|明显|幅度|起伏|浅一点|深一点)", "\\bsoft(?:ness)?\\b.{0,12}\\b(?:body|head|layer)", "\\bbreath(?:ing)?\\b.{0,14}\\b(?:show|visible|see|deeper|shallower)"],
+      "label": "软软的：头和身体的肉感",
+      "description": "转头、点头时头顶和头发外缘、肩膀晚一点跟上再收回，呼吸时胸口和肩看得见起伏，难过、惊讶、开心、笑、说话、被摸头时有一点点形状（要先打开软软的总开关才看得见；都很小，五官不变形，髋部以下不动）。",
+      "kind": "boolean",
+      "tier": "reversible",
+      "choices": [{ "value": true, "label": "打开" }, { "value": false, "label": "关闭" }]
+    },
+    {
+      "id": "soft_box_amount",
+      "chat": "turn",
+      "chatWords": ["软软的", "(?:头|身体|脸|胸口|肩).{0,4}(?:肉感|肉肉的)", "肉感", "(?:呼吸).{0,6}(?:看得见|看得到|看不见|明显|幅度|起伏|浅一点|深一点)", "\\bsoft(?:ness)?\\b.{0,12}\\b(?:body|head|layer)", "\\bbreath(?:ing)?\\b.{0,14}\\b(?:show|visible|see|deeper|shallower)"],
+      "label": "软软的：肉感多少",
+      "description": "头和身体的肉感有多少，0 到 100，默认 50（100 也不超过她头宽的 3%）。",
+      "kind": "number",
+      "tier": "reversible",
+      "min": 0, "max": 100, "step": 5, "unit": "%",
+      "presets": [{ "value": 25, "label": "轻 25" }, { "value": 50, "label": "适中 50" }, { "value": 100, "label": "最多 100" }]
+    },
+    {
+      "id": "soft_box_breath",
+      "chat": "turn",
+      "chatWords": ["软软的", "(?:头|身体|脸|胸口|肩).{0,4}(?:肉感|肉肉的)", "肉感", "(?:呼吸).{0,6}(?:看得见|看得到|看不见|明显|幅度|起伏|浅一点|深一点)", "\\bsoft(?:ness)?\\b.{0,12}\\b(?:body|head|layer)", "\\bbreath(?:ing)?\\b.{0,14}\\b(?:show|visible|see|deeper|shallower)"],
+      "label": "软软的：呼吸看得见多少",
+      "description": "她呼吸时胸口往前、肩往上动多少，0 到 100，默认 50；0 是看不见。快慢跟着她自己的呼吸（困了、睡着了也是），这里不改。",
+      "kind": "number",
+      "tier": "reversible",
+      "min": 0, "max": 100, "step": 5, "unit": "%",
+      "presets": [{ "value": 0, "label": "看不见 0" }, { "value": 50, "label": "适中 50" }, { "value": 100, "label": "最多 100" }]
     },
     {
       "id": "unbound_default_place",

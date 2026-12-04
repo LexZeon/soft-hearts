@@ -58,6 +58,13 @@ export interface CompanionSessionInput {
    * when they change (perception, 三方互通). Read once at dispatch, right after `persona`. Kept per process: a new process hears them all.
    */
   onceLines?: () => readonly OnceLine[];
+  /**
+   * 2026-12-01 (docs/claude/2026-12-01-call-cold-turns.md): this turn's own context tells her that her newest reply was cut short (a call's
+   * barge-in note, I-204). Her archive's window then shows that reply with the app's cut marker; the warm process wrote it whole and learns
+   * the cut from this message, so its record of exactly that reply takes the window's form (claude-session-cut.ts) instead of opening a
+   * new process. Only the host whose turn carries the note sets it; unset, a marker the process was never told about still opens a new one.
+   */
+  cutTold?: boolean;
 }
 
 /**

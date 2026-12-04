@@ -53,11 +53,12 @@ export function ownedWindow(open: UnboundHostPorts['openWindow'], port: FanoutPo
 
 export function instancePorts(links: InstanceLinks): UnboundHostPorts {
   const base = links.base, breath = () => { try { return base.source().breath; } catch { return 0.5; } };
+  const headRhythm = () => { try { const level = base.source().headRhythm; return level ? { headRhythm: level } : {}; } catch { return {}; } }; // I-269
   return {
     ipcMain: links.port.ipcMain,
     // no-pet-ok: the host ports' existing names; she was never in the companion window
     pet: () => null, petWanted: () => false, developerMode: () => base.developerMode(),
-    source: () => ({ modelUrl: links.model.url, motion: { pose: null, gesture: null, expression: null, legacy: false }, breath: breath(), physics: null }),
+    source: () => ({ modelUrl: links.model.url, motion: { pose: null, gesture: null, expression: null, legacy: false }, breath: breath(), physics: null, ...headRhythm() }),
     reviewed: async () => links.model.reviewed, ...(base.restPose ? { restPose: base.restPose } : {}),
     display: () => base.display(), measure: () => base.measure(), ...(base.preview ? { preview: base.preview } : {}),
     openWindow: ownedWindow(links.openWindow, links.port, links.opened),

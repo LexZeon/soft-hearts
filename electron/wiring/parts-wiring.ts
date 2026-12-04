@@ -307,8 +307,24 @@ export function failPartRequest(env: Readonly<Record<string, string | undefined>
   if (!raw || at.packaged) return null;
   const match = /^([a-z][a-z-]{0,39}):([a-z][a-z0-9-]{0,39})$/.exec(raw);
   if (!match) return null;
-  const profile = path.resolve(at.profile), temp = path.resolve(at.temp);
-  const inside = path.relative(temp, profile);
-  if (!inside || inside.startsWith('..') || path.isAbsolute(inside)) return null;
+  if (!insideTemp(at.profile, at.temp)) return null;
   return { part: match[1], unit: match[2] };
+}
+
+/** Whether `profile` lies strictly inside `temp` (a throw-away profile made by a test or the pretrial; the folder itself does not count). */
+export function insideTemp(profile: string, temp: string): boolean {
+  const inside = path.relative(path.resolve(temp), path.resolve(profile));
+  return !!inside && !inside.startsWith('..') && !path.isAbsolute(inside);
+}
+
+/**
+ * A start that failed while the profile is a throw-away one (inside the temporary folder: a test app): the failure goes to stderr and the app
+ * exits with code 1, never the blocking dialog (a dialog nobody answers keeps a test app on the desktop). True when it did so; a real profile:
+ * false, nothing printed, the caller shows its dialog as before.
+ */
+export function startFailedInTest(error: unknown, at: { profile: string; temp: string }, exit: (code: number) => void, print: (text: string) => void): boolean {
+  if (!insideTemp(at.profile, at.temp)) return false;
+  print(`soft hearts start failed: ${error instanceof Error ? error.stack ?? error.message : String(error)}`);
+  exit(1);
+  return true;
 }

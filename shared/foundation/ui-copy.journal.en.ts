@@ -170,7 +170,7 @@ export const ENGLISH_JOURNAL_UI_COPY: Readonly<Record<string, string>> = {
   // 第一批新记录项 (2026-11-06, shared/memory/journal.ts): reading-time, voice-time, voice-capture, blush, her-gesture, fatigue-phase, topmost-fix, launch-time, draft-filter
   '她读完了这条回复': 'She finished reading this reply', '这条回复只读了一部分': 'She read only part of this reply', '这条回复没有读': 'This reply was not read',
   '系统语音': 'System voice', '百炼语音': 'Bailian voice', 'Drama 3 语音': 'Drama 3 voice', '其他朗读方式': 'Another reading voice', '{0} 字': '{0} characters',
-  '出声用了 {0} 秒': 'sound after {0} s', '其中等耳机醒 {0} 秒': 'of which {0} s waiting for the headphones to wake','排队 {0} 秒': 'waited {0} s', '启动后第一句': 'first sentence since start',
+  '出声用了 {0} 秒': 'sound after {0} s', '其中等耳机醒 {0} 秒': 'of which {0} s waiting for the headphones to wake', '声音设备用了 {0} 秒才开好': 'the sound device took {0} s to open', '字没有等声音：声音设备还没开好': 'words did not wait for the voice: the sound device was not open yet', '字没有等声音：声音迟迟没来': 'words did not wait for the voice: the voice was late','排队 {0} 秒': 'waited {0} s', '启动后第一句': 'first sentence since start',
   '被取消': 'cancelled', '朗读关着': 'reading was off', '朗读出错': 'reading failed', '桌宠窗口没显示': 'the companion window was not shown',
   '你说完话，转成了文字': 'You finished speaking and it became text', '你说话时麦克风没有声音': 'The microphone had no sound while you spoke',
   '听到了声音但没转出字': 'Sound was heard but no words came out', '语音转文字失败了': 'Turning speech into text failed',
@@ -314,11 +314,12 @@ export const ENGLISH_JOURNAL_UI_COPY: Readonly<Record<string, string>> = {
   '她自己想': 'she simply wanted to', '还有点害羞': 'still a little shy', '你刚说了一件要做的事': 'you had just mentioned something you plan to do',
   '猜拳分出了胜负': 'a rock-paper-scissors game was won', '你说做完了一件事': 'you said you finished something',
   // I-098 the mood book (shared/foundation/mood-book.ts)
+  '想发表情：{0}，小模型说这会儿不是在玩闹，没发': 'wanted to send an emoji: {0}; the small model said this was not playful, so it was not sent', '想发表情：{0}，小模型没答上来，没发': 'wanted to send an emoji: {0}; the small model gave no answer, so it was not sent',
   '记了一笔心情账': 'Her mood was booked for this message', '这条消息的心情账没记上': 'This message’s mood was not booked',
   '她自己写的尾注': 'her own state tail', 'haiku 在她说完后记': 'haiku, after she spoke', '待命的 haiku 接着问': 'the waiting haiku, next step', '临时开的 haiku': 'a haiku started for it',
   '答案不合规则，没用上': 'the answer broke the rules and was not used', '没答上（出错或超时）': 'no answer (error or timeout)', '今天的次数到上限了': 'today’s limit was reached',
   '新消息来了，这笔作废': 'a newer message came, this one was dropped', '被支持': 'supported', '担心你': 'worried about you', '失落': 'let down',
-  '被冒犯': 'offended', '害怕': 'scared', '心情数不动': 'no change in her numbers', '写了你的状态': 'named your state',
+  '被冒犯': 'offended', '害怕': 'scared', '心情数不动': 'no change in her numbers', '写了你的状态': 'named your state', '发了表情：{0}': 'sent an emoji: {0}',
   // I-135 认出"不是你"
   '她认出坐在电脑前的不是你': 'She saw that the person at the computer was not you', '她看了看是不是你': 'She checked whether it was you',
   '认出你 {0} 次，明显不是你 {1} 次，拿不准当成你 {2} 次，跳过 {3} 次，当成陌生人 {4} 回': 'recognised you {0} times, clearly not you {1}, unsure so taken as you {2}, skipped {3}, treated as a stranger {4} times',
@@ -332,7 +333,7 @@ export const ENGLISH_JOURNAL_UI_COPY: Readonly<Record<string, string>> = {
   '被点了一下': 'a click', '被拉': 'a pull',
   '你点了她': 'You clicked her', '你拉了她': 'You pulled her', '你捏了她的脸': 'You pinched her cheek', '你摸了她的头': 'You patted her head',
   '她没开口': 'she did not say anything', '她想说点什么': 'she wanted to say something', '她想说点什么，这会儿没说成': 'she wanted to say something but could not right now',
-  '小窗': 'the small window', '{0} 下': '{0} times',
+  '小窗': 'the small window', '{0} 下': '{0} times', '拉得力度 {0}/10': 'pulled {0} out of 10',
   '头': 'head', '头发': 'hair', '脸': 'face', '肩膀': 'shoulder', '胳膊': 'arm', '手': 'hand', '身上': 'body', '腿': 'leg', '脚': 'foot',
   '眯眼笑': 'a squinting smile', '抿嘴笑': 'a small smile', '愣一下': 'a blank moment', '皱眼躲': 'a wince', '懒懒眯眼': 'a sleepy squint',
 };

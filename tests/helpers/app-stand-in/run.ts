@@ -98,5 +98,6 @@ if (!state.quit && controls) {
   report.userAwaySent = state.sent.filter((m: any) => m.channel === 'desk:user-activity' && m.window === 'pet').map((m: any) => m.args[0]);
 }
 report.profile = path.relative(state.root, (await import('electron')).app.getPath('userData'));
-console.log(`STAND-IN-REPORT ${JSON.stringify(report)}`);
-process.exit(0);
+// Exit once the line is written: on macOS Node writes to a pipe asynchronously (on Windows and Linux synchronously), and an exit right
+// after console.log cut the report at 44883 characters (I-272).
+process.stdout.write(`STAND-IN-REPORT ${JSON.stringify(report)}\n`, () => process.exit(0));

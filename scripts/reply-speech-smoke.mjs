@@ -1,5 +1,5 @@
 import { _electron as electron } from 'playwright';
-import { navigateControlPage } from './lib/control-navigation.mjs';
+import { navigateControlPage, openChatPanel } from './lib/control-navigation.mjs';
 import { createClaudeFixture } from './lib/claude-smoke-fixture.mjs';
 import { execFileSync } from 'node:child_process';
 import { mkdtemp, mkdir, writeFile, rm, realpath, lstat } from 'node:fs/promises';
@@ -211,9 +211,10 @@ try {
     pet = instance.windows().find(page => /index\.html(?:\?|$)/.test(page.url()) && new URL(page.url()).searchParams.has('pet'));
     return controls && pet;
   }, 'control and pet windows');
+  await openChatPanel(controls); // I-264: the control window opens on the home page
   for (const [name, page] of [['controls', controls], ['pet', pet]]) {
     page.setDefaultTimeout(20000); page.on('pageerror', error => errors.push(`${name}: ${error.message}`));
-    await page.waitForSelector('#chat-input'); await installSpeechMock(page);
+    await openChatPanel(page); // I-264: the control window opens on the home page await installSpeechMock(page);
   }
   // Chat runs through the fake Claude Code process; no renderer HTTP is allowed at all.
   await instance.evaluate(({ session }) => {

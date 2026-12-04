@@ -49,11 +49,11 @@ The user's words are a request to follow this file. The seven steps below are al
 
 Make these two judgments first. Until the user answers, change nothing, install nothing, download nothing. Each branch asks the user **one** question: use a question tool if you have one (with 2 to 4 options and an "Other"), otherwise write a short numbered list. If neither applies (Windows, and you are Antigravity), go straight to step 1.
 
-**A. The computer is not Windows (macOS or Linux).** Tell the user plainly: this edition is made for Windows and has only been tested on Windows; nobody has run it on another system. Then ask: "Would you like me to help make a version that runs on this computer?" Options: help me make it (best effort, no guarantee) / not for now.
+**A. The computer is not Windows (macOS or Linux).** Tell the user plainly: this edition is made for Windows and has only been tested on Windows; nobody has run it on another system, and it does not run on a Mac yet. The Claude Code edition (the default branch, `main`) has a macOS Beta; if the user has a Mac and Claude Code, point them to it. Then ask: "Would you like me to help make a version that runs on this computer?" Options: help me make it (best effort, no guarantee) / not for now.
 - If "not for now": stop politely and do not ask again.
 - If "help me make it": do not run `setup.ps1` (it refuses on purpose on a non-Windows system). Work in the user's own copy of the folder. First read section 4 of [docs/PORTING.md](docs/PORTING.md). **Before you start**, tell the user what will be missing on their system and what needs a replacement (take it from 4.1 and 4.2: listening together, what is playing now, the downloadable local components, the install/update/shortcut scripts, a transparent click-through window, the tray and hotkeys, the system voice), and get their agreement before you begin. Then go in small steps: first make it build and make her appear; then connect chat; sound last. After each step say clearly what works and what does not yet. The privacy and safety rules in [docs/FOR-AGENTS.md](docs/FOR-AGENTS.md) still apply. At the end say once: what was made is their own modified version, not an official one; feedback is welcome, but nothing is promised.
 
-**B. You are not Antigravity.** This edition is made for the user's own Antigravity CLI; the other agents have their own editions on other branches of the same repository. Say so plainly, then ask one question: install the edition that is made for you (recommended) / continue with this edition anyway / not for now. Which edition is yours:
+**B. You are not Antigravity.** This edition is made for the user's own Antigravity CLI; the other agents have their own editions on other branches of the same repository. Say so plainly. If the user's request already says to use the edition made for you (the install sentence in README.md does), tell them in one sentence which edition you are switching to, then stop here and follow that branch's START-HERE.md from the start, without asking again. If their request does not say so, ask one question: install the edition that is made for you (recommended) / continue with this edition anyway / not for now. Which edition is yours:
 - **You are Claude Code:** the Claude edition, the `main` branch (`git clone https://github.com/LexZeon/soft-hearts`). Follow its START-HERE.md.
 - **You are Codex:** the `open` branch (`git clone -b open --single-branch https://github.com/LexZeon/soft-hearts`).
 - **You are DeepSeek Harness:** the `deep` branch (`git clone -b deep --single-branch https://github.com/LexZeon/soft-hearts`).
@@ -260,11 +260,11 @@ START-HERE.md，按它的步骤做。聊天用我自己的 Antigravity 登录，
 
 先做这两个判断，用户回答之前什么都不改、不装、不下载。每个分支只问用户**一个**问题：有提问工具就用（2 到 4 个选项，再带一个"其他"），没有就写成简短的编号列表。两件事都不用担心的（Windows，且你是 Antigravity）直接去第 1 步。
 
-**A. 电脑不是 Windows（macOS 或 Linux）。** 照实对用户说：这一版是为 Windows 做的，也只在 Windows 上测过，没有人在别的系统上跑过。然后问："要不要我帮你做一个能在你这台电脑上跑的版本？"选项：帮我做（尽力而为，不保证）/ 先不用。
+**A. 电脑不是 Windows（macOS 或 Linux）。** 照实对用户说：这一版是为 Windows 做的，也只在 Windows 上测过，没有人在别的系统上跑过，在 Mac 上现在还不能用。Claude Code 版（默认分支 `main`）有 macOS 的 Beta；用户有 Mac 和 Claude Code 的话，请他去那一版。然后问："要不要我帮你做一个能在你这台电脑上跑的版本？"选项：帮我做（尽力而为，不保证）/ 先不用。
 - 选"先不用"：礼貌地停下，不再追问。
 - 选"帮我做"：不运行 `setup.ps1`（它在非 Windows 上是故意拒绝的）；在用户自己的这份文件夹副本里改。先读 [docs/PORTING.md](docs/PORTING.md) 第 4 节。**动手之前**，告诉用户在他的系统上哪些会缺、哪些要找替代（从 4.1、4.2 取：一起听、正在播放什么、可下载的本机组件、安装/更新/快捷方式脚本、透明可穿透的窗口、托盘和快捷键、系统语音），得到他的同意再开始。然后小步走：先让它能构建、让她出现；再接聊天；最后才是声音。每一步做完说清楚什么能用、什么还不行。[docs/FOR-AGENTS.md](docs/FOR-AGENTS.md) 的隐私和安全规则照旧。最后说一次：做出来的是他自己的改版，不是官方版本；欢迎反馈，但不承诺什么。
 
-**B. 你不是 Antigravity。** 这一版是为用户自己的 Antigravity CLI 做的；别的 agent 在同一个仓库的别的分支上有各自的版本。照实说，然后问一个问题：装为你做的那一版（推荐）/ 还是装这一版 / 先不用。你对应哪一版：
+**B. 你不是 Antigravity。** 这一版是为用户自己的 Antigravity CLI 做的；别的 agent 在同一个仓库的别的分支上有各自的版本。照实说。用户的话里已经说了用为你准备的版本（README.md 里那句安装的话就是这样说的），就用一句话告诉他你改装哪一版，然后停在这里，从头照那个分支的 START-HERE.md 做，不用再问；他的话里没这么说，就问一个问题：装为你做的那一版（推荐）/ 还是装这一版 / 先不用。你对应哪一版：
 - **你是 Claude Code**：Claude 版，`main` 分支（`git clone https://github.com/LexZeon/soft-hearts`），照它的 START-HERE.md 做。
 - **你是 Codex**：`open` 分支（`git clone -b open --single-branch https://github.com/LexZeon/soft-hearts`）。
 - **你是 DeepSeek Harness**：`deep` 分支（`git clone -b deep --single-branch https://github.com/LexZeon/soft-hearts`）。

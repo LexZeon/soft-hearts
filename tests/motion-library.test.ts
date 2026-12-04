@@ -10,9 +10,10 @@ import type { MotionCatalog, MotionDownloadFile, MotionPack } from "../shared/ac
 const digest = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
 
 async function temporary(t: TestContext): Promise<string> {
-  const directory = await mkdtemp(path.join(tmpdir(), "soft-hearts-motion-library-"));
+  const temporaryRoot = await realpath(tmpdir()); // macOS: /var is a symlink to /private/var; the product refuses symlinked folders
+  const directory = await mkdtemp(path.join(temporaryRoot, "soft-hearts-motion-library-"));
   t.after(async () => {
-    assert.equal(path.dirname(path.resolve(directory)), path.resolve(tmpdir()));
+    assert.equal(path.dirname(path.resolve(directory)), path.resolve(temporaryRoot));
     assert.ok(path.basename(directory).startsWith("soft-hearts-motion-library-"));
     await rm(directory, { recursive: true, force: true });
   });

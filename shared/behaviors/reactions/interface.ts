@@ -131,6 +131,8 @@ export interface MoodReactionNote {
   readonly session: string | null;
   /** 捏脸（rua 事件 id 以 cheek: 开头）。 */
   readonly pinch: boolean;
+  /** 捏脸：抓着的那一点最远拉了多少，0–1（没有软层的捏脸就没有这一项）；打分里只读 row.strength。 */
+  readonly strength?: number;
   /** 摸头：这一下之前和之后，最近 fastWindowMs 里亲近一共涨了多少，和卡上的门槛。 */
   readonly oBefore: number;
   readonly oAfter: number;

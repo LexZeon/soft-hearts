@@ -289,7 +289,7 @@ export function registerChatTurn(ipc: PartIpc, needs: BrainNeeds): void {
           }
           const mood = turn.speechMood();
           if (mood && acceptedSpeechScope === ownerScopeNow()) {
-            if (acceptedEmojiContext === singleEmojiContext())
+            if (!turn.speakOnly && acceptedEmojiContext === singleEmojiContext()) // I-265: whoever keeps this turn's mood book decides (her tail or the haiku, emojiForJudge); by her mood's name only without speak-only
               singleEmojiCues?.offerReply('reply-' + request.id, mood, acceptedEmojiContext);
             const card = ownerCard();
             const config = characterTtsConfig(store.current, card);

@@ -64,7 +64,7 @@ export type { VoiceCallKnobs } from '../behaviors/voice-call/knobs';
 export { DEFERRED_WHILES, SETTING_DEFERRALS, settingsSaveCutsReading } from './interrupt-policy'; // 2026-11-25 只有插话会打断她
 export type { DeferredWhile, InterruptSettingsView, SettingDeferral } from './interrupt-policy';
 export { READING_CANCEL_BYS, READING_PROVIDERS, READING_RESULTS, READING_WHYS, SPEECH_FAILURE_LABEL, VOICE_CALL_END_BYS, VOICE_CALL_END_REASONS, VOICE_CALL_VIAS, VOICE_CAPTURE_ENDS, VOICE_DEVICES, VOICE_INPUT_FAILURE_LABEL, VOICE_JOURNAL_TYPES, VOICE_TIME_ENGINES, VOICE_TIME_RESULTS, buildVoiceJournalEntry, describeVoiceJournalEntry, voiceJournalReason } from './journal-entries';
-export type { ReadingCancelBy, ReadingProvider, ReadingResult, ReadingWhy, VoiceCaptureEnd, VoiceJournalInput, VoiceTimeResult } from './journal-entries';
+export type { ReadingCancelBy, ReadingProvider, ReadingResult, ReadingWhy, TextFirst, VoiceCaptureEnd, VoiceJournalInput, VoiceTimeResult } from './journal-entries';
 // Batch A (docs/claude/2026-11-21-unbound-full-ACH.md): her voice's facts for her speaking face (the host checks one before relaying it to her full-screen window).
 export { sanitizeSpeechFaceCue, turnOf, type SpeechFaceCue } from './speech-face-cue';
 // I-161 (docs/claude/2026-11-21-call-screen-look.md): the journal's look line for a voice segment that considered a look (closed words; built by the senses part's voice adapter, written by the memory part's journal).

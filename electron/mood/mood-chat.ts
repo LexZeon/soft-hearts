@@ -6,6 +6,7 @@ import { CHAT_ACTION_WORDS, isChatActionWord, type ChatActionWord } from '../../
 import { USER_STATE_INSTRUCTION, parseUserStateField, type UserStateJudgment } from '../../shared/senses';
 import { buildTextMemorialPrompt, parseTextMemorialInvitation, type TextMemorialPromptInput } from '../memory';
 import { NICKNAME_ASK_INSTRUCTION, cleanNickname } from '../../shared/memory';
+import { emojiFieldSentence, PLAIN_EMOJI_MANNER, pickedEmoji, type EmojiChoice, type EmojiId, type EmojiManner } from '../../shared/stage';
 import { ReplyDraftGuard, type DraftDrop } from '../brain';
 import { MojibakeGuard } from '../../shared/foundation/mojibake';
 import { FIXED_OPENING_MARKER, FIXED_TURN_REMINDER, FIXED_TURN_REMINDER_AT, FIXED_TURN_SENTENCE, OPENING_CLOSING_SLOT, OpeningGate, internalWords, openingMarker, openingSentence, type OpeningMode, type ReminderPlace } from '../brain';
@@ -137,6 +138,10 @@ export class MoodReplyProtocol {
   /** Skeleton step 5: the small actions this turn offers (only ones this model can do now); empty: the wording from before. */
   private readonly actions: readonly ChatActionWord[];
   private chatActionValue: ChatActionWord | null = null;
+  /** I-265: the emoji this turn offers (none: not a word about them); never beside the nickname question, which is the seventh field then. */
+  private readonly emoji: readonly EmojiChoice[];
+  private readonly emojiManner: EmojiManner;
+  private emojiValue: EmojiId | null = null;
   /** Keeps the model's internal drafts out of the visible reply (electron/brain/reply-draft-guard.ts). */
   private readonly guard: ReplyDraftGuard;
   /**
@@ -173,7 +178,7 @@ export class MoodReplyProtocol {
    *   still writes is hidden with everything after it, and no appraisal is read. Ignored on a turn that needs the tail as a carrier
    *   (memorial, settings proposal, her folder's file block, the nickname question).
    */
-  constructor(private readonly emit: (text: string) => void, options?: { textMemorial?: TextMemorialPromptInput; settingProposal?: SettingProposalOption; herFolder?: HerFolderOption; folderHint?: string; speakers?: readonly string[]; nicknameAsk?: boolean; chineseChat?: boolean; englishAsked?: boolean; actions?: readonly ChatActionWord[]; opening?: boolean | OpeningMode; userText?: string; moodNow?: string; guideBefore?: boolean; speakOnly?: boolean; reminderAt?: ReminderPlace }) {
+  constructor(private readonly emit: (text: string) => void, options?: { textMemorial?: TextMemorialPromptInput; settingProposal?: SettingProposalOption; herFolder?: HerFolderOption; folderHint?: string; speakers?: readonly string[]; nicknameAsk?: boolean; emoji?: readonly EmojiChoice[]; emojiManner?: EmojiManner; chineseChat?: boolean; englishAsked?: boolean; actions?: readonly ChatActionWord[]; opening?: boolean | OpeningMode; userText?: string; moodNow?: string; guideBefore?: boolean; speakOnly?: boolean; reminderAt?: ReminderPlace }) {
     this.userText = typeof options?.userText === 'string' ? options.userText : '';
     this.openingMode = options?.opening === 'fixed' ? 'fixed' : options?.opening === true || options?.opening === 'turn' ? 'turn' : null;
     this.reminderAt = options?.reminderAt ?? FIXED_TURN_REMINDER_AT;
@@ -183,6 +188,8 @@ export class MoodReplyProtocol {
       tailAt: text => this.tailAt(text), mayBeTail: text => this.mayBeTail(text) }) : null;
     this.nicknameAsk = options?.nicknameAsk === true;
     this.actions = CHAT_ACTION_WORDS.filter(word => options?.actions?.includes(word));
+    this.emoji = this.nicknameAsk ? [] : options?.emoji ?? [];
+    this.emojiManner = options?.emojiManner ?? PLAIN_EMOJI_MANNER;
     this.guard = new ReplyDraftGuard(options?.speakers ?? [], { chinese: options?.chineseChat === true, englishAsked: options?.englishAsked === true });
     const input = options?.textMemorial;
     this.memorialInput = input && buildTextMemorialPrompt(input) ? { ...input } : null;
@@ -204,7 +211,7 @@ export class MoodReplyProtocol {
     // 2026-11-23: 'fixed' puts that sentence last of all instead (FIXED_TURN_REMINDER_AT 'end'): here a slot, which buildCodexChatPrompt turns into the closing line.
     const closing = this.openingMode === 'fixed' && FIXED_TURN_REMINDER && this.reminderAt === 'end' ? OPENING_CLOSING_SLOT : '';
     const lead = this.openingMode === 'turn' ? openingSentence(this.open) : this.openingMode === 'fixed' && FIXED_TURN_REMINDER ? (closing ? '' : FIXED_TURN_SENTENCE) : '先正常回复用户。';
-    const base = `${lead}回复正文结束后，另起一行附加且仅附加一次内部状态尾注：${this.start}{"context":"neutral","delta":{},"reason":"简短原因","confidence":0.9,"gesture":"none"}${this.end}。尾注不属于给用户的正文。只允许上述五个字段。context只能是${this.guideBefore ? TAIL_CONTEXTS_BEFORE : contexts.join('/')}；delta只可包含D/O/E/N/C，各值范围-6到6，不确定时为空。${this.guideBefore ? TAIL_CHANNEL_SENTENCE_BEFORE : MOOD_GUIDE_COMPACT + this.moodNow}依据本次真实发生且对象明确的事情，别把用户抱怨工作、引用、玩笑、让你表演情绪当成攻击你；用户工作烦恼应认真关切，可用concern和consider，不能误用offense。回忆旧事不重发旧奖励。没有新变化用neutral和空delta。${chatGestureSentence(this.actions)}gesture仅为当次表演意图，由应用决定是否执行，不能指定路径、资源或权限。请求表演开心可选upbeat但不能因此伪造快乐delta；认真或难过的话题优先consider或none，不强行欢快。confidence是0到1的把握度；低于0.75的尾注会被整条忽略，心情和动作都不生效，所以拿不准时用neutral和空delta，不要用低confidence表达不确定。${USER_STATE_INSTRUCTION}不要调用任何工具。`;
+    const base = `${lead}回复正文结束后，另起一行附加且仅附加一次内部状态尾注：${this.start}{"context":"neutral","delta":{},"reason":"简短原因","confidence":0.9,"gesture":"none"}${this.end}。尾注不属于给用户的正文。只允许上述五个字段。context只能是${this.guideBefore ? TAIL_CONTEXTS_BEFORE : contexts.join('/')}；delta只可包含D/O/E/N/C，各值范围-6到6，不确定时为空。${this.guideBefore ? TAIL_CHANNEL_SENTENCE_BEFORE : MOOD_GUIDE_COMPACT + this.moodNow}依据本次真实发生且对象明确的事情，别把用户抱怨工作、引用、玩笑、让你表演情绪当成攻击你；用户工作烦恼应认真关切，可用concern和consider，不能误用offense。回忆旧事不重发旧奖励。没有新变化用neutral和空delta。${chatGestureSentence(this.actions)}gesture仅为当次表演意图，由应用决定是否执行，不能指定路径、资源或权限。请求表演开心可选upbeat但不能因此伪造快乐delta；认真或难过的话题优先consider或none，不强行欢快。confidence是0到1的把握度；低于0.75的尾注会被整条忽略，心情和动作都不生效，所以拿不准时用neutral和空delta，不要用低confidence表达不确定。${USER_STATE_INSTRUCTION}${emojiFieldSentence(this.emoji, '你', this.emojiManner)}不要调用任何工具。`;
     const setting = (this.nicknameAsk ? '\n' + NICKNAME_ASK_INSTRUCTION : '')
       + (this.settingInstruction ? '\n' + this.settingInstruction(this.settingStart, this.settingEnd) : '')
       + (this.fileInstruction ? '\n' + this.fileInstruction(this.fileStart, this.fileEnd) : '')
@@ -358,7 +365,7 @@ export class MoodReplyProtocol {
     if (this.settingInstruction) suffix = this.takeSettingBlock(suffix);
     try {
       const raw = JSON.parse(this.metadata.slice(0, end));
-      if (!raw || typeof raw !== 'object' || Array.isArray(raw) || Object.keys(raw).some(key => !['context', 'delta', 'reason', 'confidence', 'gesture', 'user', 'nick'].includes(key))
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw) || Object.keys(raw).some(key => !['context', 'delta', 'reason', 'confidence', 'gesture', 'user', 'nick'].includes(key) && !(key === 'emoji' && this.emoji.length > 0))
         || !contexts.includes(raw.context) || typeof raw.confidence !== 'number' || !Number.isFinite(raw.confidence) || raw.confidence < 0.75 || raw.confidence > 1
         || !raw.delta || typeof raw.delta !== 'object' || Array.isArray(raw.delta)
         || (raw.gesture !== undefined && !isChatGestureIntent(raw.gesture) && !isChatActionWord(raw.gesture))) return null;
@@ -386,6 +393,7 @@ export class MoodReplyProtocol {
       // talking gesture is 'none' and the rest of the tail (mood, user state) stands.
       const action = isChatActionWord(raw.gesture) ? raw.gesture : null;
       this.chatActionValue = action && this.actions.includes(action) ? action : null;
+      this.emojiValue = pickedEmoji(raw.emoji, this.emoji); // I-265: anything but an offered one is none; the mood stands
       return { delta, context: raw.context, reason: typeof raw.reason === 'string' ? raw.reason.slice(0, 160) : '本次聊天', gesture: action ? 'none' : raw.gesture ?? 'none' };
     } catch { return null; }
   }
@@ -430,6 +438,8 @@ export class MoodReplyProtocol {
   nickname(): string | null { return this.nicknameValue; }
   /** Skeleton step 5: the small action she picked in `gesture` (one this turn offered); null otherwise. Her appraisal then says 'none'. */
   chatAction(): ChatActionWord | null { return this.chatActionValue; }
+  /** I-265: the emoji she chose to send after this line (after an accepted tail), or null (most lines). */
+  emojiChoice(): EmojiId | null { return this.emojiValue; }
   textMemorialProposal(): string | null { return this.memorialRaw; }
   /** Raw JSON of this turn's settings proposal; parsed and validated by the host. */
   settingProposal(): string | null { return this.settingRaw; }

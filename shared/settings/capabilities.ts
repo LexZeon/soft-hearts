@@ -6,6 +6,7 @@ import { AGENT_ALWAYS_DIALOG_TOOLS, AGENT_SETTINGS, AGENT_TOOLS, agentSetting, s
 import { ASSISTANT_NAME, ASSISTANT_CLI_NAME } from '../foundation/assistant-name';
 import { SLOT_AGENTS } from '../foundation/edition.mjs'; // I-246 step 3: what the channel and the task slots' agents are called
 import { gap, never, setting, ui, withEditionLacks } from './capability-parts';
+import { SOFT_CAPABILITIES } from './capabilities-soft';
 
 /**
  * - direct: done at once when asked (with the "由 Claude 操作" notice; most can be undone).
@@ -70,8 +71,8 @@ export const CAPABILITIES: readonly CapabilityEntry[] = Object.freeze(withEditio
     controls: ['#surprise-preview', '#shy-preview', '[data-expression-preview]'] },
   gap('pet_framing', '桌宠取景（半身 / 全身）', 'window', '把桌宠的镜头切到半身或全身取景。', '半身 / 全身', 'direct', ['#frame-portrait', '#frame-full'],
     '取景要在桌宠窗口里按她此刻的姿势和模型算出镜头，通道那边没有画面，还没有接口（在聊天里说“看全身”她会自己取景）。'),
-  ui('ui_navigation', '侧边导航', 'window', ['@control-navigation'], '只是在设置窗口里翻页。'),
-  ui('ui_panels', '展开、收起和关闭面板', 'window', ['summary', '#user-profile-toggle', '#notice-details', '#notice-detail-close', '@user-profile-panel 「关闭」',
+  ui('ui_navigation', '侧边导航', 'window', ['@control-navigation', '@panel-navigation'], '只是在设置窗口里翻页。'),
+  ui('ui_panels', '展开、收起和关闭面板', 'window', ['summary', '#top-more-toggle', '#user-profile-toggle', '#notice-details', '#notice-detail-close', '@user-profile-panel 「关闭」',
     '#surprise-stop', '#close-screen', '#cancel-reset', '#goto-characters', '#camera-edit'], '只是打开、收起或关闭界面上的一块，不改任何设置。'),
   ui('chat_retry', '重新检查聊天连接', 'window', ['[data-chat-availability=retry]'], '只是再试一次连接，不改任何设置。'),
   never('network_settings', '打开系统网络设置', 'window', ['[data-chat-availability=network-settings]'], '会打开 Windows 的系统设置，属于系统和安全设置，不开放。'),
@@ -188,10 +189,12 @@ export const CAPABILITIES: readonly CapabilityEntry[] = Object.freeze(withEditio
     '还没有通道接口（开关和质量已经可以）。'),
   gap('camera', '虚拟镜头', 'appearance', '桌宠的水平角度、俯仰、距离、视野和中心。', '数值', 'direct', ['#camera-yaw', '#camera-pitch', '#camera-distance', '#camera-fov', '#camera-target*'],
     '镜头和桌宠的取景、拖动、手动调整连在一起，直接改数字可能和正在进行的取景打架，还没有通道接口。'),
-  gap('single_emoji', '独立表情', 'appearance', '允许她在身边单独显示一个表情，以及能用哪些表情；可以预览一次。', '开 / 关；每个表情开 / 关', 'direct',
+  gap('single_emoji', '独立表情', 'appearance', '允许她在身边单独显示一个表情，发得多少，是不是只在玩闹时发，以及能用哪些表情；可以预览一次。', '开 / 关；很少 / 偶尔 / 常常 / 几乎每句；只在玩闹时开 / 关；每个表情开 / 关', 'direct',
     ['#single-emoji-*', '[data-emoji-control]', '[data-emoji-id]'], '一组开关一起保存，还没有通道接口。'),
   gap('character_stickers', '角色贴纸', 'appearance', '用当前角色的参考图生成贴纸表情，预览后保存。', '一次制作', 'user-words', ['[data-sticker-control]'],
     `会用你的 ${ASSISTANT_NAME} 额度生成图片，要你看预览再保存，还没有通道接口。`),
+  setting('head_rhythm', 'appearance', ['#head-rhythm']), // I-269
+  ...SOFT_CAPABILITIES, // 「软软的」 (2026-12-01): shared/settings/capabilities-soft.ts
   setting('follow_mouse', 'appearance', ['#follow-mouse']),
   setting('breath', 'appearance', ['#breath']),
   setting('music_strength', 'appearance', ['#music-strength']),
@@ -328,6 +331,7 @@ export const CAPABILITIES: readonly CapabilityEntry[] = Object.freeze(withEditio
   setting('experience_journal', 'privacy', ['[data-journal=enabled]']),
   // I-117: which region's help line the safety card shows first (the card itself is not a setting: it only appears on a clear danger sign).
   setting('crisis_region', 'privacy', ['#crisis-region']),
+  setting('appearance', 'privacy', ['#theme-choice']), // I-264 外观
   // 2026-11-23: where she stands every time she comes out in full-screen Unbound. Its button lives in the full-screen small panel (「设为默认位置」), not the settings window.
   setting('unbound_default_place', 'appearance', [], { levelNote: '不需要用户原话；她在全屏里站着时才能设（站在哪就记哪）' }),
   ui('journal_filter', '体验记录按角色筛选', 'privacy', ['[data-journal=filter]'], '只是在设置窗口里筛选。'),

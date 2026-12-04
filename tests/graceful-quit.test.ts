@@ -13,6 +13,7 @@ import { QUIT_EXIT, QUIT_REQUEST, QUIT_SWITCH, onSecondInstance, quitTargetProfi
 import { prepareProfileDirectory, startupProfileOverride } from '../electron/profile';
 
 import { EDITION } from '../shared/foundation/edition.mjs';
+const windowsOnly = { skip: process.platform !== 'win32' && 'Windows only: managed desktop channels resolve Windows installs and profiles (docs/PORTING.md 4.1)' };
 /** I-246 step 4: the product's names come from the edition file (scripts/dev/edition-literals.mjs). */
 const PRODUCT = EDITION.product;
 const key = (directory: string) => path.resolve(directory).toLowerCase();
@@ -141,7 +142,7 @@ async function installs(root: string, profiles: { stable: string; development: s
   return { stable: await install('stable', 'a'.repeat(64)), development: await install('development', 'b'.repeat(64)) };
 }
 
-test('each installed program asks only on its own channel profile, and cannot be pointed at the other one', async () => {
+test('each installed program asks only on its own channel profile, and cannot be pointed at the other one', windowsOnly, async () => {
   const t = await temporary();
   try {
     const programs = await installs(t.root, t);

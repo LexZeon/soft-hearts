@@ -18,7 +18,7 @@ function renderControls(): string {
     .filter(node => ['button', 'toggle', 'number', 'range', 'renderControls'].includes(node.name?.text ?? ''))
     .map(node => node.getText(tree).replace(/^export /, ''));
   const body = ts.transpileModule(`${declarations.join('\n')}\nreturn renderControls;`, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } }).outputText;
-  const render = Function('icon', 'renderControlNavigation', 'uiText', 'uiHtml', 'uiMarkup', 'uiTemplate', body)(() => '', () => '', uiText, uiHtml, uiMarkup, uiTemplate);
+  const render = Function('icon', 'renderControlNavigation', 'renderPanelNavigation', 'uiText', 'uiHtml', 'uiMarkup', 'uiTemplate', body)(() => '', () => '', () => '', uiText, uiHtml, uiMarkup, uiTemplate);
   const app = { innerHTML: '' };
   render(app);
   return app.innerHTML;

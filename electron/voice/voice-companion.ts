@@ -4,7 +4,8 @@ import { RHYTHM_LINE, i139Text } from '../../shared/brain';
 import { recallLateCheck } from '../memory';
 import { MoodReplyProtocol } from '../mood/mood-chat';
 import type { MoodAppraisal, SettingProposalOption } from '../mood';
-import type { OpeningMode } from '../brain';
+import type { EmojiSender, OpeningMode } from '../brain';
+import type { EmojiId } from '../../shared/stage';
 import { asksForEnglish, chatLooksChinese, speakersFromPersona } from '../brain';
 import type { MemoryStore } from '../memory';
 import type { MoodHost } from '../mood';
@@ -33,6 +34,8 @@ export interface VoiceCompanionOptions {
   language?(): CardLanguage;
   /** I-139 (the switch, read by CompanionService when the group starts): the light mood line and the rhythm sentence, as in typed chat. */
   relaxed?: boolean;
+  /** I-265: the emoji she may send after a spoken reply (her own tail decides, as in typed chat). */
+  emoji?: EmojiSender;
 }
 export interface VoiceCompanionLeg {
   readonly persona: string;
@@ -66,7 +69,7 @@ export class VoiceCompanionGroup {
   private ended = false;
   private closing?: Promise<void>;
   private active?: VoiceCompanionLeg;
-  private candidate?: { replyId: string; throughSeq: number; appraisal: MoodAppraisal; userState: UserStateJudgment | null };
+  private candidate?: { replyId: string; throughSeq: number; appraisal: MoodAppraisal; userState: UserStateJudgment | null; emoji: EmojiId | null; said: string };
   private completedMood: SpeechMood | null = null;
   /** Reply text archived so far for this utterance (all legs). */
   private archivedReply = 0;
@@ -126,16 +129,19 @@ export class VoiceCompanionGroup {
     const commit = () => { if (!discarded) release(); };
     this.commitHeld = commit;
     const holding = () => { try { return extra.holdArchive?.() === true; } catch { return false; } };
+    this.options.emoji?.emojiTurn(); // I-266: an emoji of the line before, still waiting for haiku's yes, does not come any more
+    const emoji = this.options.emoji?.emojiOffered() ?? [], emojiManner = this.options.emoji?.emojiManner(this.scope.characterId);
+    let said = '';
     const protocol = new MoodReplyProtocol(text => {
       if (!text || !this.current() || this.ended || discarded) return; // I-197: a dropped leg says nothing more, anywhere
       if (bodyLength + text.length > 128000) throw Error('Voice reply exceeds its bound.');
-      bodyLength += text.length;
+      bodyLength += text.length; said += text;
       const archived = separator ? '\n' + text : text;
       separator = false;
       if (holding()) held.push(archived); else { release(); write(archived); }
       emit(text);
     }, { speakers: speakersFromPersona(this.options.persona), chineseChat: chatLooksChinese(this.text, this.options.persona, this.options.language?.()), englishAsked: asksForEnglish(this.text, this.options.language?.()),
-      ...(extra.settingProposal ? { settingProposal: extra.settingProposal } : {}),
+      ...(extra.settingProposal ? { settingProposal: extra.settingProposal } : {}), ...(emoji.length ? { emoji, emojiManner } : {}),
       ...(this.options.opening ? { opening: this.options.opening, userText: this.text } : {}) });
     const text = this.text, revision = this.options.recallRevision?.(), memories = this.options.recall(text);
     const relaxed = this.options.relaxed === true ? { language: this.options.language?.() ?? null } : null;
@@ -175,7 +181,7 @@ export class VoiceCompanionGroup {
               // A failed leg, not a completed one: the session never continues it, settles 'partial' (the user's words come
               // back as a draft) and the renderer shows the voice failure line instead of an empty bubble.
               if (emptied) return { status: 'error', coveredThroughSeq: coveredThrough, hasAppraisal: false };
-              if (appraisal) this.candidate = { replyId: leg.replyId, throughSeq: coveredThrough, appraisal, userState: protocol.userState() };
+              if (appraisal) this.candidate = { replyId: leg.replyId, throughSeq: coveredThrough, appraisal, userState: protocol.userState(), emoji: protocol.emojiChoice(), said };
               return { status: 'complete', coveredThroughSeq: coveredThrough, hasAppraisal: !!appraisal };
             }
             return { status: status === 'complete' ? 'stopped' : status, coveredThroughSeq: 0, hasAppraisal: false };
@@ -212,6 +218,9 @@ export class VoiceCompanionGroup {
           { expressions: this.options.expressionToken === this.options.mood.get().token });
           this.options.mood.requestChatGesture(this.id, candidate.appraisal, this.options.expressionToken);
           this.options.userState?.note(this.scope.characterId, candidate.userState);
+          const still = () => this.options.expressionToken === this.options.mood.get().token;
+          if (this.options.emoji?.emojiOffered().length) this.options.emoji.emojiLine(candidate.replyId, this.scope.characterId);
+          if (candidate.emoji && still()) try { void this.options.emoji?.tailEmoji(candidate.replyId, candidate.emoji, { user: this.text, reply: candidate.said }, still); } catch { /* cosmetic only */ }
         } else this.options.mood.cancelChatGesture(this.id);
         if (answered) this.completedMood = {
           context: candidate?.appraisal.context ?? 'neutral', primary: this.options.mood.get().snapshot.primary,

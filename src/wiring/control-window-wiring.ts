@@ -26,9 +26,8 @@ import { mergeSettings } from "../settings";
 import { FeedRecognitionPanel } from '../senses';
 import { MoodJudgePanel } from '../mood';
 import { ReactionDispositionsPanel, ReactionsPanel } from '../mood'; // I-037
-import { WindowUiPanel } from '../settings/window-ui-panel'; // I-259
-import { windowUiStorage } from '../../shared/stage';
 import { VoiceKeepPanel } from '../settings/voice-keep-panel'; // dev-only 保存她念出来的声音 (docs/claude/2026-11-24-voice-keep.md)
+import { mountSoftLayerSettings } from './soft-layer-wiring';
 import { ChannelGatesPanel } from '../settings/channel-gates-panel'; // stable defaults (docs/claude/2026-11-19-stable-defaults.md)
 import { SpeechBeatsSwitch } from '../settings/speech-beats-switch'; // 边说边演
 import { UserActivityPanel } from '../senses'; // I-006
@@ -44,7 +43,8 @@ import { ModelCapabilityPanel } from '../stage';
 import { mountAboutLetter } from '../memory';
 import { BlushCalibrationControls } from '../mood';
 import { $, app, isPet, notify, text } from './shell-wiring';
-import { bindControls, controlNavigation, hostSettings, openCodexTaskPanel, projectPetVisibility, save, setHostSettings, setSettings, settings, syncForm, updateSummary } from './settings-wiring';
+import { HomeView } from '../settings';
+import { bindControls, controlNavigation, hostSettings, panelView, openCodexTaskPanel, projectPetVisibility, save, setHostSettings, setSettings, settings, syncForm, updateSummary } from './settings-wiring';
 import { applyBlushCalibration, applyStage, modelCapabilitySync, motionFitView, stage, syncBehaviorGate } from './stage-wiring';
 import { characterVoicePorts, fishFallback, goToHerVoice, panelTtsConfig, speakingTtsConfig, speech, voiceContext } from './voice-wiring';
 import { activeChat, sendChat, stopChat } from './chat-wiring';
@@ -102,9 +102,9 @@ export function mountControlWindow(interfaceLanguage: Awaited<ReturnType<typeof 
     });
     new FeedRecognitionPanel($('feed-recognition'), { get: () => window.desktop.getFeedRecognition(), set: value => window.desktop.setFeedRecognition(value),
       changed: callback => window.desktop.onFeedRecognition(callback), error: message => notify(message, true) }); // I-019
+    mountSoftLayerSettings(notify); // 「软软的」 on 她 (src/wiring/soft-layer-wiring.ts)
     if (window.desktop.getChannelGates && window.desktop.setChannelGates) new ChannelGatesPanel($('channel-gates'), { get: () => window.desktop.getChannelGates!(), set: (id, on) => window.desktop.setChannelGates!(id, on), error: message => notify(message, true) }); // 还在试用的功能
     if (window.desktop.getChannelGates && window.desktop.setChannelGates) new SpeechBeatsSwitch($('speech-beats-switch'), { get: () => window.desktop.getChannelGates!(), set: (id, on) => window.desktop.setChannelGates!(id, on), error: message => notify(message, true) }); // 边说边演 (docs/claude/2026-11-20-speech-beats-2-4.md)
-    new WindowUiPanel($('window-ui'), { available: async () => (await window.desktop.voiceKeep?.({ op: 'get' }))?.available === true, storage: windowUiStorage() }); // I-259: the small window's new interface, development build only
     if (window.desktop.voiceKeep) new VoiceKeepPanel($('voice-keep'), { call: request => window.desktop.voiceKeep!(request), error: message => notify(message, true) }); // hidden unless the host says this is a development build
     new MoodJudgePanel($('mood-judge'), { get: () => window.desktop.getMoodJudge(), set: value => window.desktop.setMoodJudge(value),
       changed: callback => window.desktop.onMoodJudge(callback), error: message => notify(message, true) }); // I-027
@@ -125,7 +125,12 @@ export function mountControlWindow(interfaceLanguage: Awaited<ReturnType<typeof 
     new MovingMemoryPanel($('moving-memory'), { get: () => window.desktop.getMovingMemory(), remove: chosenAt => window.desktop.deleteMovingMemory(chosenAt), restore: chosenAt => window.desktop.restoreMovingMemory(chosenAt), recycle: window.desktop, currentCharacterId: () => characterState?.activeId ?? '', error: message => notify(message, true) }); // I-139 A3: hidden unless the relaxed prompts are on
     new PeopleThingsPanel($('people-things'), { get: () => window.desktop.getPeopleThings(), change: op => window.desktop.changePeopleThings(op),
       changed: callback => window.desktop.onMemoryChanged(callback), error: message => notify(message, true) }); // I-088 你生活里的人和事
-    if (editionHas('assistant')) mountAssistantPanel(document.getElementById('assistant-panel'), message => notify(message, true)); // I-071 v2 Claude 助手 (I-246 step 3: not on an edition that lacks it)
+    const assistantPanel = editionHas('assistant') ? mountAssistantPanel(document.getElementById('assistant-panel'), message => notify(message, true)) : null; // I-071 v2 Claude 助手 (I-246 step 3: not on an edition that lacks it)
+    // I-264: the home page. Its box hands the text to the assistant panel above (the same send, the same confirmations); its cards click the existing controls.
+    const home = new HomeView($('home-page'), { doc: document, open: (id, target) => panelView?.openSection(id, target), openPage: id => panelView?.openPage(id),
+      ask: text => { panelView?.openSection('assistant'); assistantPanel?.ask(text); }, herName: () => characterName });
+    panelView?.onChange((page, section) => home.setActive(page === 'home' && !section));
+    home.setActive(true);
     new AgentChannelPanel($('agent-channel'), { get: () => window.desktop.getAgentChannel(), setEnabled: value => window.desktop.setAgentChannelEnabled(value),
       changed: callback => window.desktop.onAgentChannel(callback), copy: text => navigator.clipboard.writeText(text), error: message => notify(message, true),
       setInterconnect: value => window.desktop.setAgentInterconnect(value), relink: () => window.desktop.relinkAgentClaudeCode(), undo: id => window.desktop.undoAgentAction(id),

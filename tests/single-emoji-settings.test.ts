@@ -20,12 +20,14 @@ async function fixture(t: TestContext) {
 
 test('system emoji settings reject untrusted shape, unknown content and empty or duplicate selections', () => {
   const valid = readEmojiSettings(DEFAULT_EMOJI_SETTINGS);
-  assert.equal(valid.enabled, false);
+  //
+  assert.deepEqual([valid.enabled, valid.playfulOnly, valid.density], [true, true, 'sometimes'], 'on by default, both');
   assert.equal(valid.selected.length, 12);
   valid.selected.pop();
   assert.equal(DEFAULT_EMOJI_SETTINGS.selected.length, 12);
   for (const value of [undefined, null, [], true, {}, Object.create(DEFAULT_EMOJI_SETTINGS),
-    { ...DEFAULT_EMOJI_SETTINGS, enabled: 1 }, { ...DEFAULT_EMOJI_SETTINGS, version: 2 },
+    { ...DEFAULT_EMOJI_SETTINGS, enabled: 1 }, { ...DEFAULT_EMOJI_SETTINGS, version: 1 }, { ...DEFAULT_EMOJI_SETTINGS, version: 3 },
+    { ...DEFAULT_EMOJI_SETTINGS, density: 'always' }, { ...DEFAULT_EMOJI_SETTINGS, density: 2 }, { ...DEFAULT_EMOJI_SETTINGS, playfulOnly: 'yes' }, { ...DEFAULT_EMOJI_SETTINGS, playfulOnly: undefined },
     { ...DEFAULT_EMOJI_SETTINGS, source: 'custom' }, { ...DEFAULT_EMOJI_SETTINGS, path: 'file:///x' },
     { ...DEFAULT_EMOJI_SETTINGS, selected: [] }, { ...DEFAULT_EMOJI_SETTINGS, selected: ['wave', 'wave'] },
     { ...DEFAULT_EMOJI_SETTINGS, selected: ['😊'] }, { ...DEFAULT_EMOJI_SETTINGS, selected: [false] },
@@ -39,7 +41,7 @@ test('system emoji settings reject untrusted shape, unknown content and empty or
   assert.deepEqual(getEmoji('sleepy')?.hints, []);
 });
 
-test('missing sidecar loads disabled defaults without writing or touching other profile data', async t => {
+test('missing sidecar loads the defaults without writing or touching other profile data', async t => {
   const { directory } = await fixture(t);
   await writeFile(path.join(directory, 'settings.json'), 'preserve legacy bytes');
   const store = new EmojiSettingsStore(directory);
@@ -54,7 +56,8 @@ test('missing sidecar loads disabled defaults without writing or touching other 
 test('valid sidecar round-trips and malformed or unreadable input does not replace committed state or bytes', async t => {
   const { directory, file } = await fixture(t);
   const store = new EmojiSettingsStore(directory);
-  const value = { version: 1 as const, enabled: true, source: 'system' as const, selected: ['heart' as const] };
+  assert.equal(store.current.enabled, false, 'off until it is read');
+  const value = { version: 2 as const, enabled: true, source: 'system' as const, selected: ['heart' as const], density: 'often' as const, playfulOnly: false };
   await writeFile(file, JSON.stringify(value));
   assert.deepEqual(await store.load(), value);
   for (const malformed of ['{', JSON.stringify({ ...value, selected: [] }), JSON.stringify({ ...value, arbitrary: true })]) {
@@ -82,11 +85,11 @@ test('serialized saves snapshot caller data, return their own state, and do not 
   input.selected[0] = 'sad';
   const third = store.save({ ...DEFAULT_EMOJI_SETTINGS, enabled: false, selected: ['smile'] });
   await assert.rejects(first, /synthetic write failure/);
-  assert.deepEqual(await second, { version: 1, enabled: true, source: 'system', selected: ['heart'] });
-  assert.deepEqual(await third, { version: 1, enabled: false, source: 'system', selected: ['smile'] });
+  assert.deepEqual(await second, { version: 2, enabled: true, source: 'system', selected: ['heart'], density: 'sometimes', playfulOnly: true });
+  assert.deepEqual(await third, { version: 2, enabled: false, source: 'system', selected: ['smile'], density: 'sometimes', playfulOnly: true });
   const returned = store.current;
   returned.selected[0] = 'upset';
-  assert.deepEqual(store.current, { version: 1, enabled: false, source: 'system', selected: ['smile'] });
+  assert.deepEqual(store.current, { version: 2, enabled: false, source: 'system', selected: ['smile'], density: 'sometimes', playfulOnly: true });
   assert.deepEqual(JSON.parse(await readFile(file, 'utf8')), store.current);
   await assert.rejects(store.save({ ...store.current, selected: [] }));
   assert.equal(writes, 3);

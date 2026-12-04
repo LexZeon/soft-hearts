@@ -40,6 +40,26 @@ export function mouthRoleOfName(names: string): MouthRole | null {
 /** How much of a mouth part shows while lip-sync owns the opening by `talk` (0..1, eased): a shape stays, the opening and a closed shape give way. */
 export const talkFade = (role: MouthRole | null, talk: number): number => role === 'opening' || role === 'closed' ? 1 - clamp01(talk) : 1;
 
+/**
+ * 2026-12-01 边说边撅嘴（docs/claude/2026-12-01-pout-talk.md；撅嘴说话时只剩几乎看不见的收窄）：the pout's own named shape, as the showcase's face writes it
+ * (src/unbound/motion/showcase-motion.ts faceNamed), and how much of it a full pout asks. Nothing but a pout writes this name, on any model, so its value
+ * says how full the pout is (poutOf) whichever mouth shapes the model has.
+ */
+export const POUT_NAMED = 'mouthFunnel|mouth_funnel|う', POUT_NAMED_SHARE = 0.65;
+/** A kiss or hug's pucker rides on the pout's shapes (close-pose.ts closeFace); this name says so (no model has a shape called it; role: none), and the still pout's fit leaves such a pucker as it was. */
+export const CLOSE_MARK = 'closeFaceMark';
+export const poutOf =(named: Readonly<Record<string, number>> | null | undefined): number => clamp01((named?.[POUT_NAMED] ?? 0) / POUT_NAMED_SHARE);
+/** The pout's own part of an opening shape (う): what stays as the base while she speaks; anything else on that shape gives way as before. */
+export const poutPart = (value: number, pout: number): number => Math.min(clamp01(value), clamp01(pout));
+/**
+ * How much of the pout's う stays while she speaks, as a share: knobs.poutRoundTalk, less when `sum` (all the pout puts on う) kept that far would go past
+ * poutRoundMost or `limit` (the う weight that still leaves the flap its smallest opening: src/unbound/mouth.ts roundMouth).
+ */
+export function poutKeep(sum: number, limit: number, knobs: PartMixKnobs = PART_MIX_KNOBS): number {
+  const keep = clamp01(knobs.poutRoundTalk), most = Math.max(0, Math.min(limit, knobs.poutRoundMost));
+  return sum * keep > most ? most / sum : keep;
+}
+
 const PUCKER_NAME = /pucker|funnel|口横狭め|すぼめ/iu;
 const SMILE_NAME = /smile|口角上げ|にっこり|にやり/iu;
 /**
@@ -98,7 +118,9 @@ export function talkThroughMouth(base: MouthBase | null | undefined, has: (vowel
   const give = (chain: readonly Vowel[], share: number) => { const vowel = chain.find(v => has(v)) ?? 'a'; vowels[vowel] += share; };
   let leaned = 0;
   if (lean > 0) {
-    const p = lean * (pucker / total) * clamp01(knobs.puckerVowelMax), s = lean * (smile / total) * clamp01(knobs.smileVowelMax);
+    // A pout that holds its う as the base (2026-12-01): more う on top only folds the lips together, the flap opens あ in the round mouth.
+    const free = 1 - smoothstep((base?.round?.pout ?? 0) / full);
+    const p = lean * (pucker / total) * clamp01(knobs.puckerVowelMax) * free, s = lean * (smile / total) * clamp01(knobs.smileVowelMax);
     give(LEANS.pucker, p); give(LEANS.smile, s); leaned = p + s;
   }
   vowels.a += 1 - leaned;

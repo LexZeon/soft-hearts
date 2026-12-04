@@ -54,6 +54,11 @@ export class BubbleFollowView {
     this.follow.heard(value.replyId, value.segmentIndex, value.phase as BubbleHeardPhase, this.ports.now());
     this.sync();
   }
+  /** 2026-12-01: the reading window saw the audio device not run for her first sentence: the words stop waiting for it (shared/voice/bubble-follow/follow.ts, the pace). */
+  slow(id: unknown): void {
+    if (typeof id !== 'string' || !this.follow.slow(id, this.ports.now())) return;
+    this.sync();
+  }
   over(id: string | null | undefined, why: BubbleFollowRelease = 'over'): void {
     if (!id || !this.follow.release(id, why)) return;
     this.sync();

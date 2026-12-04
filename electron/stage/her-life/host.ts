@@ -55,6 +55,8 @@ interface Character {
   /** I-006 step 3 (memory only): what she follows as of the last tick, and the kind she last had the chance to turn to. */
   watchNow: HerLifeWatchKind | null;
   watchSeen: HerLifeWatchKind | null;
+  /** I-269 (memory only): how absorbed the user is as of the last tick, in tenths (the view's userFocus). */
+  userFocus?: number;
 }
 
 export interface HerLifeHostOptions {
@@ -139,12 +141,14 @@ export class HerLifeHost {
     const watching = input.watch ?? null, watch = watching ? { kind: watching, ...(entry.watchSeen !== watching ? { fresh: true as const } : {}) } : undefined;
     const watchChanged = entry.watchNow !== watching;
     entry.watchNow = watching;
+    const focus = Math.round(Math.min(1, Math.max(0, Number(input.busy?.focus) || 0)) * 10) / 10, focusChanged = focus !== (entry.userFocus ?? 0);
+    entry.userFocus = focus;
     const { record, reason } = stepHerLife(entry.record, { now: input.now, expressions: input.expressions, idle: this.idle(entry, input),
       fatigue: input.fatigue, parameters: input.parameters, mood: input.mood, localMinute: input.localMinute, ...(input.busy ? { busy: input.busy } : {}),
       ...(watch ? { watch } : {}) }, () => this.random());
     if (reason !== 'frozen' && reason !== 'busy') entry.watchSeen = watching;
     if (record !== entry.record) this.commit(characterId, entry, record, input.now);
-    else if (watchChanged && (entry.record.activity === 'watching' || !watching)) { try { this.options.changed(characterId); } catch { /* A closed window just misses this update. */ } }
+    else if (focusChanged || watchChanged && (entry.record.activity === 'watching' || !watching)) { try { this.options.changed(characterId); } catch { /* A closed window just misses this update. */ } }
   }
 
   private idle(entry: Character, input: Pick<HerLifeTickInput, 'now' | 'canExpress' | 'phase'>): boolean {
@@ -225,9 +229,9 @@ export class HerLifeHost {
     if (!entry) return null;
     const now = this.now(), lookUp = entry.lookUp && now - entry.lookUp.at <= LOOK_UP_MS ? { ...entry.lookUp, style: { ...entry.lookUp.style } } : null;
     // I-006 step 3: "跟着看" shows only while what she follows is still there (sharing may have gone off since the last change of state).
-    const following = entry.record.activity === 'watching';
-    if (following && entry.watchNow) return { activity: 'watching', since: entry.record.since, until: entry.record.until, source: entry.record.source, lookUp, watch: { kind: entry.watchNow } };
-    return { activity: following ? 'company' : entry.record.activity, since: entry.record.since, until: entry.record.until, source: entry.record.source, lookUp };
+    const following = entry.record.activity === 'watching', focus = entry.userFocus ? { userFocus: entry.userFocus } : {}; // I-269
+    if (following && entry.watchNow) return { activity: 'watching', since: entry.record.since, until: entry.record.until, source: entry.record.source, lookUp, watch: { kind: entry.watchNow }, ...focus };
+    return { activity: following ? 'company' : entry.record.activity, since: entry.record.since, until: entry.record.until, source: entry.record.source, lookUp, ...focus };
   }
 
   /** One material line for that day's diary ('' when nothing lasted long enough). */

@@ -7,7 +7,7 @@
 // Real SettingsStore, real CharacterCardStore, the real bundled Gene of this repository, a temporary profile folder, made-up settings.
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -24,7 +24,7 @@ import { writePmx } from './helpers/pmx-write';
 const BUNDLED = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'assets', 'bundled');
 const PREFIX = 'soft-l02f-model-';
 async function folder(t: TestContext): Promise<string> {
-  const directory = await mkdtemp(path.join(os.tmpdir(), PREFIX));
+  const directory = await mkdtemp(path.join(await realpath(os.tmpdir()), PREFIX)); // macOS: /var is a symlink to /private/var
   t.after(async () => { assert.ok(path.basename(directory).startsWith(PREFIX)); await rm(directory, { recursive: true, force: true }); });
   return directory;
 }

@@ -8,7 +8,7 @@
 // BASES in tests/helpers/journal-behaviour.ts, and both goldens are regenerated (scripts/dev/journal-surface.mjs --write,
 // scripts/dev/journal-behaviour.ts --write), saying why in the commit. A part without a slice gets one: a new file like this, one
 // entry in each of the four slice tables of shared/memory/journal.ts, and its names on the part's index.ts.
-import { FIRST_CHAR_PROCESSES, count, finite, has, ms, round, unit, type FirstCharProcess, type JournalTranslate } from '../foundation/journal-fields';
+import { FIRST_CHAR_PROCESSES, FIRST_CHAR_REUSES, count, finite, has, ms, round, unit, type FirstCharProcess, type FirstCharReuse, type JournalTranslate } from '../foundation/journal-fields';
 import { SPEECH_CUE_OUTCOMES, SPEECH_CUE_OUTCOME_WORDS, SPEECH_CUE_PAIRS, SPEECH_CUE_REASON_WORDS, type SpeechCueOutcome, type SpeechCueReason } from './speech-cue';
 import { CALL_LOOK_ANSWERS, CALL_LOOK_JUDGES, CALL_LOOK_RESULTS, CALL_LOOK_SENSES, callLookLabels, type CallLookFields } from './call-look-journal';
 import { SPEECH_FAILURES, VOICE_INPUT_FAILURES, type SpeechFailure, type VoiceInputFailure } from './speech-failure';
@@ -33,6 +33,10 @@ export const READING_CANCEL_BYS = ['new-reply', 'interrupt', 'hang-up', 'stop', 
   // 2026-11-24 (12:26, a reply shown and never read): why a reply that was shown was not handed to her voice, or asked for and dropped on the way
   'newer-line', 'no-appraisal', 'not-complete', 'not-asked', 'not-shown', 'chat-busy', 'not-ready'] as const;
 export type ReadingCancelBy = (typeof READING_CANCEL_BYS)[number];
+/** 2026-12-01 (the sound device slept and took 28 s to open): did her words go first? 'device': the audio device did not run in time; 'synth': the voice was overdue; 'none': her words followed her voice. */
+export const TEXT_FIRSTS = ['none', 'device', 'synth'] as const;
+export type TextFirst = (typeof TEXT_FIRSTS)[number];
+const TEXT_FIRST_LABEL: Readonly<Record<Exclude<TextFirst, 'none'>, string>> = Object.freeze({ device: '字没有等声音：声音设备还没开好', synth: '字没有等声音：声音迟迟没来' });
 const READING_CANCEL_BY_LABEL: Readonly<Record<ReadingCancelBy, string>> = Object.freeze({ 'new-reply': '她的下一条回复开始了', interrupt: '你打断了她', 'hang-up': '电话挂断了',
   stop: '叫停了朗读', error: '朗读出错', superseded: '这条回复被换掉了（合并、换了上下文）',
   'voice-input': '你开口说话了', hidden: '桌宠窗口收起了', switch: '换了模式、声音或设置', window: '窗口关了', away: '你走开了，朗读安静结束', unlogged: '有一条取消的路没记原因',
@@ -106,6 +110,7 @@ export type VoiceJournalInput =
   | { type: 'reading-time'; characterId: string | null; firstAudioMs: number | null; waitMs: number | null; chars: number; provider: ReadingProvider;
       result: ReadingResult; why: ReadingWhy | null; firstSinceStart: boolean; /** Only with why 'cancelled': who cancelled it. */ cancelBy?: ReadingCancelBy;
       /** I-150: the first sound waited this long for the headphones to wake (already inside firstAudioMs); absent when not held. */ wakeHoldMs?: number;
+      /** 2026-12-01: ms from the reading being asked until the sound device's clock ran (a lower bound; absent: not measured) and whether her words went first (absent in older lines). */ deviceMs?: number; textFirst?: TextFirst;
       /** 2026-11-24: only with why 'failed': a paid reading failed after the same sentence had been tried a second time; `reply`: the reply's number in this run (lines up with the speech row). */ afterRetry?: true; reply?: number }
   /** 语音输入时间: from the end of the user's speech to the text (ms), the recognition alone (ms), the clip's length (s); never the words. */
   | { type: 'voice-time'; characterId: string | null; ms: number | null; recognizeMs: number | null; seconds: number | null; result: VoiceTimeResult;
@@ -132,7 +137,8 @@ export type VoiceJournalInput =
       smartTurnOff?: 'guard';
       /** I-161: a segment that asked her to look: the decision, the capture and the tickets (ms; the host's own number). */
       lookMs?: number | null }
-  | { type: 'voice-call'; characterId: string | null; event: 'claude'; process: FirstCharProcess; firstDeltaMs: number | null }
+  /** 2026-12-01 (docs/claude/2026-12-01-call-cold-turns.md): `reuse`, why this call turn did or did not continue the process before it (closed words). */
+  | { type: 'voice-call'; characterId: string | null; event: 'claude'; process: FirstCharProcess; firstDeltaMs: number | null; reuse?: FirstCharReuse }
   /** I-161: one segment that considered a look: by which path, which senses were on, what the judgment answered, and why no look happened. Closed words only. */
   | ({ type: 'voice-call'; characterId: string | null; event: 'look' } & CallLookFields)
   /**
@@ -206,7 +212,8 @@ export function buildVoiceJournalEntry(type: string, v: Record<string, unknown>,
         why: (v.why ?? null) as ReadingWhy | null, firstSinceStart: v.firstSinceStart === true,
         ...(v.why === 'cancelled' && has(READING_CANCEL_BYS, v.cancelBy) ? { cancelBy: v.cancelBy } : {}),
         ...(v.why === 'failed' && v.afterRetry === true ? { afterRetry: true as const } : {}), ...(count(v.reply, 1_000_000) === undefined ? {} : { reply: count(v.reply, 1_000_000)! }),
-        ...((ms(v.wakeHoldMs) ?? 0) > 0 ? { wakeHoldMs: ms(v.wakeHoldMs)! } : {}) };
+        ...((ms(v.wakeHoldMs) ?? 0) > 0 ? { wakeHoldMs: ms(v.wakeHoldMs)! } : {}),
+        ...(ms(v.deviceMs) === null ? {} : { deviceMs: ms(v.deviceMs)! }), ...(has(TEXT_FIRSTS, v.textFirst) ? { textFirst: v.textFirst } : {}) };
       break;
     }
     case 'voice-time': {
@@ -232,7 +239,7 @@ export function buildVoiceJournalEntry(type: string, v: Record<string, unknown>,
       if (v.event === 'held') { if (!has(VOICE_HELD_KINDS, v.kind)) return null; body = { type, characterId, event: 'held', kind: v.kind, overHer: v.overHer === true, call: v.call === true, ...gateFields(v) }; break; }
       if (v.event === 'interrupt') { if (!has(VOICE_INTERRUPT_BYS, v.by)) return null; body = { type, characterId, event: 'interrupt', by: v.by, overHer: v.overHer === true, call: v.call === true, ...gateFields(v) }; break; }
       if (v.event === 'add-on') { const dropped = count(v.dropped, 100_000); if (dropped === undefined) return null; body = { type, characterId, event: 'add-on', gapMs: ms(v.gapMs), written: v.written === true, dropped }; break; }
-      if (v.event === 'claude') { if (!has(FIRST_CHAR_PROCESSES, v.process)) return null; body = { type, characterId, event: 'claude', process: v.process, firstDeltaMs: ms(v.firstDeltaMs) }; break; }
+      if (v.event === 'claude') { if (!has(FIRST_CHAR_PROCESSES, v.process)) return null; body = { type, characterId, event: 'claude', process: v.process, firstDeltaMs: ms(v.firstDeltaMs), ...(has(FIRST_CHAR_REUSES, v.reuse) ? { reuse: v.reuse } : {}) }; break; }
       if (v.event === 'look') {
         if (!has(CALL_LOOK_SENSES, v.rules) || !has(CALL_LOOK_JUDGES, v.judge) || !has(CALL_LOOK_ANSWERS, v.answer) || !has(CALL_LOOK_RESULTS, v.result)) return null;
         body = { type, characterId, event: 'look', call: v.call === true, ...(v.chat === true ? { chat: true } : {}), rules: v.rules, judge: v.judge, answer: v.answer, camera: v.camera === true, screen: v.screen === true, result: v.result }; break;
@@ -277,6 +284,8 @@ export function describeVoiceJournalEntry(entry: VoiceJournalInput, reason: stri
       const parts = [tr(READING_PROVIDER_LABEL[entry.provider]), tr('{0} 字', entry.chars)];
       if (entry.firstAudioMs !== null) parts.push(tr('出声用了 {0} 秒', (entry.firstAudioMs / 1000).toFixed(2)));
       if (entry.wakeHoldMs) parts.push(tr('其中等耳机醒 {0} 秒', (entry.wakeHoldMs / 1000).toFixed(2))); // I-150
+      if (entry.deviceMs !== undefined && entry.deviceMs >= 500) parts.push(tr('声音设备用了 {0} 秒才开好', (entry.deviceMs / 1000).toFixed(1))); // 2026-12-01 (a sleeping device took up to 28 s): shown only when it was slow
+      if (entry.textFirst && entry.textFirst !== 'none') parts.push(tr(TEXT_FIRST_LABEL[entry.textFirst]));
       if (entry.waitMs !== null) parts.push(tr('排队 {0} 秒', (entry.waitMs / 1000).toFixed(2)));
       if (entry.why) parts.push(tr(READING_WHY_LABEL[entry.why]) + (entry.cancelBy ? tr('：{0}', tr(READING_CANCEL_BY_LABEL[entry.cancelBy])) : '') + (entry.afterRetry ? tr('，重试一次后仍然失败') : ''));
       if (entry.reply !== undefined) parts.push(tr('第 {0} 条回复', String(entry.reply)));
@@ -308,7 +317,8 @@ export function describeVoiceJournalEntry(entry: VoiceJournalInput, reason: stri
       else if (entry.event === 'look') { const w = callLookLabels(entry); body = tr('{0}（{1}；开着：{2}；句式规则要看：{3}；语义判断：{4}，答：{5}；结果：{6}）', reason, tr(entry.chat ? '一条消息（打字或语音转文字）' : entry.call ? '通话中' : '语音输入'), tr(w.on), tr(w.rules), tr(w.judge), tr(w.answer), tr(w.result)); }
       else if (entry.event === 'add-on') body = tr('{0}（隔了 {1}；{2}；没念出来就丢掉的字：{3}）', reason, sec(entry.gapMs),
         tr(entry.written ? '上一句已经交给她的进程：停下那一轮，两句一起回' : '上一句还没交给她的进程，并成同一条'), String(entry.dropped));
-      else body = tr('{0}：{1}，第一个字 {2}', reason, tr(entry.process === 'warm' ? '进程热着' : entry.process === 'prewarmed' ? '提前待命的新进程' : '临时新开的进程'), sec(entry.firstDeltaMs));
+      else body = tr('{0}：{1}，第一个字 {2}', reason, tr(entry.process === 'warm' ? '进程热着' : entry.process === 'prewarmed' ? '提前待命的新进程' : '临时新开的进程'), sec(entry.firstDeltaMs))
+        + (entry.reuse === undefined || entry.reuse === 'warm' ? '' : tr('；没接上：{0}', entry.reuse)); // 2026-12-01: why a new process
       break;
     }
     case 'voice-capture': {

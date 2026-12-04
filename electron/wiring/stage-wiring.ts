@@ -33,9 +33,12 @@ import type { AppSettings } from '../../shared/contracts';
 export { VISUAL_GENE_SHA } from '../../shared/stage/personalize-visual';
 import {
   EmojiSettingsStore, herLifeMotionAllowed, PetPointerInput, PetPresentation, PetTopmostGuard, PetWindowDrag, registerSingleEmojiControls,
-  relayExpressionPreview, resolveHerLifeMotionResource, SingleEmojiCues,
+  relayExpressionPreview, resolveHerLifeMotionResource, shownWindowRect, SingleEmojiCues,
 } from '../stage';
+import { SingleEmojiOut } from '../stage/single-emoji-out'; // 2026-11-30: the same emoji while she is out in full screen
 import { SingleEmojiWindow } from '../stage/single-emoji-window'; // direct, not via ../stage: it loads electron's BrowserWindow at import time (electron/stage/index.ts)
+import type { JournalInput } from '../../shared/memory';
+import { PLAIN_EMOJI_MANNER, type EmojiId } from '../../shared/stage';
 import type { WindowVisibility } from '../stage/window-visibility';
 import type { TopmostOutcome } from '../stage/pet-topmost';
 import { validateReplyUpdate, type CompanionService } from '../brain';
@@ -51,6 +54,7 @@ import { broadcast } from './shell-wiring';
 import { unbound } from './unbound-wiring';
 import { bodyModelGeneration, registerStageAuthoringHandlers } from './stage-body-wiring';
 import { registerStageModelHandlers, registerStagePhysicsHandlers } from './stage-model-wiring';
+import { registerSoftLinkHandlers } from './soft-link-wiring'; // 2026-12-01: the soft layer's settings page
 import { registerStageWindowHandlers } from './stage-window-wiring';
 import { startControlAvoidance } from './stage-avoid-wiring';
 export { attachPetWindow, herHereNow, herOnScreen, nativeVisibility, onScreen, replySurface, startKeepInArea, syncPetWindow, syncWindowVisibility, togglePet } from './stage-window-wiring';
@@ -86,7 +90,7 @@ export interface StageNeeds {
   /** 记忆: the topmost guard's repair, as a journal line (electron/memory/journal/extras.ts topmostFixInput). */
   topmostJournal(outcome: TopmostOutcome, visible: boolean, nth: number): void;
   /** 恢复桌宠 resets click-through with the rest of the pet's presentation: one journal row says so (I-223). */ // no-pet-ok: the settings field is named pet
-  readonly appJournal: ClickThroughJournal;
+  readonly appJournal: ClickThroughJournal & { /** 2026-12-01: one row for every standalone emoji (shared/stage/emoji-journal.ts). */ record(input: JournalInput): unknown };
   noteVisionUserActivity(): void;
   /** 大脑: authoring holds the chat lease while it researches (electron/main.ts reserveCompanionAuthoring). */
   reserveCompanionAuthoring(owner: number, id: string, controller: AbortController, source: 'language-authoring' | 'visual-authoring'): () => void;
@@ -102,6 +106,8 @@ export interface StageNeeds {
 export type ReplyWindowPort = ReplyProofSurface & {
   sync(): void;
   emojiExclusions(): Array<{ x: number; y: number; width: number; height: number }>;
+  /** Her head on the screen, or null while it is not in sight. */
+  headOnScreen(): { x: number; y: number; r: number } | null;
   setEmojiLayoutListener(listener: () => void): void;
   /** T-253: the rectangle the bubble keeps clear of (the control window while shown; electron/wiring/stage-avoid-wiring.ts). */
   setAvoidSource(source: (() => ReadonlyArray<{ x: number; y: number; width: number; height: number }> | null) | null): void;
@@ -136,6 +142,13 @@ export function singleEmojiContext(): string {
   try { return JSON.stringify([speechScope(), store.current.model?.url ?? null, bodyModelGeneration, companion.mood.get().token]); }
   catch { return ''; }
 }
+/** I-265: the mood-book haiku decides whether she sends an emoji after a line, and which (electron/brain/speak-only/judge-host.ts). */
+export const emojiForJudge = {
+  offered: () => singleEmojiCues?.offered() ?? [],
+  manner: () => singleEmojiCues?.manner() ?? PLAIN_EMOJI_MANNER,
+  chosen: (id: string, emoji: EmojiId) => { singleEmojiCues?.offer('reply-' + id, emoji, singleEmojiContext()); },
+  dropped: (emoji: EmojiId) => { singleEmojiCues?.dropped(emoji); },
+};
 /** Mood publish step (舞台): the single emoji follows the context. */
 export function publishEmojiContext(): void {
   refreshSingleEmojiContext();
@@ -161,18 +174,29 @@ export async function startEmojiSettings(store: SettingsStore): Promise<void> {
 }
 /** Ready-chain step, right after the windows and the reply window are made: the single-emoji window and its cues, dragging, the topmost guard (I-062). */
 export function startStageWindows(pet: BrowserWindow, petReply: ReplyWindowPort): void {
-      singleEmojiWindow = new SingleEmojiWindow(pet, () => petReply?.emojiExclusions() ?? [], singleEmojiContext,Date.now,id=>needs.characterStickerHost?.imageFor(id)??Promise.resolve(null));
+      const emojiImage = (id: EmojiId) => needs.characterStickerHost?.imageFor(id) ?? Promise.resolve(null);
+      singleEmojiWindow = new SingleEmojiWindow(pet, () => petReply?.emojiExclusions() ?? [], singleEmojiContext, Date.now, emojiImage, (id, way) => singleEmojiCues?.answered(id, true, { way }), () => petReply?.headOnScreen() ?? null, // no-pet-ok: startStageWindows' own parameter names
+        () => { const shown = shownWindowRect(needs.controls); return shown ? [shown] : []; }, (id, why) => singleEmojiCues?.answered(id, false, { why }));
+      // 2026-11-30 (docs/claude/2026-11-30-emoji-both-places.md): out in full screen her page draws it beside her head; the companion window is away then.
+      const out = () => unbound?.state === 'unbound';
+      const emojiOut = new SingleEmojiOut({ out, clear: () => unbound?.emoji.clear(), show: (value, replyId) => {
+        if (!unbound) return false; // (made after this step, so it is connected here)
+        unbound.emoji.answered = (token, shown) => singleEmojiCues?.answered(token, shown, { why: 'no-place' });
+        return unbound.emoji.show(value, replyId);
+      } }, emojiImage, Date.now, (id, why) => singleEmojiCues?.answered(id, false, { why }));
       singleEmojiCues = new SingleEmojiCues({
         context: singleEmojiContext, settings: () => singleEmojiSettings.current,
-        available: () => { const { store } = needs; /* read when called */ return !!pet && !pet.isDestroyed() && pet.isVisible() && !pet.isMinimized()
-          && !!store.current.model && !petWindowDrag?.active; },
-        show: cue => singleEmojiWindow?.show(cue) ?? false,
-        hide: () => singleEmojiWindow?.clear(),
+        available: () => { const { store } = needs; /* read when called */ return !!store.current.model && (out()
+          || (!!pet && !pet.isDestroyed() && pet.isVisible() && !pet.isMinimized() && !petWindowDrag?.active)); },
+        show: cue => out() ? emojiOut.show(cue) : singleEmojiWindow?.show(cue) ?? 'window',
+        hide: () => { singleEmojiWindow?.clear(); emojiOut.clear(); },
         onInvalidate:()=>needs.characterStickerHost?.invalidate(),
+        why: () => out() ? 'paint' : singleEmojiWindow?.why() ?? 'window', where: () => out() ? 'full' : 'small',
+        report: row => { needs.appJournal.record({ type: 'emoji', characterId: needs.journalCharacterId(), ...row }); },
       });
       petReply.setEmojiLayoutListener(() => singleEmojiWindow?.sync());
-      pet.on('hide', () => singleEmojiCues?.invalidate());
-      pet.on('minimize', () => singleEmojiCues?.invalidate());
+      pet.on('hide', () => singleEmojiCues?.invalidate('hidden'));
+      pet.on('minimize', () => singleEmojiCues?.invalidate('hidden'));
       petWindowDrag = new PetWindowDrag(pet, screen);
       // I-062: she stays above ordinary windows and never fights a topmost window shown after her. The 2 s check only reads the style and
       // repairs a lost one with back-off; she goes to the top of the band only at her own moments: shown, restored, focused (click, drag, touch).
@@ -193,7 +217,7 @@ export function wireStage(given: StageNeeds): PartHandle<Record<string, never>> 
     giveUp: reason => { const { controls } = needs; /* read when called */ if (reason === 'startup' && controls && !controls.isDestroyed() && !controls.isVisible()) controls.show(); } });
   function refreshSingleEmojiContext(): void {
     const next = singleEmojiContext();
-    if (next !== observedEmojiContext) singleEmojiCues?.invalidate();
+    if (next !== observedEmojiContext) singleEmojiCues?.invalidate('context');
     observedEmojiContext = next;
   }
   keepForSteps(refreshSingleEmojiContext);
@@ -205,7 +229,7 @@ export function wireStage(given: StageNeeds): PartHandle<Record<string, never>> 
     /** Plan section 3: the stage core is never switched off by step 7's isolation; its failure stays fatal. */
     core: ['pet-window', 'reply-window', 'presentation'],
     /** Overhaul step 7: the handlers of each unit that can be switched off (they answer PART_OFF while it is off). */
-    ipc: { 'physics-settings': ['getModelPhysicsSettings', 'setModelPhysicsSettings', 'openPhysicsLab'], 'single-emoji': ['getSingleEmojiSettings', 'setSingleEmojiSettings', 'previewSingleEmoji'],
+    ipc: { 'physics-settings': ['getModelPhysicsSettings', 'setModelPhysicsSettings', 'openPhysicsLab', 'getSoft', 'trySoft', 'reportSoft'], 'single-emoji': ['getSingleEmojiSettings', 'setSingleEmojiSettings', 'previewSingleEmoji'],
       'personalize-authoring': ['getVisualAuthoring', 'chooseVisualMaterial', 'researchVisual', 'researchExpression', 'editExpression', 'previewExpression', 'resolveExpressionPreview', 'previewVisualBinding', 'visualPreviewReceipt', 'resolveVisualPreview', 'saveVisualBehavior', 'changeVisualBehavior', 'cancelVisualAuthoring', 'getBodyAuthoring', 'chooseBodyMaterial', 'researchBody', 'discardBodyAdvice', 'consumeBodyAdvice', 'previewBodyBinding', 'previewFixedBodyBinding', 'bodyPreviewReceipt', 'resolveBodyPreview', 'saveBodyBehavior', 'changeBodyBehavior', 'cancelBodyAuthoring'],
       'model-profile': ['getModelProfile', 'saveModelProfile'],
       'model-capability': ['getModelCapabilities', 'askModelCapabilityNames', 'saveModelCapabilityCheck', 'setModelCapabilityChoice', 'previewModelCapability', 'reportModelCapabilityPreview'] },
@@ -237,6 +261,7 @@ export function wireStage(given: StageNeeds): PartHandle<Record<string, never>> 
       const { mutate } = needs;
       registerStageAuthoringHandlers(scopedHost, mutate); // personalize visual and body authoring (electron/wiring/stage-body-wiring.ts)
       registerStagePhysicsHandlers(host); // the physics switches (electron/wiring/stage-model-wiring.ts)
+      registerSoftLinkHandlers(host, scopedHost); // the soft layer's settings page: what her stage can do, 「试一下」 (electron/wiring/soft-link-wiring.ts)
       registerStageWindowHandlers(host, scopedHost, mutate); // the companion window (electron/wiring/stage-window-wiring.ts)
     },
     provides: {},

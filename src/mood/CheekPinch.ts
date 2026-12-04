@@ -21,6 +21,16 @@ export interface CheekRegion {
   exclusions?: readonly CheekExclusion[];
 }
 
+/** Where in the cheek's ellipse a pinch was pressed (I-256: the soft layer takes hold there). Frozen, one object per press; judges nothing. */
+export interface CheekSpot {
+  /** The press, in the ellipse's own CSS pixels. */
+  readonly x: number; readonly y: number;
+  /** The same in the ellipse's axes (u² + v² ≤ 1; 0, 0 its centre). */
+  readonly u: number; readonly v: number;
+  /** The frozen reference head width (CSS px) the feedback's x and y are in. */
+  readonly width: number;
+}
+
 export interface CheekPinchFeedback {
   hover: boolean;
   pinching: boolean;
@@ -28,6 +38,8 @@ export interface CheekPinchFeedback {
   /** Displacement from the press point, in the frozen reference head width. */
   x: number;
   y: number;
+  /** Added by the touch input while pinching (the tracker's own `spot`). */
+  spot?: CheekSpot | null;
 }
 
 export interface CheekPinchState {
@@ -40,6 +52,8 @@ export interface CheekPinchEvent {
   id: string;
   sessionId: string;
   activeMs: number;
+  /** I-256: how far the held cheek was pulled (0–1); the touch input adds it from the soft layer when it forwards the release. */
+  strength?: number;
 }
 
 interface Callbacks {
@@ -64,6 +78,7 @@ interface Hold {
   last: Point;
   activeMs: number;
   sweep: Sweep | null;
+  spot: CheekSpot;
 }
 
 /** Trial defaults, not portable character parameters or current mood state. */
@@ -75,7 +90,8 @@ const empty = (): CheekPinchFeedback => ({ hover: false, pinching: false, side: 
 const finitePoint = (x: number, y: number): boolean => Number.isFinite(x) && Number.isFinite(y);
 const clampDisplacement = (value: number): number => Math.min(2, Math.max(-2, value));
 
-function ellipseDistance(x: number, y: number, region: CheekRegion): number | null {
+/** The point in the ellipse's own axes; null for missing or degenerate data. */
+function ellipsePoint(x: number, y: number, region: CheekRegion): { u: number; v: number } | null {
   if (!region || (region.side !== 'left' && region.side !== 'right')
     || ![region.x, region.y, region.axisXX, region.axisXY, region.axisYX, region.axisYY, region.referenceWidth].every(Number.isFinite)
     || region.referenceWidth < 8) return null;
@@ -87,8 +103,12 @@ function ellipseDistance(x: number, y: number, region: CheekRegion): number | nu
   const dx = x - region.x, dy = y - region.y;
   const u = (dx * region.axisYY - dy * region.axisYX) / determinant;
   const v = (region.axisXX * dy - region.axisXY * dx) / determinant;
-  const distance = u * u + v * v;
-  return Number.isFinite(distance) ? distance : null;
+  return Number.isFinite(u * u + v * v) ? { u, v } : null;
+}
+
+function ellipseDistance(x: number, y: number, region: CheekRegion): number | null {
+  const at = ellipsePoint(x, y, region);
+  return at && at.u * at.u + at.v * at.v;
 }
 
 function excludedByFeatures(x: number, y: number, exclusions: readonly CheekExclusion[] | undefined): boolean {
@@ -146,6 +166,8 @@ export class CheekPinchTracker {
 
   get state(): CheekPinchState { return { ...this.current }; }
   get feedback(): CheekPinchFeedback { return { ...this.value }; }
+  /** Where the held pinch was pressed (the same object for the whole hold), or null. */
+  get spot(): CheekSpot | null { return this.hold?.spot ?? null; }
 
   hover(x: number, y: number, regions: readonly CheekRegion[] | null | undefined): void {
     if (this.hold) return;
@@ -163,7 +185,8 @@ export class CheekPinchTracker {
     const id = `${this.identity}-${++this.sequence}`;
     this.generation++;
     this.hold = { id, side: region.side, origin: { ...point }, width: region.referenceWidth,
-      last: point, activeMs: 0, sweep: null };
+      last: point, activeMs: 0, sweep: null,
+      spot: Object.freeze({ x, y, ...ellipsePoint(x, y, region)!, width: region.referenceWidth }) };
     this.setState('cheek', id);
     this.report({ hover: false, pinching: true, side: region.side, x: 0, y: 0 });
     return true;

@@ -53,3 +53,36 @@ export function trayBitmap(sensing: boolean): Buffer {
     }
   return pixels;
 }
+
+/**
+ * I-272 (Mac step 1): the macOS menu bar wants a template image: black and transparent only, which the system tints for a light or
+ * dark menu bar. 36 pixels drawn at scale 2 (18 points, the usual menu bar icon size). The heart, eyes and smile become black by how
+ * much ink covers each pixel; the light tile behind them becomes transparent. The camera eye keeps its dark rim and pupil, with a
+ * clear ring between them, so it still reads at this size.
+ */
+export const TRAY_MAC_PIXELS = 36;
+let macIconPixels: Uint8ClampedArray | null = null;
+const INK_GREEN = 0x66, TILE_GREEN = 0xf1;
+
+export function trayTemplateBitmap(sensing: boolean): Buffer {
+  const size = TRAY_MAC_PIXELS, scale = size / TRAY_SIZE;
+  macIconPixels ??= appIconPixels(size, 'thick');
+  const pixels = Buffer.alloc(size * size * 4);
+  for (let y = 0; y < size; y++)
+    for (let x = 0; x < size; x++) {
+      const i = (y * size + x) * 4, a = macIconPixels[i + 3];
+      const ink = Math.max(0, Math.min(1, (TILE_GREEN - macIconPixels[i + 1]) / (TILE_GREEN - INK_GREEN)));
+      pixels[i + 3] = Math.round(ink * a);
+      const d = Math.hypot(x + 0.5 - TRAY_EYE.x * scale, y + 0.5 - TRAY_EYE.y * scale);
+      if (sensing && d < TRAY_EYE.rim * scale) pixels[i + 3] = d < TRAY_EYE.pupil * scale || d >= TRAY_EYE.white * scale ? 255 : 0;
+    }
+  return pixels;
+}
+
+/** What the tray is drawn from on this platform: the 24-pixel coloured icon, or on macOS the 18-point template. */
+export interface TrayImageSpec { pixels: Buffer; width: number; height: number; scaleFactor: number; template: boolean }
+export function trayImageSpec(sensing: boolean, platform: NodeJS.Platform = process.platform): TrayImageSpec {
+  return platform === 'darwin'
+    ? { pixels: trayTemplateBitmap(sensing), width: TRAY_MAC_PIXELS, height: TRAY_MAC_PIXELS, scaleFactor: 2, template: true }
+    : { pixels: trayBitmap(sensing), width: TRAY_SIZE, height: TRAY_SIZE, scaleFactor: 1, template: false };
+}

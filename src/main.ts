@@ -1,4 +1,4 @@
-import { setUiLanguage } from './foundation/ui-language';
+import { setPageLanguage } from './foundation/ui-language';
 import './settings/ui-language.css';
 import "./settings/style.css";
 import './stage';
@@ -73,10 +73,10 @@ openChatChannel();
 startVoiceOutput();
 wireSpeechEvents();
 async function init(): Promise<void> {
-  // Subscribe before the startup awaits; the handler attaches further down (src/stage/latched-signal.ts).
+  // Subscribe before the startup awaits; the handler attaches below (src/stage/latched-signal.ts).
   const petRecovered = latchSignal(callback => window.desktop.onPetRecovered(callback));
   const interfaceLanguage = await window.desktop.getUiLanguage();
-  setUiLanguage(interfaceLanguage.language);
+  setPageLanguage(interfaceLanguage.language);
   document.documentElement.lang = interfaceLanguage.language;
   await loadSettings();
   wireTtsBudget();

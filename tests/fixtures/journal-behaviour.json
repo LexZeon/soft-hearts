@@ -187,6 +187,7 @@
    "chime-in",
    "claude-stream-kind",
    "close-beat",
+   "emoji",
    "claude-env-dropped",
    "setting-deferred",
    "turn-usage",
@@ -958,6 +959,71 @@
     "values": [
      false,
      true
+    ]
+   }
+  },
+  "emoji": {
+   "by": {
+    "values": [
+     "preview",
+     "reply"
+    ]
+   },
+   "characterId": {
+    "values": []
+   },
+   "emoji": {
+    "values": [
+     "concern",
+     "heart",
+     "laugh",
+     "relief",
+     "sad",
+     "sleepy",
+     "smile",
+     "sparkle",
+     "surprise",
+     "thinking",
+     "upset",
+     "wave"
+    ]
+   },
+   "ms": {
+    "values": []
+   },
+   "outcome": {
+    "values": [
+     "missed",
+     "shown"
+    ]
+   },
+   "way": {
+    "values": [
+     "opened",
+     "ready",
+     "rebuilt"
+    ]
+   },
+   "where": {
+    "values": [
+     "full",
+     "small"
+    ]
+   },
+   "why": {
+    "values": [
+     "context",
+     "hidden",
+     "late",
+     "missed",
+     "no-place",
+     "off",
+     "page",
+     "paint",
+     "quiet",
+     "replaced",
+     "taken-back",
+     "window"
     ]
    }
   },
@@ -1942,6 +2008,22 @@
    "delta": {
     "values": []
    },
+   "emoji": {
+    "values": [
+     "concern",
+     "heart",
+     "laugh",
+     "relief",
+     "sad",
+     "sleepy",
+     "smile",
+     "sparkle",
+     "surprise",
+     "thinking",
+     "upset",
+     "wave"
+    ]
+   },
    "ms": {
     "values": []
    },
@@ -1955,6 +2037,13 @@
      "judged",
      "superseded",
      "unusable"
+    ]
+   },
+   "playful": {
+    "values": [
+     "no",
+     "no-answer",
+     "yes"
     ]
    },
    "turn": {
@@ -3014,6 +3103,7 @@
    "id": {
     "values": [
      "always_on_top",
+     "appearance",
      "breath",
      "chat_model",
      "click_through",
@@ -3024,6 +3114,7 @@
      "feed_recognition",
      "follow_mouse",
      "fps",
+     "head_rhythm",
      "her_own_time_quota",
      "local_asr",
      "mood_judge",
@@ -3044,6 +3135,19 @@
      "recycle_bin_days",
      "self_look",
      "slow_warm_up",
+     "soft_box",
+     "soft_box_amount",
+     "soft_box_breath",
+     "soft_feel",
+     "soft_grab",
+     "soft_grab_amount",
+     "soft_grab_rebound",
+     "soft_layer",
+     "soft_puff",
+     "soft_puff_amount",
+     "soft_spot",
+     "soft_spot_amount",
+     "soft_spot_rebound",
      "ui_language",
      "unbound_default_place",
      "user_activity",
@@ -6538,6 +6642,36 @@
     "output": "{\"v\":1,\"at\":1794865327123,\"time\":\"2026-11-16T21:42:07.123Z\",\"type\":\"close-beat\",\"characterId\":null,\"kind\":\"kiss\",\"outcome\":\"not-played\",\"why\":\"pulled-away\",\"reason\":\"她回复里写的亲亲，没亲成\"}\n21:42 ‹‹她回复里写的亲亲，没亲成›：‹你用力把她拉开了››\nreads back"
    }
   ],
+  "emoji": [
+   {
+    "input": {
+     "type": "emoji",
+     "characterId": "akiko-1",
+     "emoji": "heart",
+     "by": "reply",
+     "where": "small",
+     "outcome": "shown",
+     "why": null,
+     "way": "opened",
+     "ms": 312.4
+    },
+    "output": "{\"v\":1,\"at\":1794865327123,\"time\":\"2026-11-16T21:42:07.123Z\",\"type\":\"emoji\",\"characterId\":\"akiko-1\",\"emoji\":\"heart\",\"by\":\"reply\",\"where\":\"small\",\"ms\":312,\"outcome\":\"shown\",\"why\":null,\"way\":\"opened\",\"reason\":\"她发的表情显示了\"}\n21:42 ‹‹她发的表情显示了›：‹爱心›（‹小窗›‹，›‹先打开小窗才画出来›‹，›‹312 毫秒›）›\nreads back"
+   },
+   {
+    "input": {
+     "type": "emoji",
+     "characterId": null,
+     "emoji": "laugh",
+     "by": "preview",
+     "where": "full",
+     "outcome": "missed",
+     "why": "paint",
+     "way": null,
+     "ms": 2600
+    },
+    "output": "{\"v\":1,\"at\":1794865327123,\"time\":\"2026-11-16T21:42:07.123Z\",\"type\":\"emoji\",\"characterId\":null,\"emoji\":\"laugh\",\"by\":\"preview\",\"where\":\"full\",\"ms\":2600,\"outcome\":\"missed\",\"why\":\"paint\",\"way\":null,\"reason\":\"你预览的表情没有显示\"}\n21:42 ‹‹你预览的表情没有显示›：‹开心›（‹全屏›‹，›‹表情没有及时画出来›‹，›‹2600 毫秒›）›\nreads back"
+   }
+  ],
   "claude-env-dropped": [
    {
     "input": {
@@ -6686,550 +6820,556 @@
  },
  "sweep": {
   "mood-event": {
-   "cases": 3081,
+   "cases": 3084,
    "accepted": 1470,
    "threw": 0,
-   "sha256": "5146e5b79c3bba8b9ec5129575d56951002e618e7ca7efad0a8d9f9ac80ada3e"
+   "sha256": "b4ddbd8f2656a5c8be4710f38b29feff46946121e5bc04328db4dd46761f2213"
   },
   "mood-label": {
-   "cases": 345,
+   "cases": 346,
    "accepted": 39,
    "threw": 0,
-   "sha256": "0d2d78fd4bcb4e57bfe5e6b34d44fa6fa6b43c5daa8ff92bc6cde0c3e2f8f6d1"
+   "sha256": "39b48e2d2fdfd22f44132de7d00a36c35e0297c43f25b628618d9a6aac0814f5"
   },
   "boredom": {
-   "cases": 409,
+   "cases": 410,
    "accepted": 182,
    "threw": 0,
-   "sha256": "e9e1cffa6c946ec66fcc88041189b2df718c9f309efaaf51736b54821a34c285"
+   "sha256": "4e8230c88695794c0334a5846e62bd6726366d6f0aee198bac4855734d6e5a66"
   },
   "longing": {
-   "cases": 409,
+   "cases": 410,
    "accepted": 182,
    "threw": 0,
-   "sha256": "a0b9eefdc11dc7e30209b0db540a89436735aec5f759413e600432fb009a4926"
+   "sha256": "e756aa814739a1c49afb374ed85d4853fae9019453dc3eb5fcfd66a581c05aad"
   },
   "inner-loop": {
-   "cases": 645,
+   "cases": 646,
    "accepted": 266,
    "threw": 0,
-   "sha256": "b231d6cd4e9827f6805c4fb360794dd3e0a213ceb54d56f5fb330df4c03c8ebd"
+   "sha256": "6d4281db83c505a540789bc653115052549002b05b2ac527eeca193fbda73fca"
   },
   "her-life": {
-   "cases": 970,
+   "cases": 972,
    "accepted": 362,
    "threw": 0,
-   "sha256": "23885528bd5fbeabd908671dd1dabedb005963f414df227b236183a8007e7dd0"
+   "sha256": "48502ff778bd0748f288150d4cdec2ce1613832635e812b572d42713d7d35b31"
   },
   "her-need": {
-   "cases": 1276,
+   "cases": 1278,
    "accepted": 672,
    "threw": 0,
-   "sha256": "8d07212343ac95ce4d357ea7bbb4b5000f610de6218f04cd0d204623b46475a7"
+   "sha256": "4e78e69e1a4662226eb311967cc57770d9afe115b244a1493c05abe27e42c1f0"
   },
   "user-state": {
-   "cases": 326,
+   "cases": 327,
    "accepted": 62,
    "threw": 0,
-   "sha256": "d1064c2aca1e2c31af3b3908cf2da9a6eff890f09c068fb877f17f57ce1b43ba"
+   "sha256": "605a6f0acc5a9ee892d334c490562b6de37299d57c32076de75161e9f2da0959"
   },
   "relationship": {
-   "cases": 565,
+   "cases": 566,
    "accepted": 223,
    "threw": 0,
-   "sha256": "8c536e22346690318a1126f66f726a6995906a71a9a1842961bba66e8c539113"
+   "sha256": "74352c6d464be2a147eaf25d6850d361fb60c7e4ccf47a00f98aade70b4b9cd7"
   },
   "music": {
-   "cases": 644,
+   "cases": 646,
    "accepted": 190,
    "threw": 0,
-   "sha256": "558eb98731a4bca596d0708348d7e5a1ddf8659688ca67429872ed3439047a0f"
+   "sha256": "4553de8a4fb56d0b9b2271af4e080171d8ed0e0e8d7498f08e2cf97133d7dfb1"
   },
   "rps": {
-   "cases": 2841,
+   "cases": 2844,
    "accepted": 2159,
    "threw": 0,
-   "sha256": "072f9577f142cb7509d595e875c578cb9cdefeb602c02402accae176c907f28d"
+   "sha256": "5549469bd99d5eab601e1e17e22e68787befe20707398a8228f2726c15f4cfb8"
   },
   "sleep": {
-   "cases": 327,
+   "cases": 328,
    "accepted": 24,
    "threw": 0,
-   "sha256": "7671568ed2368f3aaa6406b426ae7ad3d5be8b71029cf975b3f5a26f304ee492"
+   "sha256": "bb927cb40b95ae4212e4b18dd49efecf92e80b6abd8d9c07dda5f72d7f88dfa8"
   },
   "app": {
-   "cases": 4335,
+   "cases": 4340,
    "accepted": 3218,
    "threw": 0,
-   "sha256": "76f723556972c9ed9585e67fe431424245ca724de9fb5203250a67eb57006eb6"
+   "sha256": "d18f52d0ff3a2e485dc1aea3f55a5526042cd56d39c771dcfd81696b15c05245"
   },
   "setting": {
-   "cases": 2288,
-   "accepted": 1048,
+   "cases": 2412,
+   "accepted": 1168,
    "threw": 0,
-   "sha256": "a5fb6811bfc659a5ccf9834f0678e9ba25be0f127cfb1bb3f5610f4a110cf684"
+   "sha256": "9303888613c373b352ebc454c5608cdc7d766a3a2e98bb2019d8fbaede5bd606"
   },
   "character": {
-   "cases": 656,
+   "cases": 658,
    "accepted": 201,
    "threw": 0,
-   "sha256": "7f124df041d15a4bdecd1a375876aeb2ce2c298da0155aaf683578f095982f4b"
+   "sha256": "920e550f9b04e6760e4cf86d6b22b40eef7adbdb2f8d7239f416931ae229377a"
   },
   "journal": {
-   "cases": 490,
+   "cases": 492,
    "accepted": 164,
    "threw": 0,
-   "sha256": "a0fd75e81e5281631216a30ace0c49a6e018d504d8ab70404939a2cf81b84822"
+   "sha256": "41810f045145de1844bcf94b88172a8e7abb4e1bf424d9848c4c5a087b52191a"
   },
   "truncated": {
-   "cases": 243,
+   "cases": 244,
    "accepted": 78,
    "threw": 0,
-   "sha256": "9ac2a13278568e40b3a515c2dc3b253c1fa35d55957adb3c1dbb5f2a02fcb812"
+   "sha256": "5e10db7837deee45ac9dbc9516c315830e9df099006dd93401e0ad66482f54c2"
   },
   "reply-rhythm": {
-   "cases": 1284,
+   "cases": 1286,
    "accepted": 242,
    "threw": 0,
-   "sha256": "b61bd3f8639e5295757b239d180744302efe25b50c50a2a4b491c6cf71eef2b0"
+   "sha256": "c6cc833a445f43d61c12c379c7b99d537f142553509eca2a58d2faba38da632d"
   },
   "motion": {
-   "cases": 4055,
+   "cases": 4060,
    "accepted": 1646,
    "threw": 0,
-   "sha256": "53844e7769c8f6dc1b71555ead029a073f211a64d0fd7b2c6cefbdec0bd26943"
+   "sha256": "e8b8906768f708152cb7fea374e01ecb4086a9f6bea60f8aa60f2e6baf17188e"
   },
   "speech": {
-   "cases": 1278,
+   "cases": 1280,
    "accepted": 794,
    "threw": 0,
-   "sha256": "c74a372a8533eb9ba28bb9465fee4524264b76420e2a2de8e03bb4c987aa0f02"
+   "sha256": "ae43f3da0b5bfb0c58dcc61ede9c9d7975f32fa2b36bc7e2ec00d67a54808de4"
   },
   "voice-input": {
-   "cases": 484,
+   "cases": 485,
    "accepted": 243,
    "threw": 0,
-   "sha256": "021f069bae34eb9a6bd65f5f4884296d3b17d833ccc55ac4ce6ba4b3fe3bff5c"
+   "sha256": "c9a1b6122dcf4b70cc69bca0f647f0d4c64b2683e9499e3278c605f95b53a094"
   },
   "pose": {
-   "cases": 1645,
+   "cases": 1650,
    "accepted": 110,
    "threw": 0,
-   "sha256": "55c74c6308cd23caa33becbfa428d84b07f69b54861b5462df8714e22fd18d34"
+   "sha256": "9cf7494a4cd461f44b0265b2752e9c748c1d974f007d6c8ba045e68ee967f30d"
   },
   "audio-reading": {
-   "cases": 408,
+   "cases": 409,
    "accepted": 167,
    "threw": 0,
-   "sha256": "cc8de5b52a8a68ec92c88ba6b251bceb5903a3be649091192c583dbc62dbee40"
+   "sha256": "4f1cff5bee0dd2e3e75df7703ce11ecd85c66f38e5b47b349c0a0c370418cc8f"
   },
   "feed": {
-   "cases": 826,
+   "cases": 828,
    "accepted": 78,
    "threw": 0,
-   "sha256": "4de001ac84f1878b7bc55f356b5ce240338d89bb740a5994c5fb6af38c310d78"
+   "sha256": "2cb056984e9820d70d58b265372a4be0b9fe85561d79e38ca3b174b617492762"
   },
   "agent-words": {
-   "cases": 2724,
-   "accepted": 1160,
+   "cases": 2788,
+   "accepted": 1220,
    "threw": 0,
-   "sha256": "ee0af8c0716d4257e261efe327b5565fe82ea05c1cd924e34002cf03dfd4ac26"
+   "sha256": "f9ee8cca881e556e4066346a26a487b35b9013b457159450d00c39d0ddbf69f2"
   },
   "mood-judge": {
-   "cases": 1566,
+   "cases": 1568,
    "accepted": 452,
    "threw": 0,
-   "sha256": "f47be7f54f99909bf888f028089d35adce8f9fab3ba4f33c8b0d6cfdfbe30815"
+   "sha256": "ee5cff6610617c61b290796a34400cf813963b10940e2e27cd5328c32cd7a2e6"
   },
   "first-char": {
-   "cases": 5184,
+   "cases": 5187,
    "accepted": 4335,
    "threw": 0,
-   "sha256": "2f6b00f063f6a9b8f6bf0efc74723054e685955778eaaad1a5c058cc6ba48f3d"
+   "sha256": "148b6f96c65c4e44d6a758cb4722011bdf72746e36c4506de8df210023242b35"
   },
   "listen-tally": {
-   "cases": 623,
+   "cases": 624,
    "accepted": 253,
    "threw": 0,
-   "sha256": "f2b1f773e260c4fa221bb77c544fd349c353cb9da03f3a7c92b562f459a6a1a4"
+   "sha256": "1cec04070f15bda14da5a175f0a1ef5fce83c53c2f3b2a466119d0f5e4812d8e"
   },
   "watch-tally": {
-   "cases": 1231,
+   "cases": 1232,
    "accepted": 522,
    "threw": 0,
-   "sha256": "3872f7a6efaef5b13d766516d092bfa7566c1aae25c8595a367121c507e2d948"
+   "sha256": "b6a3a95f378fc024b69f71dc4cf90c3a762d37c083f98b9b2f3199ab4d773364"
   },
   "pause-stuck": {
-   "cases": 248,
+   "cases": 249,
    "accepted": 82,
    "threw": 0,
-   "sha256": "03ee8743ce7471d85b6639d55b9f8d3ddfc46c1d38e04f225bc47aa5aa537bd6"
+   "sha256": "601e9c259584443e926acd6d93b98a0155a60cb5b55eef7aa841eda059b5833b"
   },
   "watch-off": {
-   "cases": 270,
+   "cases": 271,
    "accepted": 84,
    "threw": 0,
-   "sha256": "46984571debc1675022f40671b95d3b5776308cae8fbc0e46a51f3bb41488043"
+   "sha256": "d858159d2d263583c20d1146c7b83e778a1816d2aa201c6c23563bb85b5d7549"
   },
   "watch-change": {
-   "cases": 1708,
+   "cases": 1712,
    "accepted": 401,
    "threw": 0,
-   "sha256": "82719be24c57535c5b095b5e75ae7ded3c72b61efb2227d3a663a5f65bd2b26e"
+   "sha256": "443df2eb169ce8aacdc7977aee1fcf0661aa78e19a8b7874a40636f87ade4eef"
   },
   "reading-time": {
-   "cases": 5280,
+   "cases": 5285,
    "accepted": 3406,
    "threw": 0,
-   "sha256": "e0f95752727a12bf17a447778cb205dd7d2e706dbd23746fab460dcef1a912d3"
+   "sha256": "9f7598ec747f1a6cc42484270d9f94c1e56458fbae4a9beda05c40c6d7ca0035"
   },
   "voice-time": {
-   "cases": 558,
+   "cases": 559,
    "accepted": 317,
    "threw": 0,
-   "sha256": "c2d018de7eb4693a9c898a5bc6ff648000a71dc73ad907fd760a8f08b26b409a"
+   "sha256": "549a827b3c40b4d63311e2995a661dd17ed7309a3e531a79aac99864c06342e9"
   },
   "voice-capture": {
-   "cases": 935,
+   "cases": 936,
    "accepted": 434,
    "threw": 0,
-   "sha256": "a2cc4534668c8cd43cdc2aba3f9065e37e5be9b24ce848cb45e0cbfbd1cb1249"
+   "sha256": "db010acf53751425ea5e047974c7b1d89ac6109cbc98fdfb6e844a77170f6bb0"
   },
   "voice-call": {
-   "cases": 35222,
+   "cases": 35233,
    "accepted": 32616,
    "threw": 0,
-   "sha256": "6b010a9bf2ee7ed68b3c1dc90efc2227306b2150aab3c846bb5dfe0c5a2bb02f"
+   "sha256": "7264c61fa2623f5e2a83f29c7eef8f2b0496c7ed9f1de693e1c2420d6f545695"
   },
   "blush": {
-   "cases": 3540,
+   "cases": 3544,
    "accepted": 1637,
    "threw": 0,
-   "sha256": "c5f5cf9603e153beed91739d7fd7bb9d3b86fd6e6388db3b358e746223a09d56"
+   "sha256": "bf71b96b8c8bc96c98d251270bccfd823a5ad14b58c23ea1a4018844367bc9ba"
   },
   "her-gesture": {
-   "cases": 1352,
+   "cases": 1354,
    "accepted": 856,
    "threw": 0,
-   "sha256": "ce84af7d32127a5375562e44a7794ff03613f313c6a0d1107242bbe41faa28a0"
+   "sha256": "5451d003432d91623981e8c45fd51468afa1c317936c4ef233ec3c37fd71d6e7"
   },
   "fatigue-phase": {
-   "cases": 711,
+   "cases": 712,
    "accepted": 225,
    "threw": 0,
-   "sha256": "9a52eab0d904d1ea609f30cef001f0049ca3f0cf4b381280e296723734f4899e"
+   "sha256": "ad89bfe5d786dd545af91cabf0e78681a992d3c334fbadff7171686fe0b03c5c"
   },
   "topmost-fix": {
-   "cases": 401,
+   "cases": 402,
    "accepted": 123,
    "threw": 0,
-   "sha256": "0a277eb180c0a0e974b26ddb8680588434a31f37ab4062375e431619991d77b1"
+   "sha256": "5f6bcab27866349c3be928e679b7b59f6af0d7d86f510a926a6a35f2aaa01284"
   },
   "launch-time": {
-   "cases": 247,
+   "cases": 248,
    "accepted": 114,
    "threw": 0,
-   "sha256": "e000c41c518a73c8009ecdb2987336c347fe90d871846e8f453bb2a4419e8984"
+   "sha256": "0743bb6c61a42d5befc3737372b0e3128ae7d1c97a343d527d1ac36d6e293122"
   },
   "draft-filter": {
-   "cases": 1404,
+   "cases": 1406,
    "accepted": 844,
    "threw": 0,
-   "sha256": "35138e3b72fcaa8532cf511ca3b609d8a2579aabe735d0ef1532494a84900e90"
+   "sha256": "f8d40f20c577cfebbde1e425d9272c177e7e99d50efd2fc6dcfc37934cdb2d9f"
   },
   "reaction": {
-   "cases": 1827,
+   "cases": 1830,
    "accepted": 219,
    "threw": 0,
-   "sha256": "8233870619fc9779c5e02c2d80c7b3cc2c6751100fecef6f2b0d04aaad3e1848"
+   "sha256": "e528726d5da092aaab6871147225dd3c7d1c7b71bd82ded4ec4ac6a7feaddc89"
   },
   "reply-check": {
-   "cases": 2193,
+   "cases": 2196,
    "accepted": 990,
    "threw": 0,
-   "sha256": "4cfb486d6bd5652471dbe3bbc63c3cf0e3fcb0e970a0edf199f85ab2c4cc9d31"
+   "sha256": "0ace17165f608cfa7a41cef2ddb77c906b72870cb7f6612f4bc6bc38b75d9750"
   },
   "music-verdict": {
-   "cases": 1300,
+   "cases": 1302,
    "accepted": 408,
    "threw": 0,
-   "sha256": "d488969d29cae663a5321f5a3bd1d3b11c8aee3364870cc2ea999f569938d213"
+   "sha256": "197f952d122c469801a51af4a780662ddbda20a2a032273e0228acde9cb29a12"
   },
   "her-folder": {
-   "cases": 5034,
+   "cases": 5040,
    "accepted": 2995,
    "threw": 0,
-   "sha256": "92e64293757260387a65b855631a39fa2ab911ebb15d513103a4129fe30741fa"
+   "sha256": "d33a8e62b4bb287f2c7cba40b7d981b5ec015948ec2205645de5ffade6ae076c"
   },
   "upcoming": {
-   "cases": 802,
+   "cases": 804,
    "accepted": 242,
    "threw": 0,
-   "sha256": "5e638d653fb914606c6dfbfe165fd4ad3debb0ca073495aba2255c74a78f66c2"
+   "sha256": "b46601c16b4d9d81574546137e395842fef9e28d6840858d9b95b1e4c2bc4506"
   },
   "special-day": {
-   "cases": 806,
+   "cases": 808,
    "accepted": 178,
    "threw": 0,
-   "sha256": "533d8e754d33fb3d041f9a927b2ca71988d4d18cc673415cf09b9bf194ce675b"
+   "sha256": "45e0477292b64b72fd8e8f427e6b24e6520768b1ac3b6d00992e97ada5022160"
   },
   "claude-link": {
-   "cases": 2924,
+   "cases": 2928,
    "accepted": 1638,
    "threw": 0,
-   "sha256": "1d175bc56da53db8b1055ed0481d5ef42b99835288d95b0a01877ddba891be07"
+   "sha256": "0fedd2ac467d38e078b96ce70ba44fef4f154130ae48d607bbffbb75b55e4db9"
   },
   "speech-cue": {
-   "cases": 2154,
+   "cases": 2160,
    "accepted": 130,
    "threw": 0,
-   "sha256": "56456df0e76b3523c28d243a102fbdb335ab8b2efe76fbb36d19668fad5453c5"
+   "sha256": "a23b1f1d59251af81c451c096096e66b9eed49c8f4646fd2e6d90951fb61ef37"
   },
   "presence-look": {
-   "cases": 502,
+   "cases": 504,
    "accepted": 170,
    "threw": 0,
-   "sha256": "8082d8c5b751c332b0bb1c708ffdd63ad98e0e18b21a01c07b89aff0df1e04b5"
+   "sha256": "e66c3d4d663285ab045ef7671775f6567006fb7847e47b70e49758fe16baec9f"
   },
   "camera-look": {
-   "cases": 3004,
+   "cases": 3008,
    "accepted": 409,
    "threw": 0,
-   "sha256": "b2fd8f39f2622ec13bd7f8d05e5b33ef0ddb5bbd42c4afafda4279587b3ae9c2"
+   "sha256": "6aa24dce2917d653fc00103dec25734b871cd1757d0fb1235ac6ee63d361df57"
   },
   "see-and-say": {
-   "cases": 2706,
+   "cases": 2709,
    "accepted": 1201,
    "threw": 0,
-   "sha256": "f89346bc5a12f84e68193399b3818a1e25171ddbe96bbd97bdb18efe9327a7bc"
+   "sha256": "3fbc982e1f5142c6020a59dbebca9a3cc3e11184d03903f88e3ed890496d3aba"
   },
   "give": {
-   "cases": 1336,
+   "cases": 1368,
    "accepted": 72,
    "threw": 0,
-   "sha256": "6e8dd004619e0d5ff7fc98bad59721f50609f3f5469ac9a8d6e7ae67c422fe79"
+   "sha256": "9f5fb6c80acb9ebd3da4c19c56016c0a2082d897cbc4d8e6b20ede708996c023"
   },
   "gaze": {
-   "cases": 1047,
+   "cases": 1050,
    "accepted": 254,
    "threw": 0,
-   "sha256": "8054dde770a5981614e88f330e11d93642970a076152c8650485a15d4bdb8464"
+   "sha256": "d63a7765af8ed21427f9980a05a0b0d0942c877e10b67b9d12b8ad5abf5b6c98"
   },
   "face-check": {
-   "cases": 1094,
+   "cases": 1096,
    "accepted": 364,
    "threw": 0,
-   "sha256": "56b9f6f6dae70c9c3bfbb51ac91ad35a96cac257a591fdaf623560242e2ffb19"
+   "sha256": "d7044089fd039ef45382e2a63fdcc43754f71395b2c03537c9b2390bb04d9472"
   },
   "face-score": {
-   "cases": 2655,
+   "cases": 2658,
    "accepted": 1303,
    "threw": 0,
-   "sha256": "a9cdbbc88118c4b82a0f8ea599fc62ad45f30146e61971df94693ab443aa152b"
+   "sha256": "62922ccc76d65d86dc5666670c462d3238250925221d7da68a503ef39a5c7390"
   },
   "hands": {
-   "cases": 1020,
+   "cases": 1022,
    "accepted": 65,
    "threw": 0,
-   "sha256": "c83fc1f1b05c23b45e41caeec94693f1ab655cdae551081920cb9ead6a90c7a1"
+   "sha256": "6d7ee9eaba6be124cf63ce761efae48cd81efa1d01fab80626fd59d88004e93f"
   },
   "period-review": {
-   "cases": 325,
+   "cases": 326,
    "accepted": 84,
    "threw": 0,
-   "sha256": "dd36effc7382b31896bd5ff3707749e09bb1e738fc18f06e7add4edd122632cf"
+   "sha256": "8de22e1bfaf41f4e585339dbd37d109b7d9f583fa13125532415aff59d99a807"
   },
   "self-look": {
-   "cases": 503,
+   "cases": 504,
    "accepted": 107,
    "threw": 0,
-   "sha256": "a5677fd72b4688e47d507b3ba8288bcfea09d601481b91d8e9cc4b59c26f9aee"
+   "sha256": "74876fadbd419eeb4c58f660d6d36ed0d7ec07311e6f67045a9b7079d9578702"
   },
   "look-turn": {
-   "cases": 1284,
+   "cases": 1287,
    "accepted": 274,
    "threw": 0,
-   "sha256": "ed18f8cf59acc2a0daa9428a891cdd08f71fbadd87c2c0e51c07cd73644dd578"
+   "sha256": "d5c4274fe64b314d0702e81f9ad0f251d950d90af8b88081434bf53d6f6e0aa8"
   },
   "initiative": {
-   "cases": 1521,
+   "cases": 1524,
    "accepted": 77,
    "threw": 0,
-   "sha256": "bffc5d9f12e7ef05667701d1852345a61d5d3a5139b629ff18e8b44fbb50569f"
+   "sha256": "27150b5124f2eacd9cf92aa44c3ab402c64b9991501ff4b97eba7108893321b2"
   },
   "moment": {
-   "cases": 2144,
+   "cases": 2148,
    "accepted": 268,
    "threw": 0,
-   "sha256": "2bf57efd663f3abddf693fd8b259b127557594a5db870f40c6d9c8c6dd5ea2d9"
+   "sha256": "9a969e468c4287eeca692185623efcd1cf913c123bc5523dbe9987d9f00d967e"
   },
   "mood-book": {
-   "cases": 4480,
-   "accepted": 1732,
+   "cases": 5320,
+   "accepted": 1800,
    "threw": 0,
-   "sha256": "d1890d72fd64454276639763eb9c5a51ee4a80e7f93f588e169e275e732787f0"
+   "sha256": "e5379e14e5fadc4cd123cda39b069e8dcd586092095fe98a516633730e326e16"
   },
   "touch": {
-   "cases": 2445,
+   "cases": 2448,
    "accepted": 264,
    "threw": 0,
-   "sha256": "391594add346c7231a12e4a085714eafb1cd7d6d2e0230ac869651c11b0c968e"
+   "sha256": "f3107917a14088f31cd4a72d5bf4826a15d226c2465cb8d8fe4ea904377ffd73"
   },
   "mood-snapshot": {
-   "cases": 1764,
+   "cases": 1766,
    "accepted": 712,
    "threw": 0,
-   "sha256": "43e8c04e491e9e744b396b00ce08bf472e601796829d8b6eee02baf6619e85a5"
+   "sha256": "11d32123697ee85e30c82ebb65b088827db6ae4e81d3f223344f009242cc7226"
   },
   "part-off": {
-   "cases": 1185,
+   "cases": 1188,
    "accepted": 231,
    "threw": 0,
-   "sha256": "b65c95f6f70feb56ed98b3f280af6c8a57ababcdcec26f42872d6ed89841699a"
+   "sha256": "cd8933267cbf368b7fe26eeb9c29fb606875bf579b436199c690e6d293fd076b"
   },
   "noticed": {
-   "cases": 820,
+   "cases": 822,
    "accepted": 184,
    "threw": 0,
-   "sha256": "8323899e7ac94bd16b7c753a21872cc614c90b691ce16b6b907b66fa58ad357e"
+   "sha256": "67476dfada5c00eed3d15ae2b265d2ef3f3ef925e4dceb63a6781d48f4e5b55d"
   },
   "mouth-reading": {
-   "cases": 246,
+   "cases": 247,
    "accepted": 15,
    "threw": 0,
-   "sha256": "11b5fba1ea4ee9bfdd5c375928fb98d39c1d4fa9c4aaf2542385002b1d6a5a84"
+   "sha256": "bea7b194d6bd2bb855b695daae83e8c12895b11961a9ed8da2f101d617ae6df2"
   },
   "pose-use": {
-   "cases": 1224,
+   "cases": 1227,
    "accepted": 367,
    "threw": 0,
-   "sha256": "f04db5391e55a085672a9fa5fca5055ad1fb107debb7b163503b385fc921498e"
+   "sha256": "e72f4a19a4f0e815221b4cf2c709a3b200a919bcb3c4fd60e7b938a39bcb2b43"
   },
   "send-dropped": {
-   "cases": 850,
+   "cases": 852,
    "accepted": 326,
    "threw": 0,
-   "sha256": "730c5c1753d9c8519863018886b53d645139f602a1ca83127d73ed5f4a15037b"
+   "sha256": "59cad7ef4b3bbb5d1fd89f6d697205e4dea7ccd3b3e00d7fb90a57faaa8d2a42"
   },
   "spare-process": {
-   "cases": 538,
+   "cases": 540,
    "accepted": 166,
    "threw": 0,
-   "sha256": "bcfaf25bf07e8aa16731b048c07fc9ee12b08f2edf13cef4c9f86b04108a8ff1"
+   "sha256": "0a2ea674a2da12064111c8d199c586a45d01c260bac070bd9e2fe5dde824e320"
   },
   "claude-gate": {
-   "cases": 488,
+   "cases": 490,
    "accepted": 156,
    "threw": 0,
-   "sha256": "ffaa6e05bb287121b6eb3e2d7f2c43c32593c2a466ad4a84c02109de2cc932c2"
+   "sha256": "614746f75d741fe609b11cad5e8d3589d845d4e618b8eae99c59a3ce1bccd97b"
   },
   "gpu-reset": {
-   "cases": 1116,
+   "cases": 1118,
    "accepted": 472,
    "threw": 0,
-   "sha256": "18a894e576aee55d57fe80f85bff2f2f287f2e50dd546b4b492ecded5afd8a75"
+   "sha256": "a801276d5d49687296d09db7521d2689fb9ffb5c2def7624e782b50a8192db6b"
   },
   "close-beat-skipped": {
-   "cases": 664,
+   "cases": 666,
    "accepted": 180,
    "threw": 0,
-   "sha256": "d89ffbc56afa949db7df302abf9046ad6cb6c6d9650ded793d8c3083bf8ccee1"
+   "sha256": "f5bcae340f3f9b02ff3d2017ff3db494a09af72893f6a2a708bb443f0df27e3a"
   },
   "action-interrupted": {
-   "cases": 658,
+   "cases": 660,
    "accepted": 174,
    "threw": 0,
-   "sha256": "a48802d11edf000dc35bef4311e8b586da4348f115157341344c79963c66bca6"
+   "sha256": "022a8d2cd6ff57125bec41edf2f6a09d35c581b0d18b8f7637ee676ea3ff0c34"
   },
   "go-beat": {
-   "cases": 1767,
+   "cases": 1770,
    "accepted": 425,
    "threw": 0,
-   "sha256": "f19d97fd18296e4384cb15021b51b0e63cb1d24c0e7a3f3084d820942a92e614"
+   "sha256": "2229269b84bf56abebcfd26321b8c42357c3b2906cde951d0e4a208e987b9bb6"
   },
   "place-moved": {
-   "cases": 960,
+   "cases": 962,
    "accepted": 204,
    "threw": 0,
-   "sha256": "63b834c1bca1980fa4350885e71db1539abed4d0ee917dbe9cce754f4711aedd"
+   "sha256": "c0377be2cf4b117131bde3c8287cef0911ceb286592f7e8c3d158710e0e0f35a"
   },
   "default-place": {
-   "cases": 656,
+   "cases": 658,
    "accepted": 172,
    "threw": 0,
-   "sha256": "2d41620de669d0e1525f61ebff949fb51bec04b431a75dcafa01394505b4ff53"
+   "sha256": "dc00d914a365790f3b22616a15abb2d8d6c9ef40dca234e8b8b87e9aeadbdbb5"
   },
   "gpu-start": {
-   "cases": 1126,
+   "cases": 1128,
    "accepted": 194,
    "threw": 0,
-   "sha256": "a72359132c772a71c0bc4a928b8aede2faa575cb66816eb7f99802b4779528aa"
+   "sha256": "e76be83bdef34cb15739789c85f9a95b5b7f6dc876a2a14fe444afe61eac6f6d"
   },
   "frame-time": {
-   "cases": 1560,
+   "cases": 1562,
    "accepted": 424,
    "threw": 0,
-   "sha256": "90652a9349ba484b54135080c20bbdd87c30942d24a2fda4699274f15983d214"
+   "sha256": "b0e13a1a66f03f44962409f248ec20f29f18986c024af3ecdc5c6e9fe68a9ef9"
   },
   "reading-segments": {
-   "cases": 644,
+   "cases": 646,
    "accepted": 306,
    "threw": 0,
-   "sha256": "28e51147fd391b610bba64c7b87e319d3123e43a14e8b3e6c8c6a3f7411442ec"
+   "sha256": "c6f2296cf83ab293ea31617ce2c4dab3de76d3920fee55585ef7d09eb820c57e"
   },
   "stream-gaps": {
-   "cases": 1254,
+   "cases": 1256,
    "accepted": 998,
    "threw": 0,
-   "sha256": "d93e5bc3234161cad1f037d0cf30efc056cc3cee40fe1d0facf2bea2c2d9b05b"
+   "sha256": "92491be56802a33577108eca5e3b85352e4d2e0649c7b4eb5b3b126ce8a18583"
   },
   "chime-in": {
-   "cases": 1233,
+   "cases": 1236,
    "accepted": 366,
    "threw": 0,
-   "sha256": "665f95b6b8e9856062524e5fb8a5446d7aead5a9bbe0822220f936f43e01f76f"
+   "sha256": "b335ba9985706454fb5657e636f72be53f636efdc9d8e2bbf72578c6dd111629"
   },
   "claude-stream-kind": {
-   "cases": 638,
+   "cases": 640,
    "accepted": 179,
    "threw": 0,
-   "sha256": "592e1f3c70d6470cf81994db83dbe2411367b7ec5f6f95fdcdbd59d55cec6019"
+   "sha256": "4abaec40d04c4dd148d38c6b1ca1338fd95b0766608c40d50f717c5efb872a19"
   },
   "close-beat": {
-   "cases": 1542,
+   "cases": 1545,
    "accepted": 269,
    "threw": 0,
-   "sha256": "5f9c3b6b9c31ff97629feb52ecfbbb86997938b979c359f72f0a7d081871f3aa"
+   "sha256": "14cd54cdb6b343626a4996e3574e809ba928e88200407e47ef80bd7bd51124b4"
+  },
+  "emoji": {
+   "cases": 1514,
+   "accepted": 632,
+   "threw": 0,
+   "sha256": "05a508e371c93496edf7611238efd0033208f88c1cb87cf6a40e26d6c6a9d0ea"
   },
   "claude-env-dropped": {
-   "cases": 492,
+   "cases": 494,
    "accepted": 154,
    "threw": 0,
-   "sha256": "c70b4b8b380b2b892956195200ba9fe2edaf3989a6dc69149aab21f86d0fada1"
+   "sha256": "e13730a58880bfcb021987b81951f6d2df0ea56a93737dc1937337952e74bdd6"
   },
   "setting-deferred": {
-   "cases": 648,
+   "cases": 650,
    "accepted": 164,
    "threw": 0,
-   "sha256": "90ea97dbd6a341ffbb08dc7a24ceef6698c4cc6d23c3e2782319d3aaa6d63af9"
+   "sha256": "8af9c054f2b8ae3adacbd6e964ed6c0adf84bf45a1a5cc7a5a55d3250ec70c7d"
   },
   "turn-usage": {
-   "cases": 2812,
+   "cases": 2816,
    "accepted": 1852,
    "threw": 0,
-   "sha256": "c215a81d559f1f49d845d345aeec5abf15780a5fdabac591bbebf0ceabe5009f"
+   "sha256": "a7ef7799eefbf679630a0cc01249cb0927dead0728a9eceb85ec90e82d1de78c"
   },
   "agent-history": {
-   "cases": 642,
+   "cases": 644,
    "accepted": 178,
    "threw": 0,
-   "sha256": "a65b3a92067e109a6be48a53133bd5468f59380439ea6b9d03d8830e09ba4716"
+   "sha256": "bb001659253c3a080ba1834fedc7882f38e7ff41d728eb4041e28d91255d8a91"
   },
   "chat-model-switched": {
-   "cases": 1485,
+   "cases": 1488,
    "accepted": 396,
    "threw": 0,
-   "sha256": "f29d813c9d6a5d71a83152019c1a0b49208dda48d7feeb92f9b4fc024dfee9fd"
+   "sha256": "71910f08190de03d4c291f8a10f86b9f28a59a373a0a788f8623a63e375eed8d"
   }
  },
  "lines": [
@@ -7792,6 +7932,14 @@
   {
    "line": "{\"v\":1,\"at\":1794865327123,\"type\":\"default-place\",\"characterId\":null,\"action\":\"clear\",\"outcome\":\"not-out\"}",
    "read": "{\"v\":1,\"at\":1794865327123,\"time\":\"2026-11-16T21:42:07.123Z\",\"type\":\"default-place\",\"characterId\":null,\"action\":\"clear\",\"outcome\":\"not-out\",\"reason\":\"她清掉了你给她定的出场位置\"}"
+  },
+  {
+   "line": "{\"v\":1,\"at\":1794865327123,\"type\":\"emoji\",\"characterId\":\"akiko-1\",\"emoji\":\"heart\",\"by\":\"reply\",\"where\":\"small\",\"outcome\":\"shown\",\"why\":null,\"way\":\"opened\",\"ms\":312.4}",
+   "read": "{\"v\":1,\"at\":1794865327123,\"time\":\"2026-11-16T21:42:07.123Z\",\"type\":\"emoji\",\"characterId\":\"akiko-1\",\"emoji\":\"heart\",\"by\":\"reply\",\"where\":\"small\",\"ms\":312,\"outcome\":\"shown\",\"why\":null,\"way\":\"opened\",\"reason\":\"她发的表情显示了\"}"
+  },
+  {
+   "line": "{\"v\":1,\"at\":1794865327123,\"type\":\"emoji\",\"characterId\":null,\"emoji\":\"laugh\",\"by\":\"preview\",\"where\":\"full\",\"outcome\":\"missed\",\"why\":\"paint\",\"way\":null,\"ms\":2600}",
+   "read": "{\"v\":1,\"at\":1794865327123,\"time\":\"2026-11-16T21:42:07.123Z\",\"type\":\"emoji\",\"characterId\":null,\"emoji\":\"laugh\",\"by\":\"preview\",\"where\":\"full\",\"ms\":2600,\"outcome\":\"missed\",\"why\":\"paint\",\"way\":null,\"reason\":\"你预览的表情没有显示\"}"
   },
   {
    "line": "{\"v\":1,\"at\":1794865327123,\"type\":\"gpu-start\",\"characterId\":null,\"kind\":\"hardware\",\"vendor\":\"nvidia\",\"secondChip\":\"no\",\"asked\":true,\"fellBack\":false}",

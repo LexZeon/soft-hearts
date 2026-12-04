@@ -25,7 +25,7 @@ function modelCapabilityFacts(view: ModelCapabilityView) {
       choice: card[id].choice ?? 'auto', on: card[id].enabled, missing: [...card[id].missing] })),
     // T-213: her actions on this model by the stage's own pre-play rule, in standard part words (never the model's own names).
     actions: (() => {
-      const adaptation = modelAdaptation(view.profile, view.record?.haiku ?? {});
+      const adaptation = modelAdaptation(view.profile, view.record?.haiku ?? {}, { puff: view.record?.softPuff === true });
       return { total: HER_ACTIONS.length, possible: HER_ACTIONS.filter(id => adaptation.actions[id].ok).length, cannot: missingActionGroups(adaptation),
         // Skeleton step 2: done as an approximation (a face shape it lacks, built from its own near ones), as the character page says.
         approximate: approximateActions(adaptation).map(row => `${row.action}：没有${row.part}，用${row.using.join('、')}${row.lighter ? '拼的，会轻一点' : '代替'}`),

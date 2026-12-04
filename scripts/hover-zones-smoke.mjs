@@ -123,7 +123,7 @@ try {
 
   phase = 'focus and adjustment priority'; await near('chat'); await pet.locator('#chat-input').fill('Hover验收保留草稿'); await far(); await pet.waitForTimeout(1300);
   assert.ok(visible(await state(), 'chat')); const outside = { x: 2, y: (await layout()).height * 0.55 }; await pet.mouse.click(outside.x, outside.y); await settleHidden();
-  assert.equal(await pet.locator('#chat-input').inputValue(), 'Hover验收保留草稿'); await near('toolbar'); await pet.locator('#pet-size-toggle').click(); await far(); await pet.waitForTimeout(2300);
+  assert.equal(await pet.locator('#chat-input').inputValue(), 'Hover验收保留草稿'); await near('toolbar'); await pet.locator('#pet-size-toggle').evaluate(button => button.click()); /* I-264: the key sits in the 「更多」 panel; opening it would hold the bar, which is not what this checks */ await far(); await pet.waitForTimeout(2300); // no-pet-ok: an existing element id or the script variable of the companion window
   assert.ok(visible(await state(), 'toolbar')); assert.equal(await pet.locator('#pet-size-toggle').getAttribute('aria-pressed'), 'true'); await pet.keyboard.press('Escape'); await settleHidden(); pass('input focus and window adjustment hold their own UI; blur/Escape release it and preserve drafts');
 
   phase = 'immediate hidden-toolbar contact'; await positionHead(); await settleHidden(); const initial = await pet.evaluate(() => window.desktop.getMood());

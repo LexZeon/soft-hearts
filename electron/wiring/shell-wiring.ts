@@ -5,13 +5,13 @@
 // The functions electron/main.ts calls from its ready chain and before-quit (createTray, guardSession, registerShortcuts,
 // releaseShell) take what they read as parameters so their statements are the ones main.ts had (the wiring golden inlines them).
 // No module-level side effects: nothing here runs before electron/main.ts has set the profile folder (app.setPath('userData')).
-import { app, globalShortcut, Menu, nativeImage, session, Tray, type BrowserWindow } from 'electron';
+import { app, globalShortcut, Menu, nativeImage, session, Tray, type BrowserWindow, type NativeImage } from 'electron';
 import path from 'node:path';
 import type { StreamEvent } from '../../shared/contracts';
 import type { MediaOwner } from '../../shared/foundation/runtime-state';
-import { t } from '../../shared/foundation/ui-language';
+import { globalAccelerator, t } from '../../shared/foundation/ui-language';
 import { allowsClipboardWrite } from '../safety';
-import { trayBitmap, type SystemAudioRuntime } from '../senses';
+import { trayImageSpec, type SystemAudioRuntime } from '../senses';
 import { rescueFromTray, type ClickThroughJournal, type SettingsStore } from '../settings';
 import type { UnboundHost } from '../unbound';
 import type { UnboundEntryHandle } from '../unbound/entry-wiring';
@@ -25,6 +25,7 @@ import { entryMenuItem } from '../unbound/entry';
 import { unboundEntryAllowed } from './channel-gates-wiring';
 import { answerOffUnits, partHealth } from './health-wiring';
 import { partRunner } from './parts-wiring';
+import { paintWindowBackground } from './theme-wiring';
 /** The tray's own words through the interface language (`{0}` filled in), for the one line about a part that is off. */
 const trayText = (source: string, ...values: readonly unknown[]): string => t(source, Object.fromEntries(values.map((value, index) => [String(index), String(value)])));
 
@@ -108,7 +109,7 @@ export function updateTray(): void {
         click: () => void togglePet(),
       },
       // Unbound v1 step 1; 「让她出来」 is left out while the way in is off (stable's default until the user switches it on in settings); coming back is always there
-      ...(entryMenuItem(unbound?.state, unboundEntryAllowed()) ? [{ label: entryMenuItem(unbound?.state, unboundEntryAllowed()) === "back" ? t("回到小窗") : t("让她出来"), accelerator: "CommandOrControl+Alt+U", registerAccelerator: false, click: () => void unboundEntry?.toggle() }] : []),
+      ...(entryMenuItem(unbound?.state, unboundEntryAllowed()) ? [{ label: entryMenuItem(unbound?.state, unboundEntryAllowed()) === "back" ? t("回到小窗") : t("让她出来"), accelerator: globalAccelerator("U"), registerAccelerator: false, click: () => void unboundEntry?.toggle() }] : []),
       ...ownTimeTrayItems(),
       {
         label: t("恢复鼠标交互"),
@@ -165,17 +166,28 @@ export async function loadWindow(win: BrowserWindow, petMode: boolean): Promise<
  */
 export function loadWindowsEarly(controls: BrowserWindow, pet: BrowserWindow): Promise<void> {
   openIpcShells(IPC_SHELL_METHODS);
+  paintWindowBackground(controls); // I-264 the theme's own colour, so an opening control window does not flash another one
   const late = lateControlsRequested(process.env) ? deferControlsLoad(controls, () => loadWindow(controls, false)) : null;
   const loaded = Promise.all([late ? null : loadWindow(controls, false), loadWindow(pet, true)]).then(() => undefined);
   loaded.catch(() => undefined); // awaited later in the chain: a failed load fails it there, as before
   return loaded;
 }
 
+/**
+ * The tray's picture (electron/senses/pose/tray.ts trayImageSpec), with the camera eye while `sensing`: the 24-pixel icon as before,
+ * or on macOS (I-272) the 18-point template image the menu bar tints for light and dark.
+ */
+export function trayImage(sensing: boolean): NativeImage {
+  const spec = trayImageSpec(sensing);
+  if (!spec.template) return nativeImage.createFromBitmap(spec.pixels, { width: spec.width, height: spec.height });
+  const image = nativeImage.createFromBitmap(spec.pixels, { width: spec.width, height: spec.height, scaleFactor: spec.scaleFactor });
+  image.setTemplateImage(true);
+  return image;
+}
+
 /** The ready chain's tray (electron/main.ts). */
 export function createTray(showControls: () => void): void {
-  tray = new Tray(
-    nativeImage.createFromBitmap(trayBitmap(false), { width: 24, height: 24 }),
-  );
+  tray = new Tray(trayImage(false));
   tray.setToolTip(t("soft hearts · Ctrl+Alt+P 显示/隐藏"));
   tray.on("double-click", showControls);
 }
@@ -261,10 +273,10 @@ export function guardSession({ systemAudio, stopSystemAudio, allowsOwnedMedia }:
 /** The two global shortcuts (electron/main.ts ready chain). */
 export function registerShortcuts(togglePet: () => Promise<void>, unboundEntry: () => UnboundEntryHandle | null): void {
   globalShortcut.register(
-    "CommandOrControl+Alt+P",
+    globalAccelerator("P"), // Ctrl+Alt+P; ⌃⌥P on macOS (shared/foundation/ui-language.ts)
     () => void togglePet(), // a plain show / hide; click-through is left as the user saved it (I-223)
   );
-  globalShortcut.register("CommandOrControl+Alt+U", () => void unboundEntry()?.toggle()); // Unbound v1 step 1: out, or back to the small window
+  globalShortcut.register(globalAccelerator("U"), () => void unboundEntry()?.toggle()); // Unbound v1 step 1: out, or back to the small window
 }
 /** The shortcuts and the tray go last at quit (electron/main.ts before-quit). */
 export function releaseShell(): void {

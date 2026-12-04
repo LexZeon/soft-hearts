@@ -106,6 +106,15 @@ export class UnboundBubbleHold {
     this.pump();
   }
 
+  /** 2026-12-01: the reading window saw the audio device not run for her first sentence: this bubble stops waiting for it and shows her words at the reading rhythm. */
+  slow(id: string): void {
+    const held = this.held;
+    if (!held || held.id !== id) return;
+    this.learn(held);
+    this.follow.slow(id, this.now());
+    this.pump();
+  }
+
   /** Reply `id` stops following (its reading ended, was cancelled or failed; `undefined`: whatever is held). Everything left goes now. */
   release(id: string | undefined, reason: BubbleFollowRelease): void {
     const held = this.held;

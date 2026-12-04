@@ -1,5 +1,7 @@
+import { closeElectron } from "./lib/electron-cleanup.mjs";
 import { _electron as electron } from "playwright";
-import { navigateControlPage } from "./lib/control-navigation.mjs";
+import { navigateControlPage, openChatPanel } from "./lib/control-navigation.mjs";
+import { petControl } from "./lib/ui-drive.mjs"; // no-pet-ok: an existing element id or the script variable of the companion window
 import { createClaudeFixture } from "./lib/claude-smoke-fixture.mjs";
 import { createServer } from "node:http";
 import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
@@ -171,8 +173,9 @@ async function waitFor(condition, label, timeout = 15000) {
 }
 async function petClick(selector) {
   await pet.bringToFront();
-  await pet.locator(selector).focus();
-  await pet.locator(selector).click();
+  const button = /^#[\w-]+$/.test(selector) ? await petControl(pet, selector.slice(1)) : pet.locator(selector); // I-264: a button of the bar is reached through the strip or the 「更多」 panel first // no-pet-ok: an existing element id or the script variable of the companion window
+  await button.focus();
+  await button.click();
 }
 async function send(page, text) {
   await page.bringToFront();
@@ -250,7 +253,7 @@ try {
   ]) {
     page.setDefaultTimeout(15000);
     page.on("pageerror", (error) => errors.push(`${kind}: ${error.message}`));
-    await page.waitForSelector("#chat-input");
+    await openChatPanel(page); // I-264: the control window opens on the home page
     await page.waitForFunction(() => !!window.desktop?.getRuntimeState);
   }
   await controls.waitForSelector("#runtime-voice", { state: "attached" });
@@ -294,8 +297,8 @@ try {
   await send(pet, "FROM_PET");
   await controls.waitForFunction(
     () =>
-      document.querySelector(".message.assistant .message-body")
-        ?.textContent === "REPLY:",
+      /^REPLY:/.test(document.querySelector(".message.assistant .message-body")
+        ?.textContent ?? ""), // a reply may already be complete when this first looks
   );
   await replyBoth("FROM_PET");
   // The companion keeps only shared text state; a separate lightweight native window
@@ -615,7 +618,7 @@ try {
   console.error(JSON.stringify(report));
   throw error;
 } finally {
-  await instance?.close().catch(() => {});
+  await closeElectron(instance);
   server.closeAllConnections();
   await new Promise((resolve) => server.close(resolve));
   const fakeClaude = await claude.close();

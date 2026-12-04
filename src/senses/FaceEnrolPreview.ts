@@ -35,7 +35,7 @@ export class FaceEnrolPreviewView {
     this.frame.style.cssText = 'position:relative;display:inline-block;max-width:240px;line-height:0;border-radius:8px;overflow:hidden;background:#000';
     this.image.alt = '';
     this.image.style.cssText = 'display:block;width:100%;height:auto;transform:scaleX(-1)'; // like a mirror: moving right looks like moving right
-    this.box.style.cssText = 'position:absolute;border:2px solid #4ade80;border-radius:6px;box-sizing:border-box;pointer-events:none';
+    this.box.style.cssText = 'position:absolute;border:2px solid var(--sh-ok);border-radius:6px;box-sizing:border-box;pointer-events:none';
     this.box.hidden = true;
     this.hint.className = 'hint'; this.count.className = 'hint'; this.note.className = 'hint';
     this.note.textContent = uiText('这是你电脑上的摄像头画面，只在这里显示，不保存，也不会发给任何人。');
@@ -53,7 +53,7 @@ export class FaceEnrolPreviewView {
       const [x, y, w, h] = preview.box;
       // The picture is mirrored, so the box is mirrored too.
       this.box.style.left = `${(1 - x - w) * 100}%`; this.box.style.top = `${y * 100}%`; this.box.style.width = `${w * 100}%`; this.box.style.height = `${h * 100}%`;
-      this.box.style.borderColor = preview.hint === 'good' ? '#4ade80' : '#facc15';
+      this.box.style.borderColor = preview.hint === 'good' ? 'var(--sh-ok)' : 'var(--sh-warn)';
       this.box.hidden = false;
     } else this.box.hidden = true;
     this.hint.textContent = enrolHintText(preview.hint);

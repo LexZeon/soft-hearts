@@ -5,7 +5,8 @@ import { atomicWriteFile, type AtomicFileWriter } from '../foundation/atomic-fil
 
 /** Latest-only host sidecar; no changes to legacy settings or portable cards. */
 export class EmojiSettingsStore {
-  private value = readEmojiSettings(DEFAULT_EMOJI_SETTINGS);
+  /** Until it is read (and when it cannot be read: the file is kept): off. Nothing saved yet is the default, on. */
+  private value: EmojiSettings = { ...readEmojiSettings(DEFAULT_EMOJI_SETTINGS), enabled: false };
   private pending: Promise<void> = Promise.resolve();
   private readonly filePath: string;
 

@@ -25,7 +25,9 @@ const note = '他喜欢猫。';
 const u = (content: string): ChatMessage => ({ role: 'user', content });
 const a = (content: string): ChatMessage => ({ role: 'assistant', content });
 const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
-async function until(check: () => Promise<boolean> | boolean, ms = 8000): Promise<void> {
+// The fake Claude is a real child process: on a loaded machine (a full suite beside other heavy jobs) starting one took over 8 s once
+// (2026-11-29). The wait returns as soon as the condition holds, so a 20 s ceiling (as the other process tests) costs nothing when it passes.
+async function until(check: () => Promise<boolean> | boolean, ms = 20_000): Promise<void> {
   const end = Date.now() + ms;
   while (!(await check())) { if (Date.now() > end) throw new Error('timed out waiting'); await wait(20); }
 }
@@ -250,11 +252,13 @@ test('quitting while the warm runs: the hidden request stops and no process stay
 
 test('quitting while the throwaway process is still starting: it is closed the moment it is up', async () => {
   const f = await fake();
-  const h = harness(f.script);
+  // The quit comes right after begin() has run, while the throwaway process is starting. (A poll came up to 20 ms later: on an idle machine the
+  // process was up by then and had rightly been sent its request; seen 2026-12-01, five runs of six.)
+  let starting = 0;
+  const h = harness(f.script, {}, { onSpare: () => { queueMicrotask(() => { if (warmState(h.chat)?.process) starting++; h.chat.dispose(); }); } });
   try {
     h.chat.prewarm('start');
-    await h.spareUp(); // begin() has run: the throwaway process is starting
-    h.chat.dispose();
+    await until(() => starting > 0);
     await wait(300);
     const pids = (await f.spawns()).map(spawn => spawn.pid);
     await until(() => pids.every(pid => !alive(pid)));

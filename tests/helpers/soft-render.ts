@@ -64,7 +64,10 @@ export function encodePng(p: Picture): Buffer {
 
 const textures = new Map<string, Picture | null>();
 function textureOf(material: Material, modelDir: string | null): Picture | null {
-  const map = (material as { map?: Texture | null }).map, file = (map?.userData as { path?: string } | undefined)?.path;
+  const map = (material as { map?: Texture | null }).map;
+  const own = (map?.userData as { picture?: Picture | null } | undefined)?.picture;
+  if (own) return own; // a VRM's embedded picture, decoded by whoever loaded it
+  const file = (map?.userData as { path?: string } | undefined)?.path;
   if (!file || !modelDir) return null;
   const full = path.resolve(modelDir, file);
   if (!textures.has(full)) textures.set(full, existsSync(full) && /\.png$/i.test(full) ? decodePng(readFileSync(full)) : null);
@@ -77,7 +80,7 @@ export interface Mark { x: number; y: number; z: number; color: [number, number,
  * `marks`: world points drawn as small dots on top (eyes, mouth, ear), `grid`: faint lines at the fifths of the width.
  */
 export function renderMeshes(meshes: readonly SkinnedMesh[], camera: Camera, width: number, height: number,
-  options: { modelDir?: string | null; marks?: readonly Mark[]; grid?: boolean; background?: [number, number, number] } = {}): Picture {
+  options: { modelDir?: string | null; marks?: readonly Mark[]; grid?: boolean; background?: [number, number, number]; flat?: boolean } = {}): Picture { // flat: no shading at all (a toon face as it looks head-on)
   const rgba = new Uint8Array(width * height * 4), depth = new Float32Array(width * height).fill(Infinity), bg = options.background ?? [246, 236, 222];
   for (let i = 0; i < width * height; i++) { rgba[i * 4] = bg[0]; rgba[i * 4 + 1] = bg[1]; rgba[i * 4 + 2] = bg[2]; rgba[i * 4 + 3] = 255; }
   camera.updateMatrixWorld(true);
@@ -112,7 +115,7 @@ export function renderMeshes(meshes: readonly SkinnedMesh[], camera: Camera, wid
         const vx = world[ic * 3] - world[ia * 3], vy = world[ic * 3 + 1] - world[ia * 3 + 1], vz = world[ic * 3 + 2] - world[ia * 3 + 2];
         let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx; const nl = Math.hypot(nx, ny, nz) || 1; nx /= nl; ny /= nl; nz /= nl;
         let lx = camPos.x - world[ia * 3], ly = camPos.y - world[ia * 3 + 1], lz = camPos.z - world[ia * 3 + 2]; const ll = Math.hypot(lx, ly, lz) || 1; lx /= ll; ly /= ll; lz /= ll;
-        const light = 0.62 + 0.38 * Math.abs(nx * lx + ny * ly + nz * lz) + 0.08 * ny;
+        const light = options.flat ? 1 : 0.62 + 0.38 * Math.abs(nx * lx + ny * ly + nz * lz) + 0.08 * ny;
         const x0 = Math.max(0, Math.floor(Math.min(ax, bx, cx))), x1 = Math.min(width - 1, Math.ceil(Math.max(ax, bx, cx)));
         const y0 = Math.max(0, Math.floor(Math.min(ay, by, cy))), y1 = Math.min(height - 1, Math.ceil(Math.max(ay, by, cy)));
         if (x0 > x1 || y0 > y1) continue;

@@ -7,6 +7,7 @@ import { BrowserWindow, ipcMain, type IpcMainInvokeEvent } from 'electron';
 import path from 'node:path';
 import { PHYSICS_LAB_EVENTS, PHYSICS_LAB_REQUESTS, type PhysicsLabModel } from '../../shared/stage/physics-lab';
 import type { ModelPhysicsTuning } from '../../shared/stage/physics-tuning';
+import type { DeformSettings } from '../../shared/stage/deform-settings';
 import { labSenderAllowed } from './physics-lab-guard';
 
 export const PHYSICS_LAB_PAGE = 'src/stage/physics-lab/index.html';
@@ -18,6 +19,8 @@ export interface PhysicsLabPorts {
   model(): Promise<PhysicsLabModel>;
   save(tuning: unknown): Promise<ModelPhysicsTuning>;
   clear(): Promise<boolean>;
+  /** The soft layer's settings, the app's one set (validated and stored by the host; returns what was stored). */
+  deform(input: unknown): Promise<DeformSettings>;
 }
 
 export class PhysicsLabWindow {
@@ -79,5 +82,6 @@ export class PhysicsLabWindow {
     ipcMain.handle(PHYSICS_LAB_REQUESTS.model, guard(() => this.ports.model()));
     ipcMain.handle(PHYSICS_LAB_REQUESTS.save, guard(tuning => this.ports.save(tuning)));
     ipcMain.handle(PHYSICS_LAB_REQUESTS.clear, guard(() => this.ports.clear()));
+    ipcMain.handle(PHYSICS_LAB_REQUESTS.deform, guard(input => this.ports.deform(input)));
   }
 }

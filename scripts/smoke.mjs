@@ -1,5 +1,6 @@
 import { _electron as electron } from 'playwright';
-import { CONTROL_ROOTS, navigateControlPage } from './lib/control-navigation.mjs';
+import { CONTROL_ROOTS, navigateControlPage, openChatPanel } from './lib/control-navigation.mjs';
+import { openControl, readControl } from './lib/ui-drive.mjs'; // I-264: a section is opened by the control's id, never clicked while hidden
 import { SMOKE_CLAUDE_MODEL_ALIASES, SMOKE_POSE } from './lib/smoke-expectations.mjs';
 import { SMOKE_CLAUDE_MODEL, createSmokeIsolation, installRendererBoundary, inspectRendererBoundary, rejectExternalSmokeFlags } from './lib/smoke-isolation.mjs';
 // I-246: this edition's chat stand-in (the fake Claude Code on the Claude edition).
@@ -179,7 +180,7 @@ async function run() {
     pet = instance.windows().find(window => /index\.html(?:\?|$)/.test(window.url()) && new URL(window.url()).searchParams.has('pet')); return page && pet; }, 'two owned windows');
   for (const window of [page, pet]) {
     window.on('pageerror', error => { remember(error); errors.push(error.message); });
-    await window.waitForSelector('#chat-input');
+    await openChatPanel(window); // I-264: the control window opens on the home page
     // The host-owned continuation status (aria-live); the call's own "通话中" mark (I-091) is another status in the same slot.
     await window.locator('#voice-action-slot > [role="status"][aria-live="polite"]').waitFor({ state: 'attached' });
     assert.equal(await window.locator('#voice-action-slot button[data-voice-action]').count(), 0,
@@ -199,7 +200,7 @@ async function run() {
     phase = 'optional-model'; step();
     await setDeveloperMode(true);
     await instance.evaluate(({ dialog }, selected) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [selected] }); }, process.env.MMD_TEST_MODEL);
-    await navigateControlPage(page, 'appearance'); await page.locator('#import-model').click();
+    await openControl(page, 'import-model'); await page.locator('#import-model').click();
     await page.waitForFunction(() => document.querySelector('#stage-status')?.textContent === '模型已就绪', null, { timeout: 45000 });
     await page.locator('#frame-portrait').click(); await pause(800);
     await page.screenshot({ path: path.join(output, 'model-preview.png') });
@@ -216,7 +217,7 @@ async function run() {
     await setDeveloperMode(false);
   }
   phase = 'claude-connection'; step();
-  await navigateControlPage(page, 'providers');
+  await openControl(page, 'provider-model');
   await poll(async () => await page.locator('#provider-model').inputValue() === SMOKE_CLAUDE_MODEL
     && (await page.evaluate(() => window.desktop.getSettings())).provider.kind === 'claude', 'synthetic Claude connection loaded');
   assert.deepEqual(await page.evaluate(async () => window.desktop.listModels((await window.desktop.getSettings()).provider)), [...SMOKE_CLAUDE_MODEL_ALIASES], 'Claude-only model aliases, no network discovery.');
@@ -288,7 +289,8 @@ async function run() {
   phase = 'pose-host'; step();
   await checkPoseHost();
   checks.push('pose host up in the packaged app (owned empty LOCALAPPDATA)', 'packaged pose worker starts and answers', 'refused camera click explained in the pet and asked again in the control window');
-  await navigateControlPage(page, 'privacy');
+  await openControl(page, 'pet-visible', { tab: 'privacy' }); // no-pet-ok: an existing element id or the script variable of the companion window
+  assert.equal((await readControl(page, 'pet-visible')).visible, true, 'the pet window switch is in the visible section'); // no-pet-ok: an existing element id or the script variable of the companion window
   const petVisible = () => instance.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find(win => /index\.html(?:\?|$)/.test(win.webContents.getURL()) && new URL(win.webContents.getURL()).searchParams.has('pet'))?.isVisible());
   await page.locator('#pet-visible').uncheck(); await poll(async () => await petVisible() === false, 'pet hidden');
   await page.locator('#pet-visible').check(); await poll(async () => await petVisible() === true, 'pet shown');

@@ -979,8 +979,8 @@
   "id": "S21-handbook-bundled",
   "part": "safety",
   "file": "package.json",
-  "find": "\"release-notes/v0.2.1.md\"] }",
-  "replace": "\"release-notes/v0.2.1.md\"] },\n      { \"from\": \"handbook\", \"to\": \"assistant-docs/handbook\", \"filter\": [\"*.md\"] }",
+  "find": "\"release-notes/v0.2.2.md\"] }",
+  "replace": "\"release-notes/v0.2.2.md\"] },\n      { \"from\": \"handbook\", \"to\": \"assistant-docs/handbook\", \"filter\": [\"*.md\"] }",
   "what": "软件包又把整个开发手册（含想法页里的用户原话）打进 assistant-docs",
   "tests": [
    "tests/user-manuals.test.ts",
@@ -1679,6 +1679,28 @@
   "find": "  return realEdition === true ? { stopCheck: uncountedStop } : {};",
   "replace": "  return {};",
   "what": "真聊验收驱动对话时不带\"计数为 0 就停\"：接线丢了，停的规则从来不被问到",
+  "tests": [
+   "tests/edition-real-chat.test.ts"
+  ]
+ },
+ {
+  "id": "RE14-counter-takes-the-electron-module-as-its-declaration",
+  "part": "safety",
+  "file": "scripts/pretrial/edition-counter.mjs",
+  "find": "export function installEditionCallCounter(_electron, declaration) {",
+  "replace": "export function installEditionCallCounter(declaration) {",
+  "what": "计数器只收一个参数：Playwright 注入时第一个参数是 Electron 模块，计数器把它当成声明，每次真聊都在第一句前被拒（11-29 第一次跑 gem 时就是这样）",
+  "tests": [
+   "tests/edition-real-chat.test.ts"
+  ]
+ },
+ {
+  "id": "RE15-counted-spawn-taken-from-a-call-before-the-turn",
+  "part": "safety",
+  "file": "scripts/pretrial/chat-acceptance-edition.mjs",
+  "find": "calls.find(entry => entry.at >= row.sentAt)",
+  "replace": "calls.find(entry => entry.at <= row.sentAt)",
+  "what": "真聊时每一句的进程号取成发出之前的那次调用：换了进程也看不出来，\"整轮一个进程\"的判定形同虚设",
   "tests": [
    "tests/edition-real-chat.test.ts"
   ]

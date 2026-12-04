@@ -9,7 +9,7 @@
   overflow-x: hidden;
   overscroll-behavior: contain;
   scrollbar-width: thin;
-  scrollbar-color: #455362 transparent;
+  scrollbar-color: var(--sh-line-strong) transparent;
   margin: 0 -5px 16px;
   padding: 0 5px 5px;
 }
@@ -32,7 +32,7 @@
   gap: 7px;
   padding: 9px 8px;
   min-height: 35px;
-  border-radius: 7px;
+  border-radius: var(--sh-radius-s);
   line-height: 1.35;
   font-size: 12px;
 }
@@ -71,15 +71,15 @@
   transform: rotate(90deg);
 }
 .control-navigation .control-nav-row.contains-current {
-  color: #b1c5bd;
+  color: var(--sh-text);
 }
 .control-navigation .control-nav-row.active {
-  color: #c8eadb;
-  background: #a9d6c01d;
-  box-shadow: inset 2px 0 #a9d6c0;
+  color: var(--sh-accent);
+  background: var(--sh-accent-soft);
+  box-shadow: inset 2px 0 var(--sh-accent);
 }
 .control-navigation .control-nav-row:focus-visible {
-  outline: 2px solid #a9d6c0;
+  outline: 2px solid var(--sh-accent);
   outline-offset: -2px;
 }
 .control-navigation .control-nav-children[hidden] {

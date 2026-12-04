@@ -62,6 +62,8 @@ export function createProbe(c: ProbeContext) {
     head: () => (c.figure() ? c.headOnWindow() : null),
     /** Step 2 (the smoke script reads these): her head's middle and radius, her mouth, the senses light's rectangle, whether the window takes the mouse. */
     headSpot: () => c.headSpot(),
+    /** I-256: the soft layer's own state (src/stage/deform/), or null while it was never on. */
+    soft: () => c.figure()?.softState ?? null,
     mouth: () => { const mouth = c.mouth(); return { has: !!mouth, open: mouth?.open ?? 0, speaking: mouth?.isSpeaking ?? false }; },
     light: () => ({ lit: c.lights.lit, distance: c.lights.distance(c.pointer.x, c.pointer.y), at: c.lights.where() }),
     /** A point on her body (her chest), window pixels. */

@@ -14,6 +14,12 @@ export interface PartMixKnobs {
   readonly vowelLeanFull: number;
   readonly smileVowelMax: number;
   readonly puckerVowelMax: number;
+  readonly poutRoundTalk: number;
+  readonly poutRoundMost: number;
+  readonly poutPuffTalk: number;
+  readonly poutNarrowGap: number;
+  readonly poutGapMin: number;
+  readonly poutOpenMost: number;
   readonly flapFloor: number;
   readonly flapPeakGap: number;
   readonly flapGapCeiling: number;
@@ -50,6 +56,30 @@ export const PART_MIX_KNOBS: PartMixKnobs = Object.freeze<PartMixKnobs>({
   // 用户可能怎么说：她撅着嘴说话不像嘟囔，还是"啊"
   // 怎么调：撅着嘴说话时口型最多几成换成"う/お"（1 = 全换；嘴张不开时下面的"最小张开"会自动多给"あ"）
   puckerVowelMax: 1,
+
+  // 用户可能怎么说：她边说边撅嘴看不出来，嘴只是小了一点（或者撅得太过，嘴缩成一个点）
+  // 怎么调：她说话时，撅嘴的"う"（圆而窄的嘴）留几成当底形，口型在上面开合（0.5 = 一半；0 = 全让给口型；1 = 和不说话时一样窄）
+  poutRoundTalk: 0.5,
+
+  // 用户可能怎么说：有的模型（One）边说边撅嘴时嘴缩成一条竖缝
+  // 怎么调：说话时撅嘴最多让嘴圆到多少（撅嘴的形状自己就是"う"的模型，几份加起来也不超过它；0.7 = 七成的"う"）
+  poutRoundMost: 0.7,
+
+  // 用户可能怎么说：她边说边撅嘴时脸颊是平的，不像在生闷气（或者一直鼓着说话，像含着东西）
+  // 怎么调：她说话时，撅嘴带的那点鼓脸留几成（1 = 和不说话时一样；0.6 时正面看只有一两个像素，看不出；0 = 说话就不鼓）；要在「软软的」里开着总开关和鼓脸才有，鼓腮这个动作本身说话时照旧让开
+  poutPuffTalk: 1,
+
+  // 用户可能怎么说：Gene 不说话撅嘴时上下唇叠在一起，嘴成了小小的「8」字
+  // 怎么调：不说话撅嘴时，窄而圆的「う」（撅就是う 的模型，连撅一起）最多让上下唇分开多少（眼到嘴算 1；按这个模型自己的嘴唇量；0.035 = 只收窄、不撑开；越大嘴越容易叠成「8」）
+  poutNarrowGap: 0.035,
+
+  // 用户可能怎么说：Mumi、One 不说话撅嘴时嘴只是一个小点
+  // 怎么调：不说话撅嘴时上下唇至少分开多少（眼到嘴算 1）；不够就补一小份「お」把嘴撑成一张圆的小嘴（0.17 约 12 像素，脸宽 200 的小窗里；0 = 不补）
+  poutGapMin: 0.17,
+
+  // 用户可能怎么说：撅嘴的嘴撑得太大，像在喊「哦」
+  // 怎么调：补的那份「お」权重最多多少（0..1；0 = 不补）
+  poutOpenMost: 0.4,
 
   // 用户可能怎么说：她说话时嘴只是在动，几乎没张开
   // 怎么调：不管带什么表情，说话时嘴张开的程度最少是平时（没表情时）的几成（0.35 = 三成半；按模型自己的嘴量出来的张开算）

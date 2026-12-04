@@ -15,7 +15,7 @@
  * its clock); its head, upper-body and eye additions come out as goals too (`show`), and the layer's other primitives yield while it plays.
  * Pure: no DOM; three.js types only through the mesh it is given as the owner.
  */
-import { composeBrows, type LifeActivity, type LifeRig, type LivelinessLib, type ProceduralLife } from '../../stage';
+import { composeBrows, type LifeActivity, type LifeParameters, type LifeRig, type LivelinessLib, type ProceduralLife } from '../../stage';
 import type { MoodView } from '../../../shared/mood';
 import type { MorphSlot } from '../../../shared/actions';
 import type { Rot } from '../motion/generator';
@@ -80,6 +80,8 @@ export class WindowProceduralLife {
   /** Still showing (on, or fading out). */
   get active(): boolean { return this.life?.active === true; }
   getState() { return this.life?.getState() ?? null; }
+  /** I-269: her parameters now (the head's rhythm reads them), or null before the layer is loaded. */
+  get temper(): Readonly<LifeParameters> | null { return this.life?.tempered ?? null; }
   /** The layer's own JSON readout (canvas data-procedural-life, window-readouts.ts), or null before it is loaded. */
   diagnostics(nowMs: number): string | null { return this.life?.diagnostics(nowMs) ?? null; }
 
@@ -130,17 +132,20 @@ export class WindowProceduralLife {
  * Her procedural life added to the window face's goals (head, upper body, the look, expression slots by max, soft lids). `user`: where
  * pose sensing says you are (cursor units), for her look-at-you moments; without it they look straight ahead, as on the old stage.
  */
-export function withLife(face: WindowFaceFrame, life: WindowLifeOut, user: { x: number; y: number } | null = null): WindowFaceFrame {
+export function withLife(face: WindowFaceFrame, life: WindowLifeOut, user: { x: number; y: number } | null = null, own = 0): WindowFaceFrame {
   if (!life.active) return face;
+  const glance = life.gaze.toUser * (1 - own); // I-269: while she picks where to look herself (head-rhythm.ts), she also picks when to look at you
   const expr = { ...face.expr };
   for (const [slot, value] of Object.entries(life.expr) as [MorphSlot, number][]) expr[slot] = Math.max(expr[slot] ?? 0, value);
   return {
     ...face, expr,
+    // The soft layer's box reads how strongly a surprised face shows, the 惊喜 show's too (it comes through this layer).
+    ...(face.softFace && (life.expr.surprise ?? 0) > face.softFace.surprise ? { softFace: { ...face.softFace, surprise: Math.min(1, life.expr.surprise ?? 0) } } : {}),
     head: { pitch: face.head.pitch + life.head.pitch + life.show.head.pitch, yaw: face.head.yaw + life.head.yaw + life.show.head.yaw,
       roll: face.head.roll + life.head.roll + life.show.head.roll },
     torso: { pitch: face.torso.pitch + life.torso.pitch + life.show.torso.pitch, yaw: face.torso.yaw + life.torso.yaw, roll: face.torso.roll + life.torso.roll + life.show.torso.roll },
     gaze: { ...face.gaze, pull: face.gaze.pull * life.gaze.follow, eyeYaw: face.gaze.eyeYaw + life.show.eyeYaw, eyePitch: face.gaze.eyePitch + life.show.eyePitch,
-      x: face.gaze.x + life.gaze.x + (user?.x ?? 0) * life.gaze.toUser, y: face.gaze.y + life.gaze.y + (user?.y ?? 0) * life.gaze.toUser },
+      x: face.gaze.x + life.gaze.x + (user?.x ?? 0) * glance, y: face.gaze.y + life.gaze.y + (user?.y ?? 0) * glance },
     softLids: Math.max(face.softLids, life.softLids),
   };
 }

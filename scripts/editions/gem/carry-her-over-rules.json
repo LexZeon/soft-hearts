@@ -402,6 +402,7 @@
    "paths": [
     "ui-language-settings.json",
     "physics-settings.json",
+    "deform-settings.json",
     "music-settings.json",
     "single-emoji-settings.json",
     "reactions.json",

@@ -138,7 +138,7 @@ async function fixture(run: (f: {
   service.begin = async (...args) => { const turn = await originalBegin(...args); turns.set(turn.id, turn); return turn; };
   const originalMoodEvent = service.mood.event.bind(service.mood);
   service.mood.event = (...args) => { events.push(args[0].type); return originalMoodEvent(...args); };
-  const emojiSettings = readEmojiSettings({ ...DEFAULT_EMOJI_SETTINGS, enabled: options.emoji === true });
+  const emojiSettings = readEmojiSettings({ ...DEFAULT_EMOJI_SETTINGS, enabled: options.emoji === true, playfulOnly: false });
   const shownEmoji: SingleEmojiCue[] = [];
   let currentEmoji: SingleEmojiCue | null = null;
   // This is an explicit synthetic glyph boundary, not a native-window surrogate.

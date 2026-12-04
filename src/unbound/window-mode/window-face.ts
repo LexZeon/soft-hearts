@@ -39,6 +39,8 @@ import type { HandTargets } from '../arm-reach';
 import { NO_FACE_BLOCKS, type FaceBlocks, type WindowFaceRig } from './window-face-rig';
 import { WindowPinch } from './window-pinch';
 import { dominantExpression } from './mouth-reading-log';
+import { boxFace, facePuff, type BoxFace } from '../../stage';
+import { PART_MIX_KNOBS } from '../../../shared/behaviors/part-mix/knobs';
 import type { MouthReadingWord } from '../../../shared/stage';
 
 export interface WindowFaceEnv {
@@ -81,10 +83,16 @@ export interface WindowFaceFrame {
   /** Batch 3: added to her neck goal (the pinch carrying her head; the sleep pose's droop), and her hips (the pinch, m); absent: none. */
   neck?: Rot;
   pelvis?: { lateral: number; forward: number; vertical: number };
+  /** I-269 (window-head-rhythm.ts): the head's rhythm this frame, the lowest layer of her head: added under everything that holds it; absent: none. */
+  rhythm?: { head: Rot; neck: Rot; torso?: Rot; idle: number };
   /** Batch 3 (row 23 喂食): the snack's mouth and how much it owns the mouth (composed with the speaking mouth, mouth.ts); absent: none. */
   mouth?: { value: number; owner: number } | null;
   /** Batch 3: a pinch (or the sleep body) holds her: her learned idle steps aside as it does for a pat. */
   performing?: boolean;
+  /** What swells her cheeks from this face (the soft layer's puff reads it, read only; src/stage/deform/puff/puff-drive.ts): a pout, a chew, how free her mouth is, what stays of the pout's while she speaks. */
+  puff?: ReturnType<typeof facePuff>;
+  /** What gives her head and chest a little shape (the soft layer's box reads it, read only; src/stage/deform/box/box-drive.ts): her mood's reading, what shows, the stress of her speaking face, a pat. */
+  softFace?: BoxFace;
   /** A beat's hand at her cheek or a V, for the figure's arm reach; null: none (the reach eases back). */
   hands: HandTargets | null;
   gaze: WindowFaceGaze;
@@ -320,7 +328,7 @@ export class WindowFace {
 
     // 说话时的脸: accents on eyes, brows and head; never a mouth shape; they yield to a touch, an adjust, a picked face or head.
     const blushPath: WindowFaceFrame['blushPath'] = !rig || this.blushOff() ? 'none' : this.blushMorph() >= 0 ? 'morph' : this.painted ? 'painted' : 'none';
-    let accent = { smileEyes: 0, browUp: 0, jitome: 0, blush: 0, headX: 0, headZ: 0, eyeWide: 0, lidSoft: 0 };
+    let accent = { smileEyes: 0, browUp: 0, jitome: 0, blush: 0, headX: 0, headZ: 0, eyeWide: 0, lidSoft: 0 }, stress = 0;
     if (this.speech && rig) {
       const face = speechFaceContext(this.speech, view, false)!;
       const ok = (slot: MorphSlot) => { const index = rig.slots[slot]; return index !== undefined && !rig.mouthShapes.includes(index); };
@@ -329,6 +337,7 @@ export class WindowFace {
         speaking: env.voiced, available: { smileEyes: ok('smileEyes'), browUp: ok('browUp'), jitome: !fatigueFace && ok('jitome'), blush: blushPath !== 'none', head: true,
           eyeWide: ok('surprise'), lidSoft: !fatigueFace } });
       accent = { smileEyes: out.smileEyes, browUp: out.browUp, jitome: out.jitome, blush: out.blush, headX: out.headX, headZ: out.headZ, eyeWide: out.eyeWide ?? 0, lidSoft: out.lidSoft ?? 0 };
+      stress = face.stress;
     }
 
     // An expression asked for (「边说边演」): its mouth shapes step aside while she speaks or is about to.
@@ -380,6 +389,10 @@ export class WindowFace {
       } : ZERO_ROT,
       torso: pinch.active ? { pitch: beat.torso.pitch + pinch.torso.pitch, yaw: beat.torso.yaw + pinch.torso.yaw, roll: beat.torso.roll + pinch.torso.roll } : beat.torso,
       hands: beat.hands,
+      // The soft layer's puff: the pout expression's strength (an expression asked for, or a beat's), the chew's, and the closed-mouth shapes' ease for speech.
+      puff: facePuff([shows.face.pout, this.beats.lastFace?.pout ?? 0], fb?.chew ?? undefined, this.expressions.mouthFreeNow, PART_MIX_KNOBS.poutPuffTalk),
+      softFace: boxFace({ share: fb?.share ?? null, sadBrow: fb?.sadness ?? 0, smile: fb?.smile ?? 0, surprise: [shows.face.surprise, this.beats.lastFace?.surprise], laugh: [shows.face.laugh, this.beats.lastFace?.laugh],
+        stress, pat: fb?.patting ? 1 : 0 }),
       neck: pinch.neck, pelvis: pinch.pelvis, performing: pinch.active,
       // 喂食 (row 23): the companion's snack mouth (open as it nears, the "mm" chew after the bite) and its owner weight.
       mouth: cap ? previewMouth(cap, fb && (fb.mouth > 0 || fb.mouthOwner > 0) ? { value: fb.mouth, owner: fb.mouthOwner } : null)

@@ -124,6 +124,15 @@ export class AssistantPanel {
 
   private savePrefs(prefs: Partial<AssistantPrefs>): void { this.run(() => this.ports.setPrefs(prefs)); }
 
+  /** I-264: the home page's box hands its text here. It is sent the way this page's own box sends (same port, same confirmations); while a reply is still coming it only fills the box, so it never cancels what is running. */
+  ask(text: string): void {
+    const wanted = text.trim();
+    if (!wanted) return;
+    if (this.view?.busy) { this.input.value = wanted; this.input.focus({ preventScroll: true }); return; }
+    this.input.value = wanted;
+    this.submit();
+  }
+
   private submit(): void {
     if (this.view?.busy) { this.run(() => this.ports.cancel()); return; }
     const text = this.input.value.trim();

@@ -10,6 +10,7 @@ import path from 'node:path';
 import { createContext, runInContext, type Context } from 'node:vm';
 import { CLAUDE_LAUNCH_GUARD, CLAUDE_LAUNCH_HOOK, launchClaudeOffMain, type ClaudeChild, type ClaudeLaunch, type ClaudeLaunchHook } from '../electron/brain/claude-launch';
 import { claudeArguments } from '../electron/brain/claude';
+const windowsOnly = { skip: process.platform !== 'win32' && 'Windows only: the smoke interposer names agent programs by Windows paths and .exe/.cmd files' };
 
 const { installClaudeInterposer } = await import(new URL('../scripts/lib/smoke-interposer.mjs', import.meta.url).href) as { installClaudeInterposer: Function };
 const isolation = await import(new URL('../scripts/lib/smoke-isolation.mjs', import.meta.url).href);
@@ -55,7 +56,7 @@ const REAL_AGENT_LAUNCHES: [string, string, unknown[]][] = [
   ['Claude Code synchronously', 'execFileSync', ['claude.exe', ['--version']]],
 ];
 
-test('the interposer refuses every real agent a block could start itself, on the main thread and off it, and passes everything else', () => {
+test('the interposer refuses every real agent a block could start itself, on the main thread and off it, and passes everything else', windowsOnly, () => {
   const r = rig();
   for (const [what, name, args] of REAL_AGENT_LAUNCHES) {
     assert.throws(() => r.module[name]!(...args), /refused a Claude Code launch: not through the app's launch hook/, `${what} (${name})`);
@@ -81,7 +82,7 @@ test('the interposer refuses every real agent a block could start itself, on the
   }
 });
 
-test('a stand-in\'s extra program names are refused too', () => {
+test('a stand-in\'s extra program names are refused too', windowsOnly, () => {
   const r = rig({ programs: ['mumi', 'aria.shell'] });
   assert.throws(() => r.module.spawn('D:\\homes\\one\\bin\\mumi.exe', []), /refused/);
   assert.throws(() => r.module.spawn('aria.shell', []), /refused/);

@@ -1,6 +1,15 @@
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { PetInteraction, type PetInteractionEvent, type PetInteractionFeedback, type PetInteractionState } from '../src/mood/PetInteraction';
+import { mkdtemp, rm } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { MoodHost } from '../electron/mood/mood';
+import { TouchBrain } from '../electron/mood/touch/brain';
+import { MoodTouchSession, type LocalMoodInput } from '../src/mood/touch-session';
+import { FixedTouchFeedEffect } from '../shared/behaviors/touch-feed-effect/fake';
+import { deriveDispositions } from '../shared/behaviors/reactions/dispositions';
+import { TOUCH_FACES } from '../shared/behaviors/touch-response/knobs';
 
 class Style {
   [key: string]: unknown;
@@ -50,7 +59,7 @@ class DocumentFixture extends EventTarget {
 }
 interface PointerOptions { x?: number; y?: number; at?: number; pointerId?: number; button?: number; buttons?: number; isPrimary?: boolean; pointerType?: string }
 function fixture(t: TestContext) {
-  let clock = 0, blocked = false, enabled = true;
+  let clock = 0, blocked = false, enabled = true, strengthOf: () => unknown = () => null;
   const view = Object.assign(new EventTarget(), { performance: { now: () => clock } });
   const owner = new DocumentFixture(view), surface = owner.createElement('section'); owner.body.append(surface);
   owner.body.style.setProperty('cursor', 'auto'); surface.style.setProperty('cursor', 'crosshair', 'important');
@@ -63,6 +72,7 @@ function fixture(t: TestContext) {
       ],
     }),
     canInteract: () => enabled,
+    pinchStrength: () => strengthOf() as number | null,
     blocksPoint: () => blocked,
     onState: value => states.push({ ...value }),
     onFeedback: value => feedback.push(structuredClone(value)),
@@ -99,6 +109,7 @@ function fixture(t: TestContext) {
   return {
     input, owner, surface, view, events, feedback, states, cancellations, pointer, drag, ready,
     clock(value: number) { clock = value; }, block(value: boolean) { blocked = value; }, enable(value: boolean) { enabled = value; },
+    strength(read: () => unknown) { strengthOf = read; },
     hand: () => owner.body.children.find(node => node.dataset.petInteractionCursor === 'true'),
   };
 }
@@ -254,4 +265,66 @@ test('dispose releases the native capture, removes its cursor and ignores all la
   f.pointer('pointerdown', { at: 600 }); f.view.dispatchEvent(new Event('blur'));
   assert.equal(f.states.length, count); assert.equal(f.events.length, 0);
   assert.deepEqual(f.surface.captureCalls, [7]);
+});
+
+// ---- I-256 捏脸力度: the soft layer's reading rides on the one release report (the companion window's touch input) -----------------------
+
+test('the release report carries how far the cheek was pulled: cut to 0–1, read once; none, odd or a throwing reader leave the report as it was', t => {
+  const send = (read: () => unknown) => {
+    const f = fixture(t); f.strength(read); f.ready(); f.pointer('pointerup', { x: 110, at: 320 });
+    assert.equal(f.events.length, 1); assertClean(f);
+    return f.events[0];
+  };
+  const asks: string[] = [];
+  const mid = send(() => { asks.push('read'); return 0.55; });
+  assert.equal(mid.type === 'cheek' && mid.strength, 0.55);
+  assert.deepEqual(asks, ['read'], 'read once, at the release');
+  assert.equal((send(() => 4) as { strength?: number }).strength, 1);
+  assert.equal((send(() => -1) as { strength?: number }).strength, 0);
+  for (const bad of [null, undefined, NaN, 'x', {}]) {
+    const event = send(() => bad);
+    assert.ok(!('strength' in event), `${String(bad)}: the old report`);
+    assert.equal(event.type === 'cheek' && event.activeMs, 300);
+  }
+  const thrown = send(() => { throw new Error('layer gone'); });
+  assert.ok(!('strength' in thrown) && thrown.type === 'cheek', 'a reader that throws never blocks the pinch');
+  // A hold with no measured movement ends with no report, so nothing is read.
+  const quiet = fixture(t); let reads = 0; quiet.strength(() => { reads++; return 1; });
+  quiet.pointer('pointermove', { at: 0 }); quiet.pointer('pointerdown', { at: 0 }); quiet.pointer('pointerup', { at: 1000 });
+  assert.equal(quiet.events.length, 0); assert.equal(reads, 0, 'a still hold is no report: no reading');
+});
+
+test('companion window end to end: the pinch\'s report, through the touch session, makes her pick again with the strength; one reward', async t => {
+  for (const [strength, wince] of [[1, true], [null, false], [0, false]] as const) {
+    const directory = await mkdtemp(path.join(os.tmpdir(), 'soft-pinch-window-')); // a fresh profile each time: her saved clock would carry over
+    t.after(() => rm(directory, { recursive: true, force: true }));
+    let at = 10_000;
+    const host = new MoodHost(directory, () => {}, () => at, { touchFeedEffect: new FixedTouchFeedEffect() });
+    await host.load(); host.activate('gene');
+    const brain = new TouchBrain({ mood: () => host, dispositions: () => deriveDispositions(null), clock: () => at, random: () => 0.5, timers: { set: () => 0, clear: () => {} } });
+    host.setTouchPort(brain.moodPort);
+    const session = new MoodTouchSession((input: LocalMoodInput) => { host.interaction({ token: host.get().token, ...input }); });
+    const f = fixture(t); f.strength(() => strength);
+    // The real touch input's pinch; its phase and its one report go to the host as the companion window sends them.
+    f.pointer('pointermove', { at: 0 }); f.pointer('pointerdown', { at: 0 });
+    session.state(f.states.at(-1)!);
+    for (const [x, when] of [[90, 100], [100, 200], [110, 300]] as const) f.pointer('pointermove', { x, at: when, buttons: 1 });
+    // Held: the touch input looks at the pull's strength on its own clock (the fixture's clock for time, the real 100 ms timer for the looks).
+    f.clock(300);
+    await new Promise(resolve => setTimeout(resolve, 250));
+    const steps = f.events.filter(event => event.type === 'cheek-step');
+    assert.deepEqual(steps.map(event => event.type === 'cheek-step' && event.step), strength === 1 ? [2] : [], 'a step told once, only for a strong pull');
+    for (const event of steps) session.event(event); // the host has her pick her face again; the stage's pinch layer reads it from her view
+    const screen = host.get().touchFace?.face;
+    assert.equal(screen === 'wince', wince, `the face on the screen while held: ${screen}`);
+    at = 10_400; f.pointer('pointerup', { x: 110, at: 320 });
+    const reports = f.events.filter(event => event.type === 'cheek');
+    assert.equal(reports.length, 1);
+    session.event(reports[0]);
+    assert.equal(host.get().snapshot.reason, '有效捏脸', 'one reward');
+    const told = brain.chatWords(['pinch']);
+    assert.equal(told.includes(TOUCH_FACES.wince.words), wince, `${strength}: ${told}`);
+    assert.ok(told.includes(TOUCH_FACES[screen!].words), `she is told the face that was on the screen (${screen}): ${told}`);
+    await host.flush();
+  }
 });

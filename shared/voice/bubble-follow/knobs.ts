@@ -23,15 +23,27 @@ export interface BubbleFollowKnobs {
   readonly charMs: number;
   readonly charMsRange: readonly [number, number];
   readonly proofWaitMs: number;
+  readonly paceBaseMs: number;
+  readonly pacePerCharMs: number;
+  readonly paceMinMs: number;
+  readonly paceMaxMs: number;
 }
 
 export const BUBBLE_FOLLOW_KNOBS: BubbleFollowKnobs = Object.freeze<BubbleFollowKnobs>({
   // 用户可能怎么说：气泡还是比声音快／想要像字幕一样一个字一个字出／想回到原来那样字先出来
   // 怎么调：'sentence' = 念到哪一句整句出（默认）；'char' = 这一句里按念的速度一个字一个字出（试验，性能数字见 docs/claude/2026-11-20-bubble-follows-voice.md）；'off' = 回到以前：字先按阅读节奏出来，声音跟在后面
   mode: 'sentence',
-  // 用户可能怎么说：开着朗读时第一句等太久才出来／一直是三个点
-  // 怎么调：第一句的字齐了以后，等它出声最多多少毫秒；过了还没出声就把字全显示出来（声音照常念，只是不再等）
-  firstStallMs: 10_000,
+  // 用户可能怎么说：开着朗读时第一句等太久才出来／一直是三个点／字干等着然后一次全蹦出来
+  // 怎么调：第一句的字齐了以后，等它出声最多多少毫秒；过了还没出声，字就不再等声音，按下面的阅读节奏一句一句出（声音照常念，念到了气泡不倒退）。
+  // 2026-12-01 从 10 秒改成 5 秒，并且不再"一次全出"
+  firstStallMs: 5_000,
+  // 用户可能怎么说：声音慢的时候字出得太快／太慢
+  // 怎么调：声音等不到时字按阅读节奏出：每一句显示以后停多久再显示下一句 = paceBaseMs + 这一句的字数 × pacePerCharMs，夹在 paceMinMs 到 paceMaxMs 之间
+  // （和没开朗读时气泡的阅读节奏是同一条公式：字数 × 70 毫秒 + 250 毫秒，0.65 到 4 秒；那边在 src/brain/reply-presentation.ts）
+  paceBaseMs: 250,
+  pacePerCharMs: 70,
+  paceMinMs: 650,
+  paceMaxMs: 4_000,
   // 用户可能怎么说：念完一句以后下一句卡住不出字
   // 怎么调：一句念完、下一句的字已经有了，等下一句出声最多多少毫秒；过了就把剩下的字全显示出来
   nextStallMs: 4_000,

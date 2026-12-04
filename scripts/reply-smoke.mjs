@@ -1,5 +1,7 @@
 import { _electron as electron } from 'playwright';
 import { createClaudeFixture } from './lib/claude-smoke-fixture.mjs';
+import { openChatPanel } from './lib/control-navigation.mjs';
+import { petControl, closeMoreMenu } from './lib/ui-drive.mjs'; // no-pet-ok: an existing element id or the script variable of the companion window
 import { armSmokeWatchdog, closeElectron } from './lib/electron-cleanup.mjs';
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -170,9 +172,10 @@ async function toolbarHover() {
   assert.equal(await toolbarVisible(), true);
   // A real CDP mouse click gives this ordinary button mouse focus; synthetic
   // element.focus() alone could accidentally select keyboard :focus-visible.
-  await pet.locator('#pet-size-toggle').click();
+  await (await petControl(pet, 'pet-size-toggle')).click(); // I-264: the key is in the 「更多」 panel // no-pet-ok: an existing element id or the script variable of the companion window
   assert.deepEqual(await pet.evaluate(() => ({ pressed: document.getElementById('pet-size-toggle').getAttribute('aria-pressed'), keyboard: document.getElementById('pet-size-toggle').matches(':focus-visible') })), { pressed: 'true', keyboard: false });
   await pet.locator('#pet-window-done').click();
+  await closeMoreMenu(pet); // an open 「更多」 holds the bar up; the checks below are about it leaving // no-pet-ok: an existing element id or the script variable of the companion window
   await pet.evaluate(() => {
     document.body.classList.add('camera-editing');
     document.getElementById('pet-size-toggle').dispatchEvent(new PointerEvent('pointerenter', { pointerId: 1, pointerType: 'mouse' }));
@@ -220,10 +223,11 @@ try {
     pet = instance.windows().find(page => /index\.html(?:\?|$)/.test(page.url()) && new URL(page.url()).searchParams.has('pet'));
     return controls && pet;
   }, 'explicit controls and pet windows');
+  await openChatPanel(controls); // I-264: the control window opens on the home page
   for (const [name, page] of [['controls', controls], ['pet', pet]]) {
     page.setDefaultTimeout(15000);
     page.on('pageerror', error => errors.push(`${name}: ${error.message}`));
-    await page.waitForSelector('#chat-input');
+    await openChatPanel(page); // I-264: the control window opens on the home page
     await page.waitForFunction(() => !!window.desktop?.updatePetReply, undefined, { polling: 100 });
     await page.evaluate(() => {
       window.__replySmokeChatIds = [];

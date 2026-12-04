@@ -32,6 +32,10 @@ export interface WindowPullFigure {
   setPullStance(stance: { compliance: number; pace: number } | null): void;
   setStance(stance: 'both' | 'left' | 'right'): void;
   readonly pullEngaged: boolean;
+  softPress?(view: WindowPullView, x: number, y: number): boolean;
+  softSpanPx?(): number | null;
+  softHand?(view: WindowPullView, x: number, y: number): void;
+  softLetGo?(): void;
 }
 
 /** Her mood as the stage was last told it (the old stage's moodView, the fields the pull reads). */
@@ -113,6 +117,20 @@ export class WindowPull {
 
   /** Held, or still easing back (the stage's pace keeps full while it lasts). */
   get engaged(): boolean { return this.held !== null || this.ports.figure()?.pullEngaged === true; }
+
+  /**
+   * The soft layer's half of a press on her, from the press itself (before it is a pull, or never one): the piece under it goes with the hand
+   * first (src/stage/deform/spot/). The same gates as a pull's start. Looks only. True: it took the press.
+   */
+  softPress(hit: WindowPullHit, x: number, y: number): boolean {
+    const figure = this.ports.figure();
+    if (!figure || !hit || this.issued.get(hit) !== figure || !this.ports.shown() || pullRefusal(this.gates(), hit.group)) return false;
+    return figure.softPress?.(this.ports.view(), x, y) === true;
+  }
+  /** The soft stretch (px) of the press just taken (null: none). */
+  softSpan(): number | null { try { return this.ports.figure()?.softSpanPx?.() ?? null; } catch { return null; } }
+  softHand(x: number, y: number): void { if (Number.isFinite(x + y)) this.ports.figure()?.softHand?.(this.ports.view(), x, y); }
+  softLetGo(): void { this.ports.figure()?.softLetGo?.(); }
 
   /** A new model: whatever was held belonged to the old one (its figure is gone with it). */
   forget(): void { this.held = null; this.issued = new WeakMap(); }

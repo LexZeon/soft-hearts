@@ -66,6 +66,8 @@ export class SoftJelly {
   private touching = false;
   private touchGain = 0;
   private held: { region: number; rest: Vector3 } | null = null;
+  /** Regions another layer has hold of (the soft layer's pinched cheeks): no new kick, no drive; what shows eases out. */
+  private yielded: ReadonlySet<SoftRegion> | null = null;
   /** Scale for the cut detection: the distance between the shoulder joints (model units). */
   private readonly scale: number;
 
@@ -98,10 +100,16 @@ export class SoftJelly {
    */
   press(point: Vector3, into: Vector3): number { return this.pressRegion(this.touch.enabled ? this.regionAt(point) : -1, into); }
 
+  /** One touch is one layer's: these regions are another's while it has hold of them (null: none). */
+  yieldTo(kinds: ReadonlySet<SoftRegion> | null): void {
+    this.yielded = kinds;
+    if (kinds && this.held && kinds.has(this.states[this.held.region].info.kind)) this.held = null;
+  }
+
   /** The same kick on a region known by its index (a pinch knows its cheek), or -1. */
   pressRegion(r: number, into: Vector3): number {
     const s = this.states[r];
-    if (!s || !this.touch.enabled) return -1;
+    if (!s || !this.touch.enabled || this.yielded?.has(s.info.kind)) return -1;
     const knobs = this.knobsOf(s), max = knobs.maxOffset * s.info.radius, omega = 2 * Math.PI * knobs.hz;
     s.v.addScaledVector(v1.copy(into).normalize(), TOUCH_KICK * this.touch.strength * max * omega);
     this.touching = true;
@@ -111,7 +119,7 @@ export class SoftJelly {
   /** Holding: the region's rest point moves by `offset` (world), at most TOUCH_HOLD of its cap; null lets go (it eases back from what shows). */
   hold(region: number, offset: Vector3 | null): void {
     const s = this.states[region];
-    if (!s || !offset || !this.touch.enabled) { this.held = null; return; }
+    if (!s || !offset || !this.touch.enabled || this.yielded?.has(s.info.kind)) { this.held = null; return; }
     const max = this.knobsOf(s).maxOffset * s.info.radius * TOUCH_HOLD * Math.min(1, this.touch.strength);
     this.held = { region, rest: (this.held?.region === region ? this.held.rest : new Vector3()).copy(offset) };
     if (this.held.rest.length() > max) this.held.rest.setLength(max);
@@ -147,10 +155,10 @@ export class SoftJelly {
     let shown = 0;
     this.states.forEach((s, r) => {
       const knobs = this.tuning?.regions[s.info.kind];
-      const enabled = on && !!knobs && knobs.enabled;
+      const enabled = on && !!knobs && knobs.enabled && !this.yielded?.has(s.info.kind);
       if (step > 0) s.fade = Math.min(1, Math.max(0, s.fade + (enabled ? step : -step) / FADE_SECONDS));
       // The body's motion drives the springs only while layer 3 itself is on; a touch alone moves only what was touched.
-      this.drive(s, step, on ? knobs : undefined);
+      this.drive(s, step, on && !this.yielded?.has(s.info.kind) ? knobs : undefined);
       const own = knobs ?? (this.touchGain > 0 ? SOFT_DEFAULTS[s.info.kind] : undefined);
       if (own && step > 0) this.integrate(s, step, own, this.held?.region === r ? this.held.rest : null);
       const max = (own?.maxOffset ?? 0) * s.info.radius, length = s.x.length(), amount = Math.max(this.gain * s.fade, this.touchGain);

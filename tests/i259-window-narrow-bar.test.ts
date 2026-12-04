@@ -4,7 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { ALL_ON, smallWindow } from './helpers/i259-small-window';
+import { smallWindow } from './helpers/i259-small-window';
 import { LOOK_KEYS, MIN_TALK_PX, NarrowBar, SLOT, fitText, planBar, textWidth, type LookKey } from '../src/stage/window-controls/narrow-bar';
 import { NarrowFold } from '../src/stage/window-controls/narrow-fold';
 import { barPlaceholder, mountBottomBar, type BarTexts } from '../src/stage/window-controls/bottom-bar';
@@ -71,7 +71,7 @@ test('the numbers the plan uses are the stylesheet\'s numbers', () => {
   const small = find(panelsCss, /ub-compact \.voice-action-slot \.voice-call-button/), smallSend = find(panelsCss, /ub-compact :is\(#send-chat/);
   assert.equal(sum(Number(small.match(/width:(\d+)px/)![1]), small), SLOT.phoneCompact);
   assert.equal(sum(Number(smallSend.match(/width:(\d+)px/)![1]), smallSend), SLOT.sendCompact);
-  assert.match(panelsCss, new RegExp(`body\\.ub-narrow \\.pet-chat\\.ub-bar\\s*\\{\\s*grid-template-columns:auto minmax\\(${MIN_TALK_PX}px, 1fr\\) auto auto auto`), 'the grid itself keeps the box at its minimum');
+  assert.match(panelsCss, new RegExp(`body\\.pet-mode \\.pet-chat\\.ub-bar\\s*\\{\\s*grid-template-columns:auto minmax\\(${MIN_TALK_PX}px, 1fr\\) auto auto auto`), 'the grid itself keeps the box at its minimum');
 });
 
 test('text width estimate and fitting: a wording is chosen whole, the longest that fits, the shortest when none does', () => {
@@ -105,7 +105,7 @@ test('placeholder: with no room given it is exactly what it was; with a room, a 
 });
 
 test('the bar re-reads its room: a box that gets narrow takes the short wording, and wide again the full one', t => {
-  const w = smallWindow(t, { ...ALL_ON, narrowFold: false });
+  const w = smallWindow(t);
   const input = w.byId('chat-input') as unknown as HTMLTextAreaElement;
   let room = 200;
   const bar = mountBottomBar({ bar: w.byId('chat-form').parent as unknown as HTMLElement, input, form: w.byId('chat-form') as unknown as HTMLElement }, () => texts, null, () => room);
@@ -196,17 +196,16 @@ test('talk bar wired into the page: a narrow window folds the look keys and shor
   assert.equal(input.placeholder, '在这里和她说话', 'and the full words are back');
 });
 
-test('talk bar with the narrow switch off: no class, no moving, the box has no minimum rule', t => {
-  const w = smallWindow(t, { ...ALL_ON, narrowFold: false });
-  assert.equal(w.body.classList.contains('ub-narrow'), false);
+test('talk bar: a window with room moves nothing (no compact class), and every grid rule of this round is under the small window\'s body', t => {
+  const w = smallWindow(t);
   assert.equal(w.byId('chat-form').parent!.classList.contains('ub-compact'), false);
-  assert.ok(!panelsCss.split('}').some(block => /\{/.test(block) && /grid-template-columns/.test(block) && !/body\.ub-narrow/.test(block)), 'every rule of this round is under the class the switch adds');
+  assert.ok(!panelsCss.split('}').some(block => /\{/.test(block) && /grid-template-columns/.test(block) && !/body\.pet-mode/.test(block)), 'every rule of this round is under body.pet-mode');
 });
 
-test('tooltips: the strip\'s tooltip takes the width its words need, and it only does so with the new strip', () => {
+test('tooltips: the strip\'s tooltip takes the width its words need, and it only does so in the small window', () => {
   const rule = panelsCss.split('}').find(block => /\.pet-tooltip\s*\{/.test(block))!;
   assert.ok(rule, 'a rule for the tooltip');
-  assert.match(rule, /body\.ub-sense \.pet-tooltip/, 'with the strip switch off the tooltip is what it was');
+  assert.match(rule, /body\.pet-mode \.pet-tooltip/, 'under the small window\'s body only');
   assert.match(rule, /width:max-content/, 'not squeezed against the window\'s edge');
   assert.match(rule, /max-width:calc\(100vw - 12px\)/, 'and never wider than the window');
 });

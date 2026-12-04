@@ -2,12 +2,12 @@
 // control already uses (applySetting). A value that needs consent takes the user's words (confirm tier, tierFor); a sensitive one
 // (privacy, spending, downloads: settingAlwaysDialog) opens the dialog as well. 撤回 never goes back to a value that needed consent.
 // How each setting reads and what its values mean: ./setting-values.ts.
-import { proactiveTalk } from '../../../../shared/foundation/settings'; // the settings vocabulary (wiring rewrite step 1; was shared/behaviors/inner-rhythm/knobs)
+import { appearancePreference, headRhythmLevel, proactiveTalk } from '../../../../shared/foundation/settings'; // the settings vocabulary (wiring rewrite step 1; was shared/behaviors/inner-rhythm/knobs)
 import { crisisRegionPreference } from '../../../../shared/safety/crisis-lines';
 import { DEFAULT_TTS_CONFIG, validFishMonthlyCap, type TtsConfig } from '../../../../shared/voice';
 import { AGENT_TIER_LABELS, agentSetting, settingAlwaysDialog, settingValueNeedsConsent, validateAgentSettingValue, type AgentSettingId, type AgentSettingSpec, type AgentSettingValue } from '../../../../shared/safety/agent-channel';
 import { isRealerDuration, type RealerDuration } from '../../../../shared/mood';
-import type { ModelPhysicsSettings } from '../../../../shared/stage';
+import { softSettingPatch, type ModelPhysicsSettings } from '../../../../shared/stage';
 import { AgentToolError, type AgentCallContext, type AgentCommitGuard, type AgentToolDefinition } from '../registry';
 import { argsObject, noArgs } from '../validate';
 import type { CommitResult } from './app-bridge';
@@ -89,7 +89,7 @@ export function settingTools(context: ToolContext): AgentToolDefinition<any, any
         if (value === true && !bridge.voiceCall()) throw unavailable('通话没有开始：可能还没有本机语音识别，或者她睡着了；soft hearts 上会有说明。');
         return;
       }
-      case 'click_through': case 'chat_model': case 'voice_rate': case 'voice_mood_influence': case 'voice_first_chunk': case 'pause_talk': case 'proactive_talk': case 'self_look': case 'crisis_region': {
+      case 'click_through': case 'chat_model': case 'voice_rate': case 'voice_mood_influence': case 'voice_first_chunk': case 'pause_talk': case 'proactive_talk': case 'self_look': case 'crisis_region': case 'appearance': case 'head_rhythm': {
         // The settings window's own whole-settings save (the same form fields).
         const current = bridge.settings();
         const next = id === 'click_through' ? { ...current, pet: { ...current.pet, clickThrough: value as boolean } }
@@ -98,6 +98,8 @@ export function settingTools(context: ToolContext): AgentToolDefinition<any, any
           : id === 'voice_first_chunk' ? { ...current, voice: { ...current.voice, firstChunk: value as 'sentence' | 'comma' } }
           : id === 'proactive_talk' ? { ...current, proactiveTalk: proactiveTalk(value) }
           : id === 'self_look' ? { ...current, selfLook: value === true }
+          : id === 'appearance' ? { ...current, appearance: appearancePreference(value) }
+          : id === 'head_rhythm' ? { ...current, headRhythm: headRhythmLevel(value) ?? undefined }
           : id === 'crisis_region' ? { ...current, crisisRegion: crisisRegionPreference(value) }
           : id === 'pause_talk' ? { ...current, voice: { ...current.voice, pauseTalk: value as boolean } }
           : { ...current, voice: { ...current.voice, moodInfluence: value as number } };
@@ -118,6 +120,14 @@ export function settingTools(context: ToolContext): AgentToolDefinition<any, any
         if (!bridge.setPhysics || !physics) throw unavailable('这个版本还不能这样改局部物理。');
         await bridge.setPhysics(id === 'physics_quality' ? { ...physics, quality: value as ModelPhysicsSettings['quality'] }
           : { ...physics, [id === 'physics_hair' ? 'hair' : 'chest']: { ...physics[id === 'physics_hair' ? 'hair' : 'chest'], enabled: value as boolean } }, guard);
+        return;
+      }
+      case 'soft_layer': case 'soft_feel': case 'soft_grab': case 'soft_grab_amount': case 'soft_grab_rebound': case 'soft_puff': case 'soft_puff_amount': case 'soft_spot': case 'soft_spot_amount': case 'soft_spot_rebound': case 'soft_box': case 'soft_box_amount': case 'soft_box_breath': {
+        // 「软软的」 (2026-12-01): the page's own save (the physics call carries a part of the soft layer's settings; the host checks it again).
+        const physics = extras().host?.physics, patch = softSettingPatch(id, value);
+        if (!bridge.setPhysics || !physics) throw unavailable('这个版本还不能这样改软软的。');
+        if (!patch) throw unavailable('这个值软软的不接受。');
+        await bridge.setPhysics({ ...physics, deform: patch as never }, guard);
         return;
       }
       case 'proactive_vision':

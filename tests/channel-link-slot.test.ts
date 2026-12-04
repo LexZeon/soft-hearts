@@ -17,6 +17,7 @@ import { channelLinkFor, genericInstalledClient, installedChannelLink, READ_ONLY
 import { agentServerName, registrationArguments, type ShimLaunch } from '../electron/safety/agent-channel/setup-text';
 import { EDITION, isDevelopmentProfile, parseEdition } from '../shared/foundation/edition.mjs';
 import { skipUnlessClaudeCode, skipUnlessClaudeEdition } from './helpers/edition-skips';
+const windowsOnly = { skip: process.platform !== 'win32' && 'Windows only: the link slot is exercised with Windows paths (C:\\ install and AppData profile)' };
 
 /** I-246 step 4: the product's names come from the edition file (scripts/dev/edition-literals.mjs). */
 const PRODUCT = EDITION.product;
@@ -79,7 +80,7 @@ const SHAPES: { shape: string; slot: () => ChannelLink; writes: boolean }[] = [
 ];
 
 for (const { shape, slot, writes } of SHAPES) {
-  test(`contract, ${shape}: only this one channel is registered, under its own name, and nothing else is touched`, async t => {
+  test(`contract, ${shape}: only this one channel is registered, under its own name, and nothing else is touched`, windowsOnly, async t => {
     // Nothing yet.
     const fresh = await agent(t, { ...OTHERS });
     await slot().link(request(fresh.runner));
@@ -113,7 +114,7 @@ for (const { shape, slot, writes } of SHAPES) {
   });
 }
 
-test('contract, install: at run time it runs only its read-only look and writes no file, whatever it is asked', async t => {
+test('contract, install: at run time it runs only its read-only look and writes no file, whatever it is asked', windowsOnly, async t => {
   const config = path.join(await mkdtemp(path.join(tmpdir(), 'sh-link-config-')), 'agent-config.json');
   t.after(() => rm(path.dirname(config), { recursive: true, force: true }));
   await writeFile(config, JSON.stringify({ mcpServers: {} }));
@@ -137,7 +138,7 @@ test('contract, install: at run time it runs only its read-only look and writes 
   assert.equal(JSON.parse(await readFile(config, 'utf8')).mcpServers[NAME], undefined);
 });
 
-test('install: what it says it saw (the list, or the file when there is no list)', async t => {
+test('install: what it says it saw (the list, or the file when there is no list)', windowsOnly, async t => {
   const there = await agent(t, { ...OTHERS, [NAME]: line(NEW) }), gone = await agent(t, { ...OTHERS });
   const link = installedChannelLink(installClient());
   assert.equal((await link.link(request(there.runner))).state, 'linked');
@@ -197,7 +198,7 @@ function failOnWrite(client: InstalledClient) {
   return { files, runner, tried };
 }
 
-test('clients table: every installed client of this build, and one an edition adds, only looks, whatever it is asked', async t => {
+test('clients table: every installed client of this build, and one an edition adds, only looks, whatever it is asked', windowsOnly, async t => {
   const config = path.join(await mkdtemp(path.join(tmpdir(), 'sh-link-table-')), 'agent-config.json');
   t.after(() => rm(path.dirname(config), { recursive: true, force: true }));
   await writeFile(config, JSON.stringify({ mcpServers: {} }));

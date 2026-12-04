@@ -1,9 +1,8 @@
 // no-pet-ok-file: names the existing element ids and class names of the small window (pet-toolbar, pet-camera-sharing, ...), which keep their old names
 /**
- * I-259 step 0 (docs/claude/2026-11-28-i259-round1.md): every control of the small window's toolbar, registered once. The old toolbar's
- * markup is generated from this table (the look does not change: tests/i259-window-registry.test.ts compares it with the markup the old
- * code wrote by hand), and the new interface's bars and panels (senses strip, 「更多」 panel) are generated from the same rows, so a new
- * control is one row here instead of edits in PetUI.ts and two stylesheets. What a row says:
+ * I-259 step 0 (docs/claude/2026-11-28-i259-round1.md): every control of the small window's toolbar, registered once. The toolbar's
+ * markup and the new interface's bars and panels (senses strip, 「更多」 panel) are all generated from the same rows, so a new
+ * control is one row here instead of edits in PetUI.ts and two stylesheets. (The hand-written old toolbar is gone, docs/claude/2026-11-30-old-window-ui-removed.md.) What a row says:
  *   id / zone / order : the element and where interface B puts it (senses: top right; more: the 「更多」 panel), in which order.
  *   legacyOrder       : its place in the old toolbar (0: not in it).
  *   title / aria      : the hover words and the accessible name (Chinese source text; English is in ui-copy.en.ts or texts.ts, a test checks).
@@ -113,22 +112,17 @@ function buttonMarkup(entry: ControlEntry, inside = '', iconName = entry.icon): 
 // ui-zh-ok: translated by uiMarkup where the window is drawn (renderPet)
 const WINDOW_SIZE = '<output id="pet-window-size" class="pet-window-size" aria-label="当前窗口尺寸"></output>';
 
-/** The old toolbar, generated from the table in the old order: what the hand-written markup in renderPet was. */
-export function legacyToolbarMarkup(): string {
-  return inLegacy().map(entry => buttonMarkup(entry)).join('') + WINDOW_SIZE;
-}
-
-/** Which controls interface B takes out of the old toolbar. */
-export function movedOut(switches: { senseBar: boolean; moreMenu: boolean }): ReadonlySet<string> {
+/** Which controls interface B takes out of the toolbar (the ones that used to be in the old toolbar and now live in the strip or the 「更多」 panel). */
+export function movedOut(): ReadonlySet<string> {
   const ids = new Set<string>();
-  if (switches.senseBar) for (const entry of controlsIn('senses')) if (entry.legacyOrder > 0) ids.add(entry.id);
-  if (switches.moreMenu) for (const entry of controlsIn('more')) if (entry.legacyOrder > 0 && entry.id !== 'pet-toolbar-toggle') ids.add(entry.id);
+  for (const entry of controlsIn('senses')) if (entry.legacyOrder > 0) ids.add(entry.id);
+  for (const entry of controlsIn('more')) if (entry.legacyOrder > 0 && entry.id !== 'pet-toolbar-toggle') ids.add(entry.id);
   return ids;
 }
 
-/** The senses strip: the four senses and 「更多」 (when the 「更多」 panel exists), in order, each ▾ after its control. */
-export function senseBarMarkup(withMore: boolean): string {
-  const rows = controlsIn('senses').filter(entry => withMore || entry.id !== 'ub-more');
+/** The senses strip: the four senses and 「更多」, in order, each ▾ after its control. */
+export function senseBarMarkup(): string {
+  const rows = controlsIn('senses');
   // ui-zh-ok: translated by uiMarkup where the window is drawn (renderPet)
   return `<div id="ub-sense-bar" class="ub-sense-bar" role="group" aria-label="她能感知什么">${rows.map(entry => buttonMarkup(entry)).join('')}</div>`;
 }
@@ -150,10 +144,9 @@ export function morePanelMarkup(): string {
 // ui-zh-ok: translated by uiMarkup where the window is drawn (renderPet)
 export const SENSE_DOTS_MARKUP = '<div id="ub-sense-dots" class="ub-sense-dots" role="group" aria-label="她能感知什么"></div>';
 
-/** What goes inside `#pet-toolbar` for these switches (interface B's pieces added, what it moved out left out). */
-export function toolbarInnerMarkup(switches: { registry: boolean; senseBar: boolean; moreMenu: boolean }): string {
-  if (!switches.registry) return legacyToolbarMarkup();
-  const moved = movedOut(switches);
+/** What goes inside `#pet-toolbar`: the senses strip, then what is left of the old toolbar (the fold key), then the size readout. */
+export function toolbarInnerMarkup(): string {
+  const moved = movedOut();
   const rest = inLegacy().filter(entry => !moved.has(entry.id)).map(entry => buttonMarkup(entry)).join('');
-  return (switches.senseBar ? senseBarMarkup(switches.moreMenu) : '') + rest + WINDOW_SIZE;
+  return senseBarMarkup() + rest + WINDOW_SIZE;
 }

@@ -58,7 +58,18 @@ export interface MouthBase {
   readonly smile: number;
   /** 底形整体有多强（0..1）：口型的幅度按它打折。 */
   readonly strength: number;
+  /**
+   * 2026-12-01 边说边撅嘴：撅嘴的 う 在说话时留着当底形（没有撅嘴、模型没有う：没有这一项，一切照旧）。pout 撅得多满，shown 这一帧う上真有多少
+   *（开口、收口时在缓）。口型不再往う上加，开合在あ上，开多大按 shown 已经张开的算（src/unbound/mouth.ts）。
+   */
+  readonly round?: { readonly pout: number; readonly shown: number };
 }
+
+/** 这个模型的嘴圆起来是什么样（src/unbound/mouth.ts 从她自己的嘴唇量）：撅嘴最多能在う上留多少（再多口型就没地方开合），她的撅嘴形状是不是本身就是う。 */
+/** 这个模型的嘴唇：う、撅、补口的お 各自满权重时让上下唇分开多少（眼到嘴算 1；mouth-gap.ts），撅就是う 吗。 */
+export interface PoutLips { readonly u: number; readonly pucker: number; readonly open: number; readonly openSlot: 'o' | 'a'; readonly puckerIsU: boolean }
+export interface RoundMouth { readonly limit: number; readonly puckerIsU: boolean; /** 不说话撅嘴按它定上限（pout-fit.ts）；量不出来：不改。 */ readonly lips?: PoutLips }
+export const ANY_ROUND_MOUTH: RoundMouth = Object.freeze({ limit: Infinity, puckerIsU: false });
 
 /** 这一帧口型怎么开：幅度系数（说话时永远 ≥ knobs.mouthTalkThrough，从不为 0）和五个元音的分配（和为 1）。 */
 export interface TalkThroughMouth {

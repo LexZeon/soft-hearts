@@ -6,6 +6,7 @@
  * signature here, and the window stage is made to answer for it (it `implements StageSurface`).
  */
 import type { PointerPosition } from '../../shared/stage/desktop-api';
+import type { SoftTry } from '../../shared/stage/deform-page';
 import type { AppSettings, CameraConfig } from '../../shared/foundation/settings';
 import type { StickerCapture } from '../../shared/cards';
 import type { AuthoringPreview } from '../../shared/actions';
@@ -34,17 +35,17 @@ export const STAGE_SURFACE_MEMBERS = [
   'setPointer', 'setUserGaze', 'setSpeaking', 'setSpeechPreparing', 'speechFaceCue', 'setReplyThinking', 'setTyping', 'setBehaviorBlocked',
   'setBodyInputBlocked', 'speechBeat', 'speechBeatsRelease',
   // mood: her face, touch (pat, pinch, feeding), blush and tears, degradation
-  'setMood', 'setMoodContact', 'invalidateMoodScope', 'getMoodDegradation', 'setBlushCalibration', 'getBlushSupport', 'previewBlush',
+  'setMood', 'setMoodContact', 'getPinchStrength', 'invalidateMoodScope', 'getMoodDegradation', 'setBlushCalibration', 'getBlushSupport', 'previewBlush',
   'clearBlushPreview', 'expressionSupport', 'playExpression', 'playReaction', 'setProceduralLife', 'setSleepHabit',
   // pulling her
-  'pullHit', 'pullStart', 'pullTo', 'pullEnd', 'setPullStance', 'pullStillAllowed', 'pullMood',
+  'pullHit', 'pullStart', 'pullTo', 'pullEnd', 'setPullStance', 'pullStillAllowed', 'pullMood', 'softPress', 'softSpan', 'softHand', 'softLetGo',
   // her actions, gestures, rock-paper-scissors, give, hands
   'playHerAction', 'setRps', 'startGive', 'takeGive', 'withdrawGive', 'giveAnchor', 'captureGivePicture', 'handInput', 'startHands',
   'handsCommand', 'handsState', 'handsAnchor', 'handsNear',
   // music
   'setMusicEnabled', 'setMusicSample', 'setMusicSettings', 'getMusicPresence', 'getMusicChoiceLine', 'setListenKindLine', 'rejudgeMusicNow',
   // physics, capabilities, previews and pictures
-  'setPhysicsSettings', 'setModelCapabilities', 'previewCapability', 'previewVisual', 'cancelVisualPreview', 'previewBody',
+  'setPhysicsSettings', 'softTry', 'setModelCapabilities', 'previewCapability', 'previewVisual', 'cancelVisualPreview', 'previewBody',
   'cancelBodyPreview', 'cancelSurprisePreview', 'captureCharacterAvatar', 'captureCharacterStickerReference',
 ] as const;
 
@@ -77,6 +78,8 @@ export interface StageSurface {
   // mood: her face, touch (pat, pinch, feeding), blush and tears, degradation
   setMood(view: MoodView): void;
   setMoodContact(contact: MoodContact): void;
+  /** I-256: how far the held cheek went in the pinch that just ended (0–1), read once for its release report; null: no soft pinch. */
+  getPinchStrength(): number | null;
   invalidateMoodScope(): void;
   getMoodDegradation(): string;
   setBlushCalibration(value: BlushCalibration, modelUrl: string): void;
@@ -96,6 +99,11 @@ export interface StageSurface {
   setPullStance(stance: PullStance | null): void;
   pullStillAllowed(group: StagePullHit['group']): boolean;
   pullMood(): PullMoodReading | null;
+  softPress(hit: StagePullHit, x: number, y: number): void;
+  /** The soft stretch (CSS px) of the press softPress just took, how far the hand goes before the soft piece is at its limit; null: none (pull strength counts only past it). */
+  softSpan(): number | null;
+  softHand(x: number, y: number): void;
+  softLetGo(): void;
   // her actions, gestures, rock-paper-scissors, give, hands
   playHerAction(value: unknown): Promise<void>;
   setRps(view: RpsView | null): void;
@@ -120,6 +128,8 @@ export interface StageSurface {
   rejudgeMusicNow(): boolean;
   // physics, capabilities, previews and pictures
   setPhysicsSettings(settings: ModelPhysicsSettings): void;
+  /** 「软软的」 page's 「试一下」: she does the soft layer's tool by herself once and the host is told (no event, no reward). */
+  softTry(request: SoftTry): void;
   setModelCapabilities(card: ModelCapabilities | null): void;
   previewCapability(id: ModelCapabilityId): boolean;
   previewVisual(view: AuthoringPreview): Promise<boolean>;

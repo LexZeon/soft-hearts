@@ -82,6 +82,7 @@ const NOT_PROFILE_DATA: Readonly<Record<string, string>> = {
   'agent-channel/soft-hearts-task-mcp.mjs': 'packaged MCP shim (resources)', 'scripts/soft-hearts-mcp.mjs': 'the app\'s own script',
   'scripts/soft-hearts-assistant-mcp.mjs': 'the app\'s own script', 'scripts/soft-hearts-task-mcp.mjs': 'the app\'s own script',
   'System32/taskkill.exe': 'Windows system tools', 'release/desktop-development-profile.json': 'workspace release file',
+  'release/desktop-profile.json': 'workspace release file (read only, electron/desktop-channel.ts)',
   '.*.tmp': 'a temporary file in the folder the user chose for her (outside the profile)', '.*.restore.tmp': 'a temporary file in the folder the user chose for her',
   '.staging-*-v*-*': 'component staging (outside)',
   'soft-hearts-wait': 'OS temp folder of a launch waiting for a quitting instance (I-182; its own Chromium data, never the profile)',

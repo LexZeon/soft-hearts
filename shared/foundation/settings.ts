@@ -17,6 +17,19 @@ export type CrisisRegion = typeof CRISIS_REGIONS[number];
 export const CRISIS_REGION_PREFERENCES = ['auto', ...CRISIS_REGIONS] as const;
 export type CrisisRegionPreference = typeof CRISIS_REGION_PREFERENCES[number];
 
+/** I-264 「外观」: the interface's theme; 'system' (the default) follows Windows. Anything else reads as 'system'. */
+export const APPEARANCE_PREFERENCES = ['system', 'light', 'dark'] as const;
+export type AppearancePreference = typeof APPEARANCE_PREFERENCES[number];
+export function appearancePreference(value: unknown): AppearancePreference { return value === 'light' || value === 'dark' ? value : 'system'; }
+
+/** I-269 「待着时头动得多少」: how much her head moves while nothing holds it; 'off' = as before it was added. */
+export const HEAD_RHYTHM_LEVELS = ['off', 'low', 'mid', 'high'] as const;
+export type HeadRhythmLevel = typeof HEAD_RHYTHM_LEVELS[number];
+/** One of the four, or null (not chosen, or anything that is not one of them). */
+export function headRhythmLevel(value: unknown): HeadRhythmLevel | null {
+  return typeof value === 'string' && (HEAD_RHYTHM_LEVELS as readonly string[]).includes(value) ? value as HeadRhythmLevel : null;
+}
+
 /**
  * Claude-only edition. Settings saved with the retired
  * "openai" / "ollama" kinds, or the Codex edition's "codex", load as "claude"
@@ -123,4 +136,11 @@ export interface AppSettings {
    * from the system time zone (shared/safety/crisis-lines.ts guessCrisisRegion).
    */
   crisisRegion?: CrisisRegionPreference;
+  /** I-264 「外观」: 'light' or 'dark'; absent (also in older files) = follow the system. The host sets nativeTheme from it (electron/wiring/theme-wiring.ts). */
+  appearance?: AppearancePreference;
+  /**
+   * I-269 「待着时头动得多少」: in the file only once the user chose; absent: the channel's default (shared/foundation/channel-defaults.ts
+   * headRhythmDefault). What the windows are handed always has it, worked out (electron/foundation/head-rhythm.ts).
+   */
+  headRhythm?: HeadRhythmLevel;
 }

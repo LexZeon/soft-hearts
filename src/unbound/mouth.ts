@@ -20,6 +20,10 @@
  * lean is a blend (mostly あ), a smile cuts the amplitude less than a pout, and a floor keeps the lips parting at least flapFloor of an ordinary
  * flap, measured on the model's own lips (mouth-geometry.ts). The same measurement calibrates each model ("也要防止嘴太小" / "嘴长得太大"): the
  * flap's peak parts the lips about flapPeakGap of her eye-to-mouth distance on every model, never more than flapGapCeiling.
+ *
+ * 2026-12-01 (docs/claude/2026-12-01-pout-talk.md; a pout while she talked could not be seen): a pout holds its う as the base while she speaks
+ * (base.round). Its own parting counts: the flap opens あ in the room the round mouth leaves under flapPeakGap (never less than the floor's
+ * share of a flap), and the ceiling is the two together.
  */
 import type { Mesh, SkinnedMesh } from 'three';
 // Direct, not through src/voice/index.ts: the Unbound window is its own bundle, and the page would pull every voice panel into it.
@@ -32,10 +36,10 @@ import { FLAP_PEAK, TalkEase, flapCalibration, talkThroughMouth, vowelOpenings }
 import { PART_MIX_KNOBS, type PartMixKnobs } from '../../shared/behaviors/part-mix/knobs';
 import type { MouthGapProfile } from '../../shared/behaviors/part-mix/mouth-gap';
 import { mouthGapForMesh } from './mouth-geometry';
-import { VOWELS, type MouthBase, type Vowel, type VowelWeights } from '../../shared/behaviors/part-mix/interface';
+import { ANY_ROUND_MOUTH, VOWELS, type MouthBase, type RoundMouth, type Vowel, type VowelWeights } from '../../shared/behaviors/part-mix/interface';
 
 /** What the flap reads of her face and hands back (the figure, figure.ts): the base shape written this frame, and the talk weight for the next. */
-export interface MouthFace { readonly mouthBase: MouthBase; setMouthTalk(talk: number): void }
+export interface MouthFace { readonly mouthBase: MouthBase; setMouthTalk(talk: number, roundMouth?: RoundMouth): void }
 
 /** The vowel morphs of a mesh by the universal aliases (exact, case-insensitive); -1 for a vowel it lacks. あ also by the companion's old names. */
 export function vowelIndices(dictionary: Record<string, number> | undefined): Record<Vowel, number> {
@@ -84,6 +88,8 @@ export class UnboundMouth {
   private readonly gain: number;
   private readonly gapCap: number;
   private readonly knobs: PartMixKnobs;
+  /** What a pout may hold on this model's う while she speaks: its parting leaves the flap at least flapFloor of flapPeakGap (unmeasured lips: no limit). */
+  readonly roundMouth: RoundMouth;
   private reading: MouthReading = { aa: 0, floored: false, capped: false };
 
   constructor(private readonly influences: number[], private readonly index: number, vowels: Partial<Record<Vowel, number>> = {},
@@ -93,6 +99,12 @@ export class UnboundMouth {
     this.gap = options.gap ?? null;
     const calibration = flapCalibration(this.gap?.fullGap, this.knobs);
     this.gain = calibration.gain; this.gapCap = calibration.gapCap;
+    const roundGap = this.gap ? this.gap.fullGap * this.gap.openness.u : 0;
+    // A pucker that parts the lips like う is a う (a VRoid's is made of it); Gene's own pucker parts nothing.
+    const puckerIsU = (this.gap?.pucker ?? 0) >= 0.5 * (this.gap?.openness.u ?? 1), hasO = this.vowels.o >= 0;
+    // Her lips as the still pout reads them (pout-fit.ts): what う, the pucker and the opener (お, else あ) part, each at full weight.
+    const lips = this.gap && roundGap > 1e-6 ? { u: roundGap, pucker: this.gap.fullGap * (this.gap.pucker ?? 0), open: this.gap.fullGap * (hasO ? this.gap.openness.o : 1), openSlot: hasO ? 'o' as const : 'a' as const, puckerIsU } : undefined;
+    this.roundMouth = roundGap > 1e-6 ? { limit: this.knobs.flapPeakGap * (1 - this.knobs.flapFloor) / roundGap, puckerIsU, lips } : ANY_ROUND_MOUTH;
   }
 
   /** The mouth of a mesh, found by the same names the companion falls back to; null when the model has none. */
@@ -142,18 +154,20 @@ export class UnboundMouth {
     this.value = damp(this.value, mouthTarget(held, this.elapsed, held.mouth ? this.scale.frame(dt, this.value) : 1), 16, dt);
     if (this.value < 0.002) this.value = 0;
     // I-175: lip-sync owns the opening while the held mouth is on (eased); the expression's open mouth gives way to it next frame.
-    face?.setMouthTalk(this.talkEase.frame(dt, held.mouth));
-    const talking = face ? talkThroughMouth(face.mouthBase, vowel => this.vowels[vowel] >= 0, this.knobs, this.gap?.openness ?? null) : null;
+    face?.setMouthTalk(this.talkEase.frame(dt, held.mouth), this.roundMouth);
+    const base = face ? face.mouthBase : null, talking = base ? talkThroughMouth(base, vowel => this.vowels[vowel] >= 0, this.knobs, this.gap?.openness ?? null) : null;
     this.scaleNow = talking ? talking.scale : 1;
     // Calibrated to her own lips; never parting them past the ceiling (relative: how far this vowel mix parts them against あ).
     const relative = talking ? talking.open / talking.scale : 1;
     let speaking = this.value * this.scaleNow * this.gain, capped = false;
+    const round = base?.round ? this.roundGap(base.round.shown) : 0; // what a held pout already parts the lips (0: none, every number below as before)
+    if (round > 0) speaking *= this.besideRound(round, relative);
     if (this.gap && Number.isFinite(this.gapCap)) {
-      const cap = this.gapCap / (this.gap.fullGap * Math.max(relative, 1e-3));
+      const cap = Math.max(0, this.gapCap - round) / (this.gap.fullGap * Math.max(relative, 1e-3));
       if (speaking > cap) { speaking = cap; capped = true; }
     }
     speaking = Math.min(1, speaking);
-    this.reading = { aa: speaking * relative, floored: !!talking?.floored && this.value > 0.002, capped };
+    this.reading = { aa: speaking * relative + (speaking > 0 && this.gap ? round / this.gap.fullGap : 0), floored: !!talking?.floored && this.value > 0.002, capped };
     this.shown = compose ? compose(speaking) : speaking;
     if (this.shown < 0.002) { this.shown = 0; this.shares.a = this.shares.i = this.shares.u = this.shares.e = this.shares.o = 0; return; }
     // A snack at her mouth opens あ (the companion's feeding mouth); otherwise the shares the base leans to.
@@ -166,6 +180,13 @@ export class UnboundMouth {
       if (!this.saved.some(entry => entry.index === index)) this.saved.push({ index, value: before });
       this.influences[index] = Math.max(before, value);
     }
+  }
+  /** How far a pout that holds `weight` of う parts the lips (face units). */
+  private roundGap(weight: number): number { return this.gap ? this.gap.fullGap * this.gap.openness.u * weight : 0; }
+  /** How much of the flap fits beside a round mouth that already parts the lips by `gap`: its peak lands on flapPeakGap with it, never under the floor's share. */
+  private besideRound(gap: number, relative: number): number {
+    const peak = FLAP_PEAK * this.gain * this.scaleNow * relative * this.gap!.fullGap;
+    return peak > 1e-6 ? Math.min(1, Math.max(this.knobs.flapFloor, (this.knobs.flapPeakGap - gap) / peak)) : 1;
   }
   /** What the mouth showed on her last frame (the speaking mouth, or composed with a snack), all vowels together. */
   get shownOpen(): number { return this.shown; }

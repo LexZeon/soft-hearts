@@ -121,6 +121,9 @@ export function motionBlocks(clips: { pose: AnimationClip | null; gesture: Anima
   return { ...face, chatGesture, manualPose: Boolean(pose) && !reviewedDefault, manualGesture: Boolean(gesture), dynamicPose: !reviewedDefault && chatGesture };
 }
 
+/** I-269: a picked motion really holds her head. The bundled default stand moves it a hair too, and is not a pick (the rule her own motions use, window-motions.ts manualHead). */
+export const headPicked = (blocks: Pick<MotionBlocks, 'head' | 'manualPose' | 'manualGesture'>): boolean => blocks.head && (blocks.manualPose || blocks.manualGesture);
+
 /** Batch 5 (row 38): what of the 惊喜 / 害羞 show this model can show, from its face slots and the parts the stage has. */
 export function showCapabilitiesOf(rig: WindowFaceRig | null, parts: { head: boolean; upperBody: boolean; eyes: boolean; blush: boolean }) {
   const slots = rig?.slots, has = (value: number | undefined) => typeof value === 'number' && value >= 0;

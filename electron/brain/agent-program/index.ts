@@ -15,7 +15,7 @@ import { EDITION_AGENT_PROGRAMS } from '../edition-blocks';
 import { agentProgramEnvironment, discoverAgentProgram, type AgentProgramFound, type AgentProgramPlace, type DiscoverProgramOptions } from './discover';
 
 export { commandShellLine, needsCommandShell } from './command-shell';
-export { agentProgramEnvironment, discoverAgentProgram, placePaths, type AgentProgramFound, type AgentProgramPlace, type DiscoverProgramOptions } from './discover';
+export { agentProgramEnvironment, discoverAgentProgram, placePaths, withProgramFolders, type AgentProgramFound, type AgentProgramPlace, type DiscoverProgramOptions } from './discover';
 
 /** One agent's program: where it is, what environment it runs in, and the gate each run passes. Every field but `agent` is optional. */
 export interface AgentProgramEntry {

@@ -3,6 +3,7 @@ import { minimizedAway } from '../../shared/foundation/step-away';
 import {CompletedPrefixProof, type CompletedPrefixBody} from '../voice';
 import { PET_TOPMOST_LEVEL } from '../stage';
 import path from 'node:path';
+import { headFromLips } from '../../shared/stage';
 import type { ReplyAnchor, ReplyBounds, ReplyLayout, ReplySide } from './reply-layout';
 import { ReplyPlacementKeeper } from './reply-keeper';
 import { ReplyLifetime } from './reply-lifetime';
@@ -77,6 +78,13 @@ export class PetReplyWindow {
     if (planned) bounds.push({ ...planned });
     if (this.window && !this.window.isDestroyed() && this.window.isVisible()) bounds.push(this.window.getBounds());
     return bounds;
+  }
+  /** 2026-11-30: her head on the screen (DIP), from where her page last said her lips are; null while she or it is not in sight (the standalone emoji). */
+  headOnScreen(): { x: number; y: number; r: number } | null {
+    const { x, y, visible, radius } = this.anchor;
+    if (this.disposed || !visible || !radius || this.owner.isDestroyed() || !this.owner.isVisible() || this.owner.isMinimized()) return null;
+    const owner = this.owner.getBounds(), head = headFromLips({ x, y, radius });
+    return { ...head, x: owner.x + head.x, y: owner.y + head.y };
   }
   private readonly presentation = new ReplyPresentation();
   private lastConfirmed: ConfirmedPresentation | null = null;
@@ -156,6 +164,7 @@ export class PetReplyWindow {
     const patch = validateReplyUpdate(value);
     if (this.disposed) return;
     if (patch.anchor) this.anchor = { ...patch.anchor };
+    if (patch.anchor && Object.keys(patch).length === 1 && !this.hasContent()) { this.emojiLayoutListener?.(); return; } // 2026-11-30: no bubble on screen: only where her head is
     if (patch.state === 'hidden') { this.clear(); return; }
     if (patch.state === 'waiting') { this.cancelNextPresentation(); if (!this.waiting) this.keeper.release(); }
     const wasFaded = this.interactionOpacity <= 0;
