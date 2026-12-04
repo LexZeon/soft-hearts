@@ -118,7 +118,7 @@ export { speakerOf, visitorContent } from './visitor-turn';
 export { DANCE_TIERS, PAUSE_STUCK_KINDS, WATCH_OFF_WHYS, WATCH_CHANGE_EVENTS, WATCH_LOST_WHYS, WATCH_NOT_RESUMED_WHYS, SENSES_JOURNAL_TYPES, buildSensesJournalEntry, describeSensesJournalEntry, sensesJournalReason } from './journal-entries';
 export type { JournalDanceTier, PauseStuckKind, WatchOffWhy, WatchChangeEvent, WatchLostWhy, WatchNotResumedWhy, SensesJournalInput } from './journal-entries';
 // I-190: the sense source menus (what each offers, the choice) and the device lists both windows read (docs/claude/2026-11-22-i190-source-pickers.md).
-export { FOLLOW_DEFAULT, SOURCE_KINDS, SOURCE_TEXT, chooseSource, deviceMenu, parseScreenSourceId, promote, screenMenu, screenSourceKind, systemAudioMenu } from './source-picker';
+export { FOLLOW_DEFAULT, SOURCE_KINDS, SOURCE_TEXT, chooseSource, deviceMenu, lostWindowToast, parseScreenSourceId, promote, screenMenu, screenSourceKind, systemAudioMenu } from './source-picker';
 export type { ScreenSourceEntry, ScreenSourceMenuView, ScreenSourceView, SourceChoicePorts, SourceItem, SourceKind, SourceMenuModel } from './source-picker';
 export { DeviceSources } from './device-sources';
 export type { DeviceSourcePorts } from './device-sources';

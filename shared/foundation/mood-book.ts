@@ -37,3 +37,12 @@ export function moodBookDeltaText(delta: Partial<MoodValues>): string {
   return MOOD_CHANNELS.filter(channel => typeof delta[channel] === 'number' && delta[channel] !== 0)
     .map(channel => `${channel}${delta[channel]! > 0 ? '+' : ''}${delta[channel]}`).join(' ');
 }
+
+/** I-265: the emoji the mood-book haiku may have picked, with its word (the standalone emoji's catalogue, shared/stage/single-emoji.ts; a test keeps the two the same). */
+export const MOOD_BOOK_EMOJI_WORDS = Object.freeze({ smile: '微笑', laugh: '开心', sparkle: '期待', heart: '爱心', wave: '招手', thinking: '思考', surprise: '惊讶', concern: '担心',
+  sad: '难过', upset: '生气', relief: '安心', sleepy: '困倦' } as const);
+export type MoodBookEmoji = keyof typeof MOOD_BOOK_EMOJI_WORDS;
+/** I-266: what haiku said when it was asked whether the exchange is playful; only its yes let the emoji out. */
+export const MOOD_BOOK_PLAYFUL = ['yes', 'no', 'no-answer'] as const;
+export type MoodBookPlayful = (typeof MOOD_BOOK_PLAYFUL)[number];
+export const isMoodBookEmoji = (value: unknown): value is MoodBookEmoji => typeof value === 'string' && Object.hasOwn(MOOD_BOOK_EMOJI_WORDS, value);

@@ -12,11 +12,12 @@ import {
   profileFolder, shortcutName, windowsName,
 } from '../scripts/lib/app-identity.mjs';
 import { PROFILE_FOLDER } from '../electron/profile';
+import { skipUnlessClaudeEdition } from './helpers/edition-skips';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const read = (file: string) => readFileSync(path.join(root, file), 'utf8');
 
-test('every name of this edition differs from the Codex edition, also under Windows name rules', () => {
+test('every name of this edition differs from the Codex edition, also under Windows name rules', { skip: skipUnlessClaudeEdition() }, () => {
   const ours = [PACKAGE_NAME, PRODUCT_NAME, APP_ID, EXECUTABLE_NAME, STABLE_PROFILE_FOLDER, DEVELOPMENT_PROFILE_FOLDER,
     ...Object.values(SHORTCUT_NAMES), ...Object.values(APP_USER_MODEL_IDS)].map(windowsName);
   const codex = [CODEX_EDITION.packageName, CODEX_EDITION.productName, CODEX_EDITION.appId, CODEX_EDITION.executableName,
@@ -31,7 +32,7 @@ test('every name of this edition differs from the Codex edition, also under Wind
   assert.throws(() => shortcutName('delivered' as never), /Unknown desktop channel/);
 });
 
-test('executable matching is exact and never selects soft hearts.exe', () => {
+test('executable matching is exact and never selects soft hearts.exe', { skip: skipUnlessClaudeEdition() }, () => {
   for (const file of ['C:\\x\\soft hearts next.exe', 'C:/x/SOFT HEARTS NEXT.EXE', 'soft hearts next.exe. ', '/tmp/a/soft hearts next.exe'])
     assert.ok(isOwnExecutable(file), file);
   for (const file of ['C:\\x\\soft hearts.exe', 'soft hearts.exe', 'SOFT HEARTS.EXE', 'soft hearts next.exe.lnk', 'soft hearts nextx.exe',
@@ -63,16 +64,26 @@ test('the Codex profile folder is refused anywhere on a path, the two own profil
     assert.equal(assertNotCodexProfile(directory), directory);
 });
 
+test('the Claude edition keeps its stable profile folder', { skip: skipUnlessClaudeEdition() }, () => {
+  // The user's settings live in this folder; the rename must never move them.
+  assert.equal(STABLE_PROFILE_FOLDER, 'soft-hearts-claude');
+});
+
+// Every edition (I-246 fourth shared batch): the names come from the edition file, so an edition branch changes its identity copies
+// (node scripts/lib/edition-copies.mjs --write), never this test.
 test('package metadata, the default profile and the PowerShell spellings agree with the identity module', () => {
   const pkg = JSON.parse(read('package.json'));
   assert.equal(pkg.name, PACKAGE_NAME);
   assert.equal(pkg.build.appId, APP_ID);
   assert.equal(pkg.build.productName, PRODUCT_NAME);
   assert.ok(pkg.build.artifactName.startsWith(PACKAGE_NAME + '-'));
-  // The user's settings live in this folder; the rename must never move them.
   assert.equal(PROFILE_FOLDER, STABLE_PROFILE_FOLDER);
-  assert.equal(STABLE_PROFILE_FOLDER, 'soft-hearts-claude');
-  assert.ok(read('electron/desktop-entry.ts').includes(`'${STABLE_PROFILE_FOLDER}'`));
+  // start-latest.ps1 and refresh-desktop-shortcuts.ps1 are identity copies too (scripts/lib/edition-copy-lines.json).
+  assert.ok(read('scripts/start-latest.ps1').includes(`'${STABLE_PROFILE_FOLDER}')).TrimEnd`), 'start-latest names this edition\'s stable profile');
+  assert.ok(read('scripts/refresh-desktop-shortcuts.ps1').includes(`-ne '${EXECUTABLE_NAME}'`), 'refresh-desktop-shortcuts names this edition\'s executable');
+  // The packaged entry takes the folder from this module (which reads the edition file), so it cannot drift from profile.ts.
+  assert.ok(read('electron/desktop-entry.ts').includes("defaultProfile: path.join(app.getPath('appData'), STABLE_PROFILE_FOLDER)"));
+  assert.ok(read('electron/desktop-entry.ts').includes("import { PRODUCT_NAME, STABLE_PROFILE_FOLDER } from '../scripts/lib/app-identity.mjs';"));
   assert.ok(read('scripts/setup.ps1').includes(`$package.name -ne '${PACKAGE_NAME}'`));
   assert.ok(read('scripts/start-latest.ps1').includes(`-Filter "Name = '${EXECUTABLE_NAME}'"`));
   // PowerShell 5.1 reads these ASCII files in the ANSI code page, so they spell the Chinese names with char codes.

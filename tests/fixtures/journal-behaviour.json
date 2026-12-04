@@ -187,8 +187,12 @@
    "chime-in",
    "claude-stream-kind",
    "close-beat",
+   "emoji",
    "claude-env-dropped",
-   "setting-deferred"
+   "setting-deferred",
+   "turn-usage",
+   "agent-history",
+   "chat-model-switched"
   ],
   "JOURNAL_VERSION": 1,
   "LONGING_LEVELS": [
@@ -416,6 +420,20 @@
    },
    "characterId": {
     "values": []
+   }
+  },
+  "agent-history": {
+   "agent": {
+    "values": []
+   },
+   "characterId": {
+    "values": []
+   },
+   "outcome": {
+    "values": [
+     "left",
+     "unsure"
+    ]
    }
   },
   "agent-words": {
@@ -682,6 +700,28 @@
     ]
    }
   },
+  "chat-model-switched": {
+   "agent": {
+    "values": []
+   },
+   "characterId": {
+    "values": []
+   },
+   "from": {
+    "values": []
+   },
+   "to": {
+    "values": []
+   },
+   "why": {
+    "values": [
+     "back",
+     "quota",
+     "rate",
+     "unavailable"
+    ]
+   }
+  },
   "chime-in": {
    "characterId": {
     "values": []
@@ -919,6 +959,71 @@
     "values": [
      false,
      true
+    ]
+   }
+  },
+  "emoji": {
+   "by": {
+    "values": [
+     "preview",
+     "reply"
+    ]
+   },
+   "characterId": {
+    "values": []
+   },
+   "emoji": {
+    "values": [
+     "concern",
+     "heart",
+     "laugh",
+     "relief",
+     "sad",
+     "sleepy",
+     "smile",
+     "sparkle",
+     "surprise",
+     "thinking",
+     "upset",
+     "wave"
+    ]
+   },
+   "ms": {
+    "values": []
+   },
+   "outcome": {
+    "values": [
+     "missed",
+     "shown"
+    ]
+   },
+   "way": {
+    "values": [
+     "opened",
+     "ready",
+     "rebuilt"
+    ]
+   },
+   "where": {
+    "values": [
+     "full",
+     "small"
+    ]
+   },
+   "why": {
+    "values": [
+     "context",
+     "hidden",
+     "late",
+     "missed",
+     "no-place",
+     "off",
+     "page",
+     "paint",
+     "quiet",
+     "replaced",
+     "taken-back",
+     "window"
     ]
    }
   },
@@ -1434,6 +1539,7 @@
      "changed",
      "created",
      "mentioned",
+     "own",
      "refused",
      "restored",
      "trashed"
@@ -1451,8 +1557,23 @@
    "characterId": {
     "values": []
    },
+   "days": {
+    "values": []
+   },
    "name": {
     "values": []
+   },
+   "own": {
+    "values": [
+     "allow-off",
+     "allow-on",
+     "asked",
+     "created",
+     "failed",
+     "no",
+     "revoked",
+     "yes"
+    ]
    },
    "userFile": {
     "values": [
@@ -1506,10 +1627,36 @@
      "wink"
     ]
    },
+   "how": {
+    "values": [
+     "dropped",
+     "timeout",
+     "waited",
+     "with-show"
+    ]
+   },
    "waited": {
     "values": [
      false,
      true
+    ]
+   },
+   "waitedMs": {
+    "values": []
+   },
+   "why": {
+    "values": [
+     "adjusting",
+     "face",
+     "game",
+     "hidden",
+     "manual",
+     "music",
+     "other",
+     "previous",
+     "show",
+     "speaking",
+     "touched"
     ]
    }
   },
@@ -1784,6 +1931,8 @@
      "goodnight",
      "her-alarm",
      "late-night",
+     "own-folder",
+     "own-folder-reply",
      "posture",
      "reminder",
      "screen",
@@ -1859,6 +2008,22 @@
    "delta": {
     "values": []
    },
+   "emoji": {
+    "values": [
+     "concern",
+     "heart",
+     "laugh",
+     "relief",
+     "sad",
+     "sleepy",
+     "smile",
+     "sparkle",
+     "surprise",
+     "thinking",
+     "upset",
+     "wave"
+    ]
+   },
    "ms": {
     "values": []
    },
@@ -1872,6 +2037,13 @@
      "judged",
      "superseded",
      "unusable"
+    ]
+   },
+   "playful": {
+    "values": [
+     "no",
+     "no-answer",
+     "yes"
     ]
    },
    "turn": {
@@ -2931,6 +3103,7 @@
    "id": {
     "values": [
      "always_on_top",
+     "appearance",
      "breath",
      "chat_model",
      "click_through",
@@ -2941,6 +3114,8 @@
      "feed_recognition",
      "follow_mouse",
      "fps",
+     "head_rhythm",
+     "her_own_time_quota",
      "local_asr",
      "mood_judge",
      "music_always_dance",
@@ -2960,6 +3135,19 @@
      "recycle_bin_days",
      "self_look",
      "slow_warm_up",
+     "soft_box",
+     "soft_box_amount",
+     "soft_box_breath",
+     "soft_feel",
+     "soft_grab",
+     "soft_grab_amount",
+     "soft_grab_rebound",
+     "soft_layer",
+     "soft_puff",
+     "soft_puff_amount",
+     "soft_spot",
+     "soft_spot_amount",
+     "soft_spot_rebound",
      "ui_language",
      "unbound_default_place",
      "user_activity",
@@ -2986,7 +3174,11 @@
    "via": {
     "values": [
      "agent",
-     "chat"
+     "chat",
+     "recover",
+     "reset",
+     "settings",
+     "tray"
     ]
    }
   },
@@ -3262,6 +3454,38 @@
     "values": []
    },
    "day": {
+    "values": []
+   }
+  },
+  "turn-usage": {
+   "cacheReadTokens": {
+    "values": []
+   },
+   "cacheWriteTokens": {
+    "values": []
+   },
+   "call": {
+    "values": [
+     "chat",
+     "small"
+    ]
+   },
+   "characterId": {
+    "values": []
+   },
+   "costUsd": {
+    "values": []
+   },
+   "inputTokens": {
+    "values": []
+   },
+   "known": {
+    "values": [
+     false,
+     true
+    ]
+   },
+   "outputTokens": {
     "values": []
    }
   },
@@ -5190,6 +5414,27 @@
      "by": "her"
     },
     "output": "{\"v\":1,\"at\":1794865327123,\"time\":\"2026-11-16T21:42:07.123Z\",\"type\":\"her-folder\",\"characterId\":\"akiko-1\",\"action\":\"mentioned\",\"by\":\"her\",\"reason\":\"她的文件夹还没开，她顺口提了一次\"}\n21:42 ‹她的文件夹还没开，她顺口提了一次›\nreads back"
+   },
+   {
+    "input": {
+     "type": "her-folder",
+     "characterId": "akiko-1",
+     "action": "own",
+     "by": "her",
+     "own": "asked",
+     "days": 2
+    },
+    "output": "{\"v\":1,\"at\":1794865327123,\"time\":\"2026-11-16T21:42:07.123Z\",\"type\":\"her-folder\",\"characterId\":\"akiko-1\",\"action\":\"own\",\"by\":\"her\",\"own\":\"asked\",\"days\":2,\"reason\":\"她开口向你要一个自己的文件夹\"}\n21:42 ‹‹她开口向你要一个自己的文件夹›（相处 2 天）›\nreads back"
+   },
+   {
+    "input": {
+     "type": "her-folder",
+     "characterId": "akiko-1",
+     "action": "own",
+     "by": "user",
+     "own": "revoked"
+    },
+    "output": "{\"v\":1,\"at\":1794865327123,\"time\":\"2026-11-16T21:42:07.123Z\",\"type\":\"her-folder\",\"characterId\":\"akiko-1\",\"action\":\"own\",\"by\":\"user\",\"own\":\"revoked\",\"reason\":\"你收回了她自己的文件夹\"}\n21:42 ‹你收回了她自己的文件夹›\nreads back"
    }
   ],
   "upcoming": [
@@ -6397,6 +6642,36 @@
     "output": "{\"v\":1,\"at\":1794865327123,\"time\":\"2026-11-16T21:42:07.123Z\",\"type\":\"close-beat\",\"characterId\":null,\"kind\":\"kiss\",\"outcome\":\"not-played\",\"why\":\"pulled-away\",\"reason\":\"她回复里写的亲亲，没亲成\"}\n21:42 ‹‹她回复里写的亲亲，没亲成›：‹你用力把她拉开了››\nreads back"
    }
   ],
+  "emoji": [
+   {
+    "input": {
+     "type": "emoji",
+     "characterId": "akiko-1",
+     "emoji": "heart",
+     "by": "reply",
+     "where": "small",
+     "outcome": "shown",
+     "why": null,
+     "way": "opened",
+     "ms": 312.4
+    },
+    "output": "{\"v\":1,\"at\":1794865327123,\"time\":\"2026-11-16T21:42:07.123Z\",\"type\":\"emoji\",\"characterId\":\"akiko-1\",\"emoji\":\"heart\",\"by\":\"reply\",\"where\":\"small\",\"ms\":312,\"outcome\":\"shown\",\"why\":null,\"way\":\"opened\",\"reason\":\"她发的表情显示了\"}\n21:42 ‹‹她发的表情显示了›：‹爱心›（‹小窗›‹，›‹先打开小窗才画出来›‹，›‹312 毫秒›）›\nreads back"
+   },
+   {
+    "input": {
+     "type": "emoji",
+     "characterId": null,
+     "emoji": "laugh",
+     "by": "preview",
+     "where": "full",
+     "outcome": "missed",
+     "why": "paint",
+     "way": null,
+     "ms": 2600
+    },
+    "output": "{\"v\":1,\"at\":1794865327123,\"time\":\"2026-11-16T21:42:07.123Z\",\"type\":\"emoji\",\"characterId\":null,\"emoji\":\"laugh\",\"by\":\"preview\",\"where\":\"full\",\"ms\":2600,\"outcome\":\"missed\",\"why\":\"paint\",\"way\":null,\"reason\":\"你预览的表情没有显示\"}\n21:42 ‹‹你预览的表情没有显示›：‹开心›（‹全屏›‹，›‹表情没有及时画出来›‹，›‹2600 毫秒›）›\nreads back"
+   }
+  ],
   "claude-env-dropped": [
    {
     "input": {
@@ -6440,536 +6715,661 @@
     },
     "output": "{\"v\":1,\"at\":1794865327123,\"time\":\"2026-11-16T21:42:07.123Z\",\"type\":\"setting-deferred\",\"characterId\":null,\"what\":\"sight-off\",\"during\":\"speaking\",\"reason\":\"一项设置的改动等她说完才生效，没有打断她\"}\n21:42 ‹‹一项设置的改动等她说完才生效，没有打断她›（‹关掉了看›，‹她正在朗读›）›\nreads back"
    }
+  ],
+  "turn-usage": [
+   {
+    "input": {
+     "type": "turn-usage",
+     "characterId": "akiko-1",
+     "call": "chat",
+     "known": true,
+     "inputTokens": 6,
+     "outputTokens": 120,
+     "cacheWriteTokens": 0,
+     "cacheReadTokens": 18400,
+     "costUsd": 0.0123
+    },
+    "output": "{\"v\":1,\"at\":1794865327123,\"time\":\"2026-11-16T21:42:07.123Z\",\"type\":\"turn-usage\",\"characterId\":\"akiko-1\",\"call\":\"chat\",\"known\":true,\"inputTokens\":6,\"outputTokens\":120,\"cacheWriteTokens\":0,\"cacheReadTokens\":18400,\"costUsd\":0.0123,\"reason\":\"她的一轮聊天用了多少（只记数字）\"}\n21:42 ‹‹她的一轮聊天用了多少（只记数字）›：‹输入 6 · 输出 120 · 写缓存 0 · 读缓存 18400›‹ · 约 0.0123 美元››\nreads back"
+   },
+   {
+    "input": {
+     "type": "turn-usage",
+     "characterId": null,
+     "call": "small",
+     "known": true,
+     "inputTokens": 900,
+     "outputTokens": 14
+    },
+    "output": "{\"v\":1,\"at\":1794865327123,\"time\":\"2026-11-16T21:42:07.123Z\",\"type\":\"turn-usage\",\"characterId\":null,\"call\":\"small\",\"known\":true,\"inputTokens\":900,\"outputTokens\":14,\"reason\":\"一次小调用用了多少（只记数字）\"}\n21:42 ‹‹一次小调用用了多少（只记数字）›：‹输入 900 · 输出 14 · 写缓存 - · 读缓存 -››\nreads back"
+   },
+   {
+    "input": {
+     "type": "turn-usage",
+     "characterId": "akiko-1",
+     "call": "chat",
+     "known": false
+    },
+    "output": "{\"v\":1,\"at\":1794865327123,\"time\":\"2026-11-16T21:42:07.123Z\",\"type\":\"turn-usage\",\"characterId\":\"akiko-1\",\"call\":\"chat\",\"known\":false,\"reason\":\"她的一轮聊天用了多少（只记数字）\"}\n21:42 ‹‹她的一轮聊天用了多少（只记数字）›：‹不知道（这一轮没有正常结束，或对方没报）››\nreads back"
+   },
+   {
+    "input": {
+     "type": "turn-usage",
+     "characterId": null,
+     "call": "small",
+     "known": false,
+     "inputTokens": 0
+    },
+    "output": "{\"v\":1,\"at\":1794865327123,\"time\":\"2026-11-16T21:42:07.123Z\",\"type\":\"turn-usage\",\"characterId\":null,\"call\":\"small\",\"known\":false,\"reason\":\"一次小调用用了多少（只记数字）\"}\n21:42 ‹‹一次小调用用了多少（只记数字）›：‹不知道（这一轮没有正常结束，或对方没报）››\nreads back"
+   }
+  ],
+  "agent-history": [
+   {
+    "input": {
+     "type": "agent-history",
+     "characterId": "akiko-1",
+     "agent": "antigravity",
+     "outcome": "left"
+    },
+    "output": "{\"v\":1,\"at\":1794865327123,\"time\":\"2026-11-16T21:42:07.123Z\",\"type\":\"agent-history\",\"characterId\":\"akiko-1\",\"agent\":\"antigravity\",\"outcome\":\"left\",\"reason\":\"她的聊天可能还留在你自己的 agent 的会话历史里：软件删了几次都没删掉\"}\n21:42 ‹‹她的聊天可能还留在你自己的 agent 的会话历史里：软件删了几次都没删掉›（antigravity）›\nreads back"
+   },
+   {
+    "input": {
+     "type": "agent-history",
+     "characterId": null,
+     "agent": "antigravity",
+     "outcome": "unsure"
+    },
+    "output": "{\"v\":1,\"at\":1794865327123,\"time\":\"2026-11-16T21:42:07.123Z\",\"type\":\"agent-history\",\"characterId\":null,\"agent\":\"antigravity\",\"outcome\":\"unsure\",\"reason\":\"她的聊天可能还留在你自己的 agent 的会话历史里：软件认不准是不是她的，没有删\"}\n21:42 ‹‹她的聊天可能还留在你自己的 agent 的会话历史里：软件认不准是不是她的，没有删›（antigravity）›\nreads back"
+   }
+  ],
+  "chat-model-switched": [
+   {
+    "input": {
+     "type": "chat-model-switched",
+     "characterId": "akiko-1",
+     "agent": "codex",
+     "from": "gpt-6-astra",
+     "to": "gpt-6.1-sol",
+     "why": "quota"
+    },
+    "output": "{\"v\":1,\"at\":1794865327123,\"time\":\"2026-11-16T21:42:07.123Z\",\"type\":\"chat-model-switched\",\"characterId\":\"akiko-1\",\"agent\":\"codex\",\"from\":\"gpt-6-astra\",\"to\":\"gpt-6.1-sol\",\"why\":\"quota\",\"reason\":\"聊天型号自己换了（只记型号名和原因）\"}\n21:42 ‹‹聊天型号自己换了（只记型号名和原因）›：‹codex：gpt-6-astra → gpt-6.1-sol（‹原来的型号用量到了上限›）››\nreads back"
+   },
+   {
+    "input": {
+     "type": "chat-model-switched",
+     "characterId": null,
+     "agent": "antigravity",
+     "from": "gemini-4-pro",
+     "to": "gemini-4-hydrogen-low",
+     "why": "unavailable"
+    },
+    "output": "{\"v\":1,\"at\":1794865327123,\"time\":\"2026-11-16T21:42:07.123Z\",\"type\":\"chat-model-switched\",\"characterId\":null,\"agent\":\"antigravity\",\"from\":\"gemini-4-pro\",\"to\":\"gemini-4-hydrogen-low\",\"why\":\"unavailable\",\"reason\":\"聊天型号自己换了（只记型号名和原因）\"}\n21:42 ‹‹聊天型号自己换了（只记型号名和原因）›：‹antigravity：gemini-4-pro → gemini-4-hydrogen-low（‹账号用不了原来的型号›）››\nreads back"
+   },
+   {
+    "input": {
+     "type": "chat-model-switched",
+     "characterId": "akiko-1",
+     "agent": "codex",
+     "from": "gpt-6.1-sol",
+     "to": "gpt-6-astra",
+     "why": "back"
+    },
+    "output": "{\"v\":1,\"at\":1794865327123,\"time\":\"2026-11-16T21:42:07.123Z\",\"type\":\"chat-model-switched\",\"characterId\":\"akiko-1\",\"agent\":\"codex\",\"from\":\"gpt-6.1-sol\",\"to\":\"gpt-6-astra\",\"why\":\"back\",\"reason\":\"聊天型号自己换了（只记型号名和原因）\"}\n21:42 ‹‹聊天型号自己换了（只记型号名和原因）›：‹codex：gpt-6.1-sol → gpt-6-astra（‹原来的型号又能用了，换回来›）››\nreads back"
+   }
   ]
  },
  "sweep": {
   "mood-event": {
-   "cases": 3072,
+   "cases": 3084,
    "accepted": 1470,
    "threw": 0,
-   "sha256": "aa2ab4bc822b8081468814caab9c895b6bd884849c71de627576e05dabb03cfe"
+   "sha256": "b4ddbd8f2656a5c8be4710f38b29feff46946121e5bc04328db4dd46761f2213"
   },
   "mood-label": {
-   "cases": 342,
+   "cases": 346,
    "accepted": 39,
    "threw": 0,
-   "sha256": "0d8025da7d84144da8cee2725bd3e32f7b20d1a527ff991f41838e11679bf8de"
+   "sha256": "39b48e2d2fdfd22f44132de7d00a36c35e0297c43f25b628618d9a6aac0814f5"
   },
   "boredom": {
-   "cases": 406,
+   "cases": 410,
    "accepted": 182,
    "threw": 0,
-   "sha256": "f0e6122740758c2f3f56d7f82b49b924beaaf9fda3e61e41686c6163908283a3"
+   "sha256": "4e8230c88695794c0334a5846e62bd6726366d6f0aee198bac4855734d6e5a66"
   },
   "longing": {
-   "cases": 406,
+   "cases": 410,
    "accepted": 182,
    "threw": 0,
-   "sha256": "380d2909bbfaa36541a8d95dad4add1fbcb8cce09f410fdbd83aaf198c40ef5e"
+   "sha256": "e756aa814739a1c49afb374ed85d4853fae9019453dc3eb5fcfd66a581c05aad"
   },
   "inner-loop": {
-   "cases": 642,
+   "cases": 646,
    "accepted": 266,
    "threw": 0,
-   "sha256": "30fcfc89940aa53452f122b16cbfdeb583a0e5f475d6e207779b206db1a08bfb"
+   "sha256": "6d4281db83c505a540789bc653115052549002b05b2ac527eeca193fbda73fca"
   },
   "her-life": {
-   "cases": 964,
+   "cases": 972,
    "accepted": 362,
    "threw": 0,
-   "sha256": "3ff540c168232e14f85b62da5909bd98aefbccdec2539f9d24c03eb3fb967b38"
+   "sha256": "48502ff778bd0748f288150d4cdec2ce1613832635e812b572d42713d7d35b31"
   },
   "her-need": {
-   "cases": 1270,
+   "cases": 1278,
    "accepted": 672,
    "threw": 0,
-   "sha256": "815bab8500e300ced9007aa1fce5b0d54b7379e18fbb75bf65272185dfd5b3ed"
+   "sha256": "4e78e69e1a4662226eb311967cc57770d9afe115b244a1493c05abe27e42c1f0"
   },
   "user-state": {
-   "cases": 323,
+   "cases": 327,
    "accepted": 62,
    "threw": 0,
-   "sha256": "712a4c0947243a7ae5644c0e940106322c7b4a4b4459f15f859a1bb05c55a5df"
+   "sha256": "605a6f0acc5a9ee892d334c490562b6de37299d57c32076de75161e9f2da0959"
   },
   "relationship": {
-   "cases": 562,
+   "cases": 566,
    "accepted": 223,
    "threw": 0,
-   "sha256": "146f8ef20185c7c7957f08b9e5f76fbacc6e956c4f510ff772d6465e64ac13bb"
+   "sha256": "74352c6d464be2a147eaf25d6850d361fb60c7e4ccf47a00f98aade70b4b9cd7"
   },
   "music": {
-   "cases": 638,
+   "cases": 646,
    "accepted": 190,
    "threw": 0,
-   "sha256": "504254ee3653549898459e919fc9d0c61fd6e7e92aa9531459eb74b33316ccaa"
+   "sha256": "4553de8a4fb56d0b9b2271af4e080171d8ed0e0e8d7498f08e2cf97133d7dfb1"
   },
   "rps": {
-   "cases": 2832,
+   "cases": 2844,
    "accepted": 2159,
    "threw": 0,
-   "sha256": "c8cc13953bdf5e87bb5bee0a1d775ccf1f6ff0cf786632ffa32758703a569ee1"
+   "sha256": "5549469bd99d5eab601e1e17e22e68787befe20707398a8228f2726c15f4cfb8"
   },
   "sleep": {
-   "cases": 324,
+   "cases": 328,
    "accepted": 24,
    "threw": 0,
-   "sha256": "604346aae69a58c64b233c0e3b492b732a904ee0e6f215f6f2488bf9fff6b0be"
+   "sha256": "bb927cb40b95ae4212e4b18dd49efecf92e80b6abd8d9c07dda5f72d7f88dfa8"
   },
   "app": {
-   "cases": 4320,
+   "cases": 4340,
    "accepted": 3218,
    "threw": 0,
-   "sha256": "5df35330bd1cbcd43ccaa0326ad2b683b6d1e42c3c372b4a4c0b8964499a4fe4"
+   "sha256": "d18f52d0ff3a2e485dc1aea3f55a5526042cd56d39c771dcfd81696b15c05245"
   },
   "setting": {
-   "cases": 2252,
-   "accepted": 1024,
+   "cases": 2412,
+   "accepted": 1168,
    "threw": 0,
-   "sha256": "78ea67f7894f84a49fef40c4e21094a9e2a25ba0d9a07134d519be11f1c97f95"
+   "sha256": "9303888613c373b352ebc454c5608cdc7d766a3a2e98bb2019d8fbaede5bd606"
   },
   "character": {
-   "cases": 650,
+   "cases": 658,
    "accepted": 201,
    "threw": 0,
-   "sha256": "e9332013669d769c43105f9c781ab8994070b46f103aeff3556aab6703c1f6e9"
+   "sha256": "920e550f9b04e6760e4cf86d6b22b40eef7adbdb2f8d7239f416931ae229377a"
   },
   "journal": {
-   "cases": 484,
+   "cases": 492,
    "accepted": 164,
    "threw": 0,
-   "sha256": "749cfbc53d3e06d9430aa35ae04c31e44e735706d94e29a0a69ce9a95632a790"
+   "sha256": "41810f045145de1844bcf94b88172a8e7abb4e1bf424d9848c4c5a087b52191a"
   },
   "truncated": {
-   "cases": 240,
+   "cases": 244,
    "accepted": 78,
    "threw": 0,
-   "sha256": "208d73df592a74a8ee65dfe024af205bc1b633322ae8180d99b4a72bdebdd245"
+   "sha256": "5e10db7837deee45ac9dbc9516c315830e9df099006dd93401e0ad66482f54c2"
   },
   "reply-rhythm": {
-   "cases": 1278,
+   "cases": 1286,
    "accepted": 242,
    "threw": 0,
-   "sha256": "f5da03f1de794bd2c8dbdca6937951dbf159d8556a439e91e3f59779a5db5c79"
+   "sha256": "c6cc833a445f43d61c12c379c7b99d537f142553509eca2a58d2faba38da632d"
   },
   "motion": {
-   "cases": 4040,
+   "cases": 4060,
    "accepted": 1646,
    "threw": 0,
-   "sha256": "0df4f3710d174934bede265e85a0555f44b2bdcbb2209d031aa9b9d56ad31314"
+   "sha256": "e8b8906768f708152cb7fea374e01ecb4086a9f6bea60f8aa60f2e6baf17188e"
   },
   "speech": {
-   "cases": 1272,
+   "cases": 1280,
    "accepted": 794,
    "threw": 0,
-   "sha256": "b6e3c1ce2b45fa0eb145690bafa30d96c4eec68d176647f167c97a864580888f"
+   "sha256": "ae43f3da0b5bfb0c58dcc61ede9c9d7975f32fa2b36bc7e2ec00d67a54808de4"
   },
   "voice-input": {
-   "cases": 481,
+   "cases": 485,
    "accepted": 243,
    "threw": 0,
-   "sha256": "64ad47dc753edf29f1d462a0fb24c243ab174be1b84c8292e28c23043f055ccd"
+   "sha256": "c9a1b6122dcf4b70cc69bca0f647f0d4c64b2683e9499e3278c605f95b53a094"
   },
   "pose": {
-   "cases": 1630,
+   "cases": 1650,
    "accepted": 110,
    "threw": 0,
-   "sha256": "dd43786ef1f4e56653b5eafba0e00f361e1fd46bcb1e525892c09529716fa123"
+   "sha256": "9cf7494a4cd461f44b0265b2752e9c748c1d974f007d6c8ba045e68ee967f30d"
   },
   "audio-reading": {
-   "cases": 405,
+   "cases": 409,
    "accepted": 167,
    "threw": 0,
-   "sha256": "00142d424caf29c8d72a5f48204b5513998ef0c017b58e19b46ee5c6cca8c48a"
+   "sha256": "4f1cff5bee0dd2e3e75df7703ce11ecd85c66f38e5b47b349c0a0c370418cc8f"
   },
   "feed": {
-   "cases": 820,
+   "cases": 828,
    "accepted": 78,
    "threw": 0,
-   "sha256": "31a257af4ab4969272583f9f1a1a0fe312fd29923ad07240e84ed9fa6534b383"
+   "sha256": "2cb056984e9820d70d58b265372a4be0b9fe85561d79e38ca3b174b617492762"
   },
   "agent-words": {
-   "cases": 2708,
-   "accepted": 1156,
+   "cases": 2788,
+   "accepted": 1220,
    "threw": 0,
-   "sha256": "12bca9954dc4db87c81f664d2e6a2efc38381e5bf6b613421cb15c9ac1ec4ee5"
+   "sha256": "f9ee8cca881e556e4066346a26a487b35b9013b457159450d00c39d0ddbf69f2"
   },
   "mood-judge": {
-   "cases": 1560,
+   "cases": 1568,
    "accepted": 452,
    "threw": 0,
-   "sha256": "632c88aa9b1cf3e22ed8852009b1652b1bd714212721f2fd3b9c530b7200f93d"
+   "sha256": "ee5cff6610617c61b290796a34400cf813963b10940e2e27cd5328c32cd7a2e6"
   },
   "first-char": {
-   "cases": 5175,
+   "cases": 5187,
    "accepted": 4335,
    "threw": 0,
-   "sha256": "6d3d12f5a21f2f7aa7a76c5d2d83b33410657c71a25c7ff1f6224b639b79cf30"
+   "sha256": "148b6f96c65c4e44d6a758cb4722011bdf72746e36c4506de8df210023242b35"
   },
   "listen-tally": {
-   "cases": 620,
+   "cases": 624,
    "accepted": 253,
    "threw": 0,
-   "sha256": "6a0b06d75d7b33ce89f0c9397b7edf5bcef79edbd49d33924306e0eaa8661c64"
+   "sha256": "1cec04070f15bda14da5a175f0a1ef5fce83c53c2f3b2a466119d0f5e4812d8e"
   },
   "watch-tally": {
-   "cases": 1228,
+   "cases": 1232,
    "accepted": 522,
    "threw": 0,
-   "sha256": "a5795f53df708ab9029abf19426014a172a8f0904c3e24f5caa45deaf8028e73"
+   "sha256": "b6a3a95f378fc024b69f71dc4cf90c3a762d37c083f98b9b2f3199ab4d773364"
   },
   "pause-stuck": {
-   "cases": 245,
+   "cases": 249,
    "accepted": 82,
    "threw": 0,
-   "sha256": "cbe2c71abd23b55cb7cde7601918493f47fa1947f24339f020cf702b7f3d6f6a"
+   "sha256": "601e9c259584443e926acd6d93b98a0155a60cb5b55eef7aa841eda059b5833b"
   },
   "watch-off": {
-   "cases": 267,
+   "cases": 271,
    "accepted": 84,
    "threw": 0,
-   "sha256": "e5eea66235b28e86f9f9389c098c870e583a62851ec5986afd38556cea2682cc"
+   "sha256": "d858159d2d263583c20d1146c7b83e778a1816d2aa201c6c23563bb85b5d7549"
   },
   "watch-change": {
-   "cases": 1696,
+   "cases": 1712,
    "accepted": 401,
    "threw": 0,
-   "sha256": "e77e891556f1af3209956856218fc9a767a6dcc6ac4ee12567565231e581ba7b"
+   "sha256": "443df2eb169ce8aacdc7977aee1fcf0661aa78e19a8b7874a40636f87ade4eef"
   },
   "reading-time": {
-   "cases": 5265,
+   "cases": 5285,
    "accepted": 3406,
    "threw": 0,
-   "sha256": "0e158f871cac752375c73ddd899eaec677417d3a75761c7da79da930e4677368"
+   "sha256": "9f7598ec747f1a6cc42484270d9f94c1e56458fbae4a9beda05c40c6d7ca0035"
   },
   "voice-time": {
-   "cases": 555,
+   "cases": 559,
    "accepted": 317,
    "threw": 0,
-   "sha256": "ca232ff64217606da47c7e722fd4256d6e087c835c2a4d5fe81a612ccdf4c76d"
+   "sha256": "549a827b3c40b4d63311e2995a661dd17ed7309a3e531a79aac99864c06342e9"
   },
   "voice-capture": {
-   "cases": 932,
+   "cases": 936,
    "accepted": 434,
    "threw": 0,
-   "sha256": "c08532d8791ad66338a90423749ae1ee09f8b4f79645fb3b0bbdaca8e384257f"
+   "sha256": "db010acf53751425ea5e047974c7b1d89ac6109cbc98fdfb6e844a77170f6bb0"
   },
   "voice-call": {
-   "cases": 35189,
+   "cases": 35233,
    "accepted": 32616,
    "threw": 0,
-   "sha256": "d5bbde0d10daa71fa7f4e1b51b6a01fe95f7be697fe6d1d007c8ff745e012e38"
+   "sha256": "7264c61fa2623f5e2a83f29c7eef8f2b0496c7ed9f1de693e1c2420d6f545695"
   },
   "blush": {
-   "cases": 3528,
+   "cases": 3544,
    "accepted": 1637,
    "threw": 0,
-   "sha256": "f4f3a6ed0affd1c5e5684948670f5b55e79d954c66c773a928a49d1dc0184f4b"
+   "sha256": "bf71b96b8c8bc96c98d251270bccfd823a5ad14b58c23ea1a4018844367bc9ba"
   },
   "her-gesture": {
-   "cases": 820,
-   "accepted": 330,
+   "cases": 1354,
+   "accepted": 856,
    "threw": 0,
-   "sha256": "5e79b170834ea633878840970d8af3409238de0faafa1af96d6222be30e18ff2"
+   "sha256": "5451d003432d91623981e8c45fd51468afa1c317936c4ef233ec3c37fd71d6e7"
   },
   "fatigue-phase": {
-   "cases": 708,
+   "cases": 712,
    "accepted": 225,
    "threw": 0,
-   "sha256": "48cf7d39bbfd90f5c77dfc8c2f1d05f47be4854f165caa7107cd1e852b40966a"
+   "sha256": "ad89bfe5d786dd545af91cabf0e78681a992d3c334fbadff7171686fe0b03c5c"
   },
   "topmost-fix": {
-   "cases": 398,
+   "cases": 402,
    "accepted": 123,
    "threw": 0,
-   "sha256": "2d2cc4cc347e8969ba404afb29e6593204c2cef7c50a259d7b18b7b173c1ea4b"
+   "sha256": "5f6bcab27866349c3be928e679b7b59f6af0d7d86f510a926a6a35f2aaa01284"
   },
   "launch-time": {
-   "cases": 244,
+   "cases": 248,
    "accepted": 114,
    "threw": 0,
-   "sha256": "2aa1a04697f9a7230d791bd6590e99af2b90f66829c0755a4fc85dc8ccb1641a"
+   "sha256": "0743bb6c61a42d5befc3737372b0e3128ae7d1c97a343d527d1ac36d6e293122"
   },
   "draft-filter": {
-   "cases": 1398,
+   "cases": 1406,
    "accepted": 844,
    "threw": 0,
-   "sha256": "94afee61e9b543d8ed61f4bc956148db57f70a1004f64e0ff45ab5a872a5c2f9"
+   "sha256": "f8d40f20c577cfebbde1e425d9272c177e7e99d50efd2fc6dcfc37934cdb2d9f"
   },
   "reaction": {
-   "cases": 1818,
+   "cases": 1830,
    "accepted": 219,
    "threw": 0,
-   "sha256": "4b1c3971ff6b488825757ec66623bead522a00e2bbcaedfaf08fd5961b623bfc"
+   "sha256": "e528726d5da092aaab6871147225dd3c7d1c7b71bd82ded4ec4ac6a7feaddc89"
   },
   "reply-check": {
-   "cases": 2184,
+   "cases": 2196,
    "accepted": 990,
    "threw": 0,
-   "sha256": "69b2371d88cc3312b70459d4af2379cee653d916d0edbe3c7b148280e41dd922"
+   "sha256": "0ace17165f608cfa7a41cef2ddb77c906b72870cb7f6612f4bc6bc38b75d9750"
   },
   "music-verdict": {
-   "cases": 1294,
+   "cases": 1302,
    "accepted": 408,
    "threw": 0,
-   "sha256": "265675bd6d0cc2f28caebbf457c267e13de6d0da02bb6f98cd04f742b4526625"
+   "sha256": "197f952d122c469801a51af4a780662ddbda20a2a032273e0228acde9cb29a12"
   },
   "her-folder": {
-   "cases": 2700,
-   "accepted": 1397,
+   "cases": 5040,
+   "accepted": 2995,
    "threw": 0,
-   "sha256": "a2d50925733bb5ed29c5f850b747fc4d1e1d581d13870bd44fa5d8c25b57545a"
+   "sha256": "d33a8e62b4bb287f2c7cba40b7d981b5ec015948ec2205645de5ffade6ae076c"
   },
   "upcoming": {
-   "cases": 796,
+   "cases": 804,
    "accepted": 242,
    "threw": 0,
-   "sha256": "1dfe8e43ee2f20ea8f7e758acb8ea073bbd8517d8e22280dbdc29dbab5797cf1"
+   "sha256": "b46601c16b4d9d81574546137e395842fef9e28d6840858d9b95b1e4c2bc4506"
   },
   "special-day": {
-   "cases": 800,
+   "cases": 808,
    "accepted": 178,
    "threw": 0,
-   "sha256": "89726ada3ef4506358a9f73eeb5b0dacef56126a68461d3687a0882adcde2f56"
+   "sha256": "45e0477292b64b72fd8e8f427e6b24e6520768b1ac3b6d00992e97ada5022160"
   },
   "claude-link": {
-   "cases": 2912,
+   "cases": 2928,
    "accepted": 1638,
    "threw": 0,
-   "sha256": "a6ecb6bad90aa470c6126bba1835a1e0766aa356cea39d1bd13a902a2e272ea8"
+   "sha256": "0fedd2ac467d38e078b96ce70ba44fef4f154130ae48d607bbffbb75b55e4db9"
   },
   "speech-cue": {
-   "cases": 2136,
+   "cases": 2160,
    "accepted": 130,
    "threw": 0,
-   "sha256": "109adf082908262f512c384b8cce9d261ae73e2c26a1a9c83444bea4f00ef7fc"
+   "sha256": "a23b1f1d59251af81c451c096096e66b9eed49c8f4646fd2e6d90951fb61ef37"
   },
   "presence-look": {
-   "cases": 496,
+   "cases": 504,
    "accepted": 170,
    "threw": 0,
-   "sha256": "8646e2c2dfbb31859eaafc32cf1d1c6f37939cf50043a48b370d6b9990194152"
+   "sha256": "e66c3d4d663285ab045ef7671775f6567006fb7847e47b70e49758fe16baec9f"
   },
   "camera-look": {
-   "cases": 2992,
+   "cases": 3008,
    "accepted": 409,
    "threw": 0,
-   "sha256": "2fa8c0f5867cf0569caca7e228160dc8508a63f1c4c10a4d819f6b9d9cf58fb0"
+   "sha256": "6aa24dce2917d653fc00103dec25734b871cd1757d0fb1235ac6ee63d361df57"
   },
   "see-and-say": {
-   "cases": 2697,
+   "cases": 2709,
    "accepted": 1201,
    "threw": 0,
-   "sha256": "0940048cd196c2ea6a6a87d3afe526d8914511001c9303162622f6f97979840d"
+   "sha256": "3fbc982e1f5142c6020a59dbebca9a3cc3e11184d03903f88e3ed890496d3aba"
   },
   "give": {
-   "cases": 1328,
+   "cases": 1368,
    "accepted": 72,
    "threw": 0,
-   "sha256": "27733ffc3cbc112c1621dc1bb71229ba7837dd0885bb74949db6452a9f6ee21b"
+   "sha256": "9f5fb6c80acb9ebd3da4c19c56016c0a2082d897cbc4d8e6b20ede708996c023"
   },
   "gaze": {
-   "cases": 1038,
+   "cases": 1050,
    "accepted": 254,
    "threw": 0,
-   "sha256": "63598cc5e5c8f01649266f3b80019b711b26cf3bbd14bc53383f2fc35809786a"
+   "sha256": "d63a7765af8ed21427f9980a05a0b0d0942c877e10b67b9d12b8ad5abf5b6c98"
   },
   "face-check": {
-   "cases": 1088,
+   "cases": 1096,
    "accepted": 364,
    "threw": 0,
-   "sha256": "301351f27c984701f48e5b5f4cb1833b977b9b32f594d26e349baf1a2b389379"
+   "sha256": "d7044089fd039ef45382e2a63fdcc43754f71395b2c03537c9b2390bb04d9472"
   },
   "face-score": {
-   "cases": 2646,
+   "cases": 2658,
    "accepted": 1303,
    "threw": 0,
-   "sha256": "98d58f06f463393f5cf6f47be2061a4272f78dd880e66f4affe7e3eee9ab866e"
+   "sha256": "62922ccc76d65d86dc5666670c462d3238250925221d7da68a503ef39a5c7390"
   },
   "hands": {
-   "cases": 1014,
+   "cases": 1022,
    "accepted": 65,
    "threw": 0,
-   "sha256": "18bdc9856a478d40d750095e0a6be2d024e4323802c1ad403d6141d94ce8a8d7"
+   "sha256": "6d7ee9eaba6be124cf63ce761efae48cd81efa1d01fab80626fd59d88004e93f"
   },
   "period-review": {
-   "cases": 322,
+   "cases": 326,
    "accepted": 84,
    "threw": 0,
-   "sha256": "0f520952bcf0f77958c796d02b49fa289fcfb78fb21b55a3e52d2ce06d9af9c2"
+   "sha256": "8de22e1bfaf41f4e585339dbd37d109b7d9f583fa13125532415aff59d99a807"
   },
   "self-look": {
-   "cases": 500,
+   "cases": 504,
    "accepted": 107,
    "threw": 0,
-   "sha256": "e68f19824ecc811dbc62d3b9b0608549539a48d2b90e2f3002313212345bffc9"
+   "sha256": "74876fadbd419eeb4c58f660d6d36ed0d7ec07311e6f67045a9b7079d9578702"
   },
   "look-turn": {
-   "cases": 1275,
+   "cases": 1287,
    "accepted": 274,
    "threw": 0,
-   "sha256": "4ce3744d6a233a2f3c2bfa2dc1ce037248970c97cba2f05274d41fff88fb2020"
+   "sha256": "d5c4274fe64b314d0702e81f9ad0f251d950d90af8b88081434bf53d6f6e0aa8"
   },
   "initiative": {
-   "cases": 1512,
+   "cases": 1524,
    "accepted": 77,
    "threw": 0,
-   "sha256": "f47d59189dc3e9cbb67c9d98e148ce3053c6e2557b94a4fbda2d974df81ff309"
+   "sha256": "27150b5124f2eacd9cf92aa44c3ab402c64b9991501ff4b97eba7108893321b2"
   },
   "moment": {
-   "cases": 2124,
-   "accepted": 260,
+   "cases": 2148,
+   "accepted": 268,
    "threw": 0,
-   "sha256": "d79e5a58a2861c31142c80b84080c2a1b0ea881db809420565d4b043f80632f3"
+   "sha256": "9a969e468c4287eeca692185623efcd1cf913c123bc5523dbe9987d9f00d967e"
   },
   "mood-book": {
-   "cases": 4465,
-   "accepted": 1732,
+   "cases": 5320,
+   "accepted": 1800,
    "threw": 0,
-   "sha256": "a0f00f6eafc2e074a6a6b1d58bbf4ee8688a9062a43c0f611172d739b7ecadd5"
+   "sha256": "e5379e14e5fadc4cd123cda39b069e8dcd586092095fe98a516633730e326e16"
   },
   "touch": {
-   "cases": 2436,
+   "cases": 2448,
    "accepted": 264,
    "threw": 0,
-   "sha256": "cbdd9c25447554535a7f43a4cf3e50af06dadd713ec0d67e1e6cf06034e28ea7"
+   "sha256": "f3107917a14088f31cd4a72d5bf4826a15d226c2465cb8d8fe4ea904377ffd73"
   },
   "mood-snapshot": {
-   "cases": 1758,
+   "cases": 1766,
    "accepted": 712,
    "threw": 0,
-   "sha256": "afaab997e2df7e989ec5e01ff1054c4d4e8f11309bc8e0486325d929bb3106de"
+   "sha256": "11d32123697ee85e30c82ebb65b088827db6ae4e81d3f223344f009242cc7226"
   },
   "part-off": {
-   "cases": 1176,
+   "cases": 1188,
    "accepted": 231,
    "threw": 0,
-   "sha256": "2f058b9abf0d89649efcd83c337ebe365d995aaba9311fad80cbdee4bf0ff9bf"
+   "sha256": "cd8933267cbf368b7fe26eeb9c29fb606875bf579b436199c690e6d293fd076b"
   },
   "noticed": {
-   "cases": 814,
+   "cases": 822,
    "accepted": 184,
    "threw": 0,
-   "sha256": "6a864178135c870f7af7cd9c6e6a66724ffe9f9dc5041e26dacad138cba75ca6"
+   "sha256": "67476dfada5c00eed3d15ae2b265d2ef3f3ef925e4dceb63a6781d48f4e5b55d"
   },
   "mouth-reading": {
-   "cases": 243,
+   "cases": 247,
    "accepted": 15,
    "threw": 0,
-   "sha256": "08a871655f6d25679e784ea8399a84452cfe93fa3a8048fda9257acfe5ab5a07"
+   "sha256": "bea7b194d6bd2bb855b695daae83e8c12895b11961a9ed8da2f101d617ae6df2"
   },
   "pose-use": {
-   "cases": 1215,
+   "cases": 1227,
    "accepted": 367,
    "threw": 0,
-   "sha256": "9132d5817084eaf3f8bcb2f3b3a39a4c719b40f1604a9c351264b684d629d4c9"
+   "sha256": "e72f4a19a4f0e815221b4cf2c709a3b200a919bcb3c4fd60e7b938a39bcb2b43"
   },
   "send-dropped": {
-   "cases": 844,
+   "cases": 852,
    "accepted": 326,
    "threw": 0,
-   "sha256": "3259ff6613bb4c19f4d8e138a56c8a3d5516e2a62ef96608e068719b9265eeb4"
+   "sha256": "59cad7ef4b3bbb5d1fd89f6d697205e4dea7ccd3b3e00d7fb90a57faaa8d2a42"
   },
   "spare-process": {
-   "cases": 532,
+   "cases": 540,
    "accepted": 166,
    "threw": 0,
-   "sha256": "52e2e5375cab85ac258574685973ef4e4507a68a2a7a84f7ba7f1bca0e924056"
+   "sha256": "0a2ea674a2da12064111c8d199c586a45d01c260bac070bd9e2fe5dde824e320"
   },
   "claude-gate": {
-   "cases": 482,
+   "cases": 490,
    "accepted": 156,
    "threw": 0,
-   "sha256": "075bb5b3ddd63c3c8a49c0c63c5608c99d6177018181855f2405b3a40d8ba4ea"
+   "sha256": "614746f75d741fe609b11cad5e8d3589d845d4e618b8eae99c59a3ce1bccd97b"
   },
   "gpu-reset": {
-   "cases": 1110,
+   "cases": 1118,
    "accepted": 472,
    "threw": 0,
-   "sha256": "066c9f1cb720163d01db15b323e9c4a6d95ad6d3b0fc7994cbcdb2895a12c57f"
+   "sha256": "a801276d5d49687296d09db7521d2689fb9ffb5c2def7624e782b50a8192db6b"
   },
   "close-beat-skipped": {
-   "cases": 658,
+   "cases": 666,
    "accepted": 180,
    "threw": 0,
-   "sha256": "eec206518e81ed219c7ca9711f04688e4789e5d483d093bde62f9e80b2319012"
+   "sha256": "f5bcae340f3f9b02ff3d2017ff3db494a09af72893f6a2a708bb443f0df27e3a"
   },
   "action-interrupted": {
-   "cases": 652,
+   "cases": 660,
    "accepted": 174,
    "threw": 0,
-   "sha256": "49db25ac87d512cb68b94208012060cf9836548179582529f9f1eb93a18736a6"
+   "sha256": "022a8d2cd6ff57125bec41edf2f6a09d35c581b0d18b8f7637ee676ea3ff0c34"
   },
   "go-beat": {
-   "cases": 1758,
+   "cases": 1770,
    "accepted": 425,
    "threw": 0,
-   "sha256": "1b2a66989562e05c560aecc57bd9d30db664b28e37fed63eaf7e877c66214209"
+   "sha256": "2229269b84bf56abebcfd26321b8c42357c3b2906cde951d0e4a208e987b9bb6"
   },
   "place-moved": {
-   "cases": 954,
+   "cases": 962,
    "accepted": 204,
    "threw": 0,
-   "sha256": "ce2b1b18fca50024aee76ce2a7a6b242ee3a6d7c6813dc41ace0e062d0734fcc"
+   "sha256": "c0377be2cf4b117131bde3c8287cef0911ceb286592f7e8c3d158710e0e0f35a"
   },
   "default-place": {
-   "cases": 650,
+   "cases": 658,
    "accepted": 172,
    "threw": 0,
-   "sha256": "63fe06432e942a4d1d4b9f587531bdf0c6d758e6a8e522cd7af7fb3ae7961c18"
+   "sha256": "dc00d914a365790f3b22616a15abb2d8d6c9ef40dca234e8b8b87e9aeadbdbb5"
   },
   "gpu-start": {
-   "cases": 1120,
+   "cases": 1128,
    "accepted": 194,
    "threw": 0,
-   "sha256": "41042e8a4b967908bc3eaf4a8e2aa9c32053b996bc577c87a8843018745db76d"
+   "sha256": "e76be83bdef34cb15739789c85f9a95b5b7f6dc876a2a14fe444afe61eac6f6d"
   },
   "frame-time": {
-   "cases": 1554,
+   "cases": 1562,
    "accepted": 424,
    "threw": 0,
-   "sha256": "c2d3cf9b34c1130687c3568b91147e03cf72ed2f863d62b20370d1ccc21a1bdd"
+   "sha256": "b0e13a1a66f03f44962409f248ec20f29f18986c024af3ecdc5c6e9fe68a9ef9"
   },
   "reading-segments": {
-   "cases": 638,
+   "cases": 646,
    "accepted": 306,
    "threw": 0,
-   "sha256": "b0bd0b84d5443d5055611c15dd005466716cbe380d74c5467bcb7047f4924011"
+   "sha256": "c6f2296cf83ab293ea31617ce2c4dab3de76d3920fee55585ef7d09eb820c57e"
   },
   "stream-gaps": {
-   "cases": 1248,
+   "cases": 1256,
    "accepted": 998,
    "threw": 0,
-   "sha256": "f7c0c2982cc10c6e949ed7c3fe1a9c92fa5cf71c84bc7ae94de1639ad1fcd5f1"
+   "sha256": "92491be56802a33577108eca5e3b85352e4d2e0649c7b4eb5b3b126ce8a18583"
   },
   "chime-in": {
-   "cases": 1224,
+   "cases": 1236,
    "accepted": 366,
    "threw": 0,
-   "sha256": "768f82aab662dfbcfd408c3eaa4f163459325ca7aecd8962917b0856a4ec5a17"
+   "sha256": "b335ba9985706454fb5657e636f72be53f636efdc9d8e2bbf72578c6dd111629"
   },
   "claude-stream-kind": {
-   "cases": 632,
+   "cases": 640,
    "accepted": 179,
    "threw": 0,
-   "sha256": "13c6f8a2e2704ff21fc7701e730fd71c198af4657fc038f0c65c84a7c4f3242f"
+   "sha256": "4abaec40d04c4dd148d38c6b1ca1338fd95b0766608c40d50f717c5efb872a19"
   },
   "close-beat": {
-   "cases": 1533,
+   "cases": 1545,
    "accepted": 269,
    "threw": 0,
-   "sha256": "94fa70840dd6c7893c4a45eab2502607fb946591dccad964f99a1692c3ea804d"
+   "sha256": "14cd54cdb6b343626a4996e3574e809ba928e88200407e47ef80bd7bd51124b4"
+  },
+  "emoji": {
+   "cases": 1514,
+   "accepted": 632,
+   "threw": 0,
+   "sha256": "05a508e371c93496edf7611238efd0033208f88c1cb87cf6a40e26d6c6a9d0ea"
   },
   "claude-env-dropped": {
-   "cases": 486,
+   "cases": 494,
    "accepted": 154,
    "threw": 0,
-   "sha256": "527e253fa44187f81c875702d21c8d5981d8d3039677eb80236e64ddc2598e40"
+   "sha256": "e13730a58880bfcb021987b81951f6d2df0ea56a93737dc1937337952e74bdd6"
   },
   "setting-deferred": {
-   "cases": 642,
+   "cases": 650,
    "accepted": 164,
    "threw": 0,
-   "sha256": "04b6d9bdbb22062e075138bf957ec8cfb6871be97eb7f9f186044ec1df2ab503"
+   "sha256": "8af9c054f2b8ae3adacbd6e964ed6c0adf84bf45a1a5cc7a5a55d3250ec70c7d"
+  },
+  "turn-usage": {
+   "cases": 2816,
+   "accepted": 1852,
+   "threw": 0,
+   "sha256": "a7ef7799eefbf679630a0cc01249cb0927dead0728a9eceb85ec90e82d1de78c"
+  },
+  "agent-history": {
+   "cases": 644,
+   "accepted": 178,
+   "threw": 0,
+   "sha256": "bb001659253c3a080ba1834fedc7882f38e7ff41d728eb4041e28d91255d8a91"
+  },
+  "chat-model-switched": {
+   "cases": 1488,
+   "accepted": 396,
+   "threw": 0,
+   "sha256": "71910f08190de03d4c291f8a10f86b9f28a59a373a0a788f8623a63e375eed8d"
   }
  },
  "lines": [
@@ -7534,6 +7934,14 @@
    "read": "{\"v\":1,\"at\":1794865327123,\"time\":\"2026-11-16T21:42:07.123Z\",\"type\":\"default-place\",\"characterId\":null,\"action\":\"clear\",\"outcome\":\"not-out\",\"reason\":\"她清掉了你给她定的出场位置\"}"
   },
   {
+   "line": "{\"v\":1,\"at\":1794865327123,\"type\":\"emoji\",\"characterId\":\"akiko-1\",\"emoji\":\"heart\",\"by\":\"reply\",\"where\":\"small\",\"outcome\":\"shown\",\"why\":null,\"way\":\"opened\",\"ms\":312.4}",
+   "read": "{\"v\":1,\"at\":1794865327123,\"time\":\"2026-11-16T21:42:07.123Z\",\"type\":\"emoji\",\"characterId\":\"akiko-1\",\"emoji\":\"heart\",\"by\":\"reply\",\"where\":\"small\",\"ms\":312,\"outcome\":\"shown\",\"why\":null,\"way\":\"opened\",\"reason\":\"她发的表情显示了\"}"
+  },
+  {
+   "line": "{\"v\":1,\"at\":1794865327123,\"type\":\"emoji\",\"characterId\":null,\"emoji\":\"laugh\",\"by\":\"preview\",\"where\":\"full\",\"outcome\":\"missed\",\"why\":\"paint\",\"way\":null,\"ms\":2600}",
+   "read": "{\"v\":1,\"at\":1794865327123,\"time\":\"2026-11-16T21:42:07.123Z\",\"type\":\"emoji\",\"characterId\":null,\"emoji\":\"laugh\",\"by\":\"preview\",\"where\":\"full\",\"ms\":2600,\"outcome\":\"missed\",\"why\":\"paint\",\"way\":null,\"reason\":\"你预览的表情没有显示\"}"
+  },
+  {
    "line": "{\"v\":1,\"at\":1794865327123,\"type\":\"gpu-start\",\"characterId\":null,\"kind\":\"hardware\",\"vendor\":\"nvidia\",\"secondChip\":\"no\",\"asked\":true,\"fellBack\":false}",
    "read": "{\"v\":1,\"at\":1794865327123,\"time\":\"2026-11-16T21:42:07.123Z\",\"type\":\"gpu-start\",\"characterId\":null,\"kind\":\"hardware\",\"vendor\":\"nvidia\",\"secondChip\":\"no\",\"asked\":true,\"fellBack\":false,\"reason\":\"应用启动时读了一次画面用的显卡\"}"
   },
@@ -7616,6 +8024,14 @@
   {
    "line": "{\"v\":1,\"at\":1794865327123,\"type\":\"her-folder\",\"characterId\":\"akiko-1\",\"action\":\"mentioned\",\"by\":\"her\"}",
    "read": "{\"v\":1,\"at\":1794865327123,\"time\":\"2026-11-16T21:42:07.123Z\",\"type\":\"her-folder\",\"characterId\":\"akiko-1\",\"action\":\"mentioned\",\"by\":\"her\",\"reason\":\"她的文件夹还没开，她顺口提了一次\"}"
+  },
+  {
+   "line": "{\"v\":1,\"at\":1794865327123,\"type\":\"her-folder\",\"characterId\":\"akiko-1\",\"action\":\"own\",\"by\":\"her\",\"own\":\"asked\",\"days\":2}",
+   "read": "{\"v\":1,\"at\":1794865327123,\"time\":\"2026-11-16T21:42:07.123Z\",\"type\":\"her-folder\",\"characterId\":\"akiko-1\",\"action\":\"own\",\"by\":\"her\",\"own\":\"asked\",\"days\":2,\"reason\":\"她开口向你要一个自己的文件夹\"}"
+  },
+  {
+   "line": "{\"v\":1,\"at\":1794865327123,\"type\":\"her-folder\",\"characterId\":\"akiko-1\",\"action\":\"own\",\"by\":\"user\",\"own\":\"revoked\"}",
+   "read": "{\"v\":1,\"at\":1794865327123,\"time\":\"2026-11-16T21:42:07.123Z\",\"type\":\"her-folder\",\"characterId\":\"akiko-1\",\"action\":\"own\",\"by\":\"user\",\"own\":\"revoked\",\"reason\":\"你收回了她自己的文件夹\"}"
   },
   {
    "line": "{\"v\":1,\"at\":1794865327123,\"type\":\"upcoming\",\"characterId\":\"akiko-1\",\"event\":\"recorded\",\"count\":2,\"via\":\"early\"}",
@@ -7836,6 +8252,42 @@
   {
    "line": "{\"v\":1,\"at\":1794865327123,\"type\":\"claude-env-dropped\",\"characterId\":null,\"names\":[\"ANTHROPIC_AUTH_TOKEN\",\"ANTHROPIC_BASE_URL\",\"CLAUDE_CODE_OAUTH_TOKEN\"]}",
    "read": "{\"v\":1,\"at\":1794865327123,\"time\":\"2026-11-16T21:42:07.123Z\",\"type\":\"claude-env-dropped\",\"characterId\":null,\"names\":[\"ANTHROPIC_AUTH_TOKEN\",\"ANTHROPIC_BASE_URL\",\"CLAUDE_CODE_OAUTH_TOKEN\"],\"reason\":\"软件是从一个 Claude Code 会话里打开的：那个会话的连接和登录变量没有交给她的进程（只记名字）\"}"
+  },
+  {
+   "line": "{\"v\":1,\"at\":1794865327123,\"type\":\"turn-usage\",\"characterId\":\"akiko-1\",\"call\":\"chat\",\"known\":true,\"inputTokens\":6,\"outputTokens\":120,\"cacheWriteTokens\":0,\"cacheReadTokens\":18400,\"costUsd\":0.0123}",
+   "read": "{\"v\":1,\"at\":1794865327123,\"time\":\"2026-11-16T21:42:07.123Z\",\"type\":\"turn-usage\",\"characterId\":\"akiko-1\",\"call\":\"chat\",\"known\":true,\"inputTokens\":6,\"outputTokens\":120,\"cacheWriteTokens\":0,\"cacheReadTokens\":18400,\"costUsd\":0.0123,\"reason\":\"她的一轮聊天用了多少（只记数字）\"}"
+  },
+  {
+   "line": "{\"v\":1,\"at\":1794865327123,\"type\":\"turn-usage\",\"characterId\":null,\"call\":\"small\",\"known\":true,\"inputTokens\":900,\"outputTokens\":14}",
+   "read": "{\"v\":1,\"at\":1794865327123,\"time\":\"2026-11-16T21:42:07.123Z\",\"type\":\"turn-usage\",\"characterId\":null,\"call\":\"small\",\"known\":true,\"inputTokens\":900,\"outputTokens\":14,\"reason\":\"一次小调用用了多少（只记数字）\"}"
+  },
+  {
+   "line": "{\"v\":1,\"at\":1794865327123,\"type\":\"turn-usage\",\"characterId\":\"akiko-1\",\"call\":\"chat\",\"known\":false}",
+   "read": "{\"v\":1,\"at\":1794865327123,\"time\":\"2026-11-16T21:42:07.123Z\",\"type\":\"turn-usage\",\"characterId\":\"akiko-1\",\"call\":\"chat\",\"known\":false,\"reason\":\"她的一轮聊天用了多少（只记数字）\"}"
+  },
+  {
+   "line": "{\"v\":1,\"at\":1794865327123,\"type\":\"turn-usage\",\"characterId\":null,\"call\":\"small\",\"known\":false,\"inputTokens\":0}",
+   "read": "{\"v\":1,\"at\":1794865327123,\"time\":\"2026-11-16T21:42:07.123Z\",\"type\":\"turn-usage\",\"characterId\":null,\"call\":\"small\",\"known\":false,\"reason\":\"一次小调用用了多少（只记数字）\"}"
+  },
+  {
+   "line": "{\"v\":1,\"at\":1794865327123,\"type\":\"agent-history\",\"characterId\":\"akiko-1\",\"agent\":\"antigravity\",\"outcome\":\"left\"}",
+   "read": "{\"v\":1,\"at\":1794865327123,\"time\":\"2026-11-16T21:42:07.123Z\",\"type\":\"agent-history\",\"characterId\":\"akiko-1\",\"agent\":\"antigravity\",\"outcome\":\"left\",\"reason\":\"她的聊天可能还留在你自己的 agent 的会话历史里：软件删了几次都没删掉\"}"
+  },
+  {
+   "line": "{\"v\":1,\"at\":1794865327123,\"type\":\"agent-history\",\"characterId\":null,\"agent\":\"antigravity\",\"outcome\":\"unsure\"}",
+   "read": "{\"v\":1,\"at\":1794865327123,\"time\":\"2026-11-16T21:42:07.123Z\",\"type\":\"agent-history\",\"characterId\":null,\"agent\":\"antigravity\",\"outcome\":\"unsure\",\"reason\":\"她的聊天可能还留在你自己的 agent 的会话历史里：软件认不准是不是她的，没有删\"}"
+  },
+  {
+   "line": "{\"v\":1,\"at\":1794865327123,\"type\":\"chat-model-switched\",\"characterId\":\"akiko-1\",\"agent\":\"codex\",\"from\":\"gpt-6-astra\",\"to\":\"gpt-6.1-sol\",\"why\":\"quota\"}",
+   "read": "{\"v\":1,\"at\":1794865327123,\"time\":\"2026-11-16T21:42:07.123Z\",\"type\":\"chat-model-switched\",\"characterId\":\"akiko-1\",\"agent\":\"codex\",\"from\":\"gpt-6-astra\",\"to\":\"gpt-6.1-sol\",\"why\":\"quota\",\"reason\":\"聊天型号自己换了（只记型号名和原因）\"}"
+  },
+  {
+   "line": "{\"v\":1,\"at\":1794865327123,\"type\":\"chat-model-switched\",\"characterId\":null,\"agent\":\"antigravity\",\"from\":\"gemini-4-pro\",\"to\":\"gemini-4-hydrogen-low\",\"why\":\"unavailable\"}",
+   "read": "{\"v\":1,\"at\":1794865327123,\"time\":\"2026-11-16T21:42:07.123Z\",\"type\":\"chat-model-switched\",\"characterId\":null,\"agent\":\"antigravity\",\"from\":\"gemini-4-pro\",\"to\":\"gemini-4-hydrogen-low\",\"why\":\"unavailable\",\"reason\":\"聊天型号自己换了（只记型号名和原因）\"}"
+  },
+  {
+   "line": "{\"v\":1,\"at\":1794865327123,\"type\":\"chat-model-switched\",\"characterId\":\"akiko-1\",\"agent\":\"codex\",\"from\":\"gpt-6.1-sol\",\"to\":\"gpt-6-astra\",\"why\":\"back\"}",
+   "read": "{\"v\":1,\"at\":1794865327123,\"time\":\"2026-11-16T21:42:07.123Z\",\"type\":\"chat-model-switched\",\"characterId\":\"akiko-1\",\"agent\":\"codex\",\"from\":\"gpt-6.1-sol\",\"to\":\"gpt-6-astra\",\"why\":\"back\",\"reason\":\"聊天型号自己换了（只记型号名和原因）\"}"
   },
   {
    "line": "{\"v\":1,\"at\":1794865327123,\"type\":\"chime-in\",\"characterId\":\"akiko-1\",\"step\":\"ask\",\"outcome\":\"yes\",\"ms\":812}",

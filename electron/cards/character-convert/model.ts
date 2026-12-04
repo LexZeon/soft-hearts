@@ -1,5 +1,5 @@
 import os from 'node:os';
-import { streamClaude, type ClaudeCallLimits, type ClaudeTask, type ClaudeUsage } from '../../brain';
+import { smallCall, type ClaudeCallLimits, type ClaudeTask, type ClaudeUsage } from '../../brain';
 import type { ConversionModel } from './translate';
 
 /**
@@ -18,7 +18,7 @@ const MAX_TEXT = 400_000;
  */
 export const CONVERSION_CLAUDE_LIMITS: Readonly<Required<Pick<ClaudeCallLimits, 'idleTimeoutMs' | 'overallTimeoutMs'>>> = Object.freeze({ idleTimeoutMs: 60_000, overallTimeoutMs: 6 * 60_000 });
 
-const conversionStream: ConversionStream = (task, signal, emit) => streamClaude(task, signal, emit, undefined, [], { ...CONVERSION_CLAUDE_LIMITS });
+const conversionStream: ConversionStream = (task, signal, emit) => smallCall(task, signal, emit, undefined, [], { ...CONVERSION_CLAUDE_LIMITS });
 
 export function conversionModel(choice: () => { model: string; effort: 'low' | 'medium' | 'high' }, stream: ConversionStream = conversionStream): ConversionModel {
   return async (prompt, systemPrompt, signal) => {

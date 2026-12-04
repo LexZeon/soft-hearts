@@ -11,10 +11,10 @@ import type { MediaOwner } from '../../shared/foundation/runtime-state';
 import { compileCharacterPersona } from '../../shared/cards';
 import { followedVoice, voicesToSettle } from '../../shared/voice';
 import { broadcast } from './shell-wiring';
-import { CharacterAvatarStore, CharacterCardStore, CharacterResponseService, CharacterResponseStore, CharacterStickerHost, CharacterStickerStore, createConversionQuitGate, PersonalizeAuthoring, PersonalizeLanguageStore,
-  type inspectGeneProfile } from '../cards';
-import { streamClaude } from '../brain';
-import type { SettingsStore } from '../settings';
+import { activeCardModel, CharacterAvatarStore, CharacterCardStore, CharacterResponseService, CharacterResponseStore, CharacterStickerHost, CharacterStickerStore, createConversionQuitGate, PersonalizeAuthoring, PersonalizeLanguageStore,
+  type CardModelPorts, type inspectGeneProfile } from '../cards';
+import { smallCall } from '../brain';
+import { restoreModelAfterUnreadable, type SettingsStore } from '../settings';
 import type { CardsNeeds } from './cards-wiring';
 import { uiLanguage } from './settings-wiring';
 import { blushCalibrations } from './mood-wiring';
@@ -34,16 +34,22 @@ export let personalizeLanguage: PersonalizeLanguageStore | undefined;
 export let languageAuthoring: PersonalizeAuthoring | undefined;
 export let characterStickerHost: CharacterStickerHost | null = null;
 // Set by wireCards (while electron/main.ts is evaluated, before any ready step runs): what the steps read when used.
-let cardsNeeds!: Pick<CardsNeeds, 'controls' | 'speechScope'>;
+let cardsNeeds!: Pick<CardsNeeds, 'controls' | 'speechScope' | 'bundledAssets' | 'assets'>;
 // The language research's identity reads 声音's speech scope by its old name (its line is the old one word for word).
 let speechScope!: () => string;
-export function wireCardsReady(needs: Pick<CardsNeeds, 'controls' | 'speechScope'>): void { cardsNeeds = needs; speechScope = () => needs.speechScope(); }
+export function wireCardsReady(needs: Pick<CardsNeeds, 'controls' | 'speechScope' | 'bundledAssets' | 'assets'>): void { cardsNeeds = needs; speechScope = () => needs.speechScope(); }
 
+/** The ports of the one card → model lookup (electron/cards/card-model-asset.ts): the factory Gene as the first start loads it. */
+export function cardModelPorts(): CardModelPorts {
+  const { bundledAssets, assets } = cardsNeeds; // read when called
+  return { geneModel: async () => (await bundledAssets.getDefaultAssets()).model, bundledDirectory: bundledAssets.directory, registry: assets };
+}
 /** Ready-chain step (角色卡): the cards, right after the settings and the interface language (an English interface starts with English Gene). */
 export async function startCardStore(store: SettingsStore, geneProfile: Awaited<ReturnType<typeof inspectGeneProfile>>, hasSavedSettings: boolean): Promise<void> {
   characterCards = new CharacterCardStore(store.directory, geneProfile.legacySystemPrompt ?? store.current.persona);
   characterAvatars = new CharacterAvatarStore(store.directory);
   await characterCards.load({ preinstalledGene: true, freshProfile: !hasSavedSettings && geneProfile.fresh, uiLanguage: uiLanguage.current.language }); // I-071 v2: an English interface starts with English Gene
+  await restoreModelAfterUnreadable(store, () => activeCardModel(characterCards, cardModelPorts()), line => console.warn(line)); // L-02 follow-up: an unreadable settings.json left no model; her card's comes back
   await settleCharacterVoices(store); // I-162: each card keeps the voice she has now; the global setting becomes the default for new characters
 }
 /** Ready-chain step (角色卡): the card stickers, after the single emoji's settings they show through. */
@@ -54,7 +60,7 @@ export async function startCardStickers(store: SettingsStore): Promise<void> {
     context:singleEmojiContext,store:stickerStore,
     identity:async()=>{const model=store.current.model,context=singleEmojiContext();if(!model||store.current.provider.kind!=='claude')return null;const modelKey=await blushCalibrations.keyForModel(model.path);if(context!==singleEmojiContext()||model.url!==store.current.model?.url)return null;return{context,modelUrl:model.url,binding:{characterId:characterCards.getActive().id,modelKey}};},
     publish:value=>{const { controls } = cardsNeeds; /* read when called */ if(controls&&!controls.isDestroyed())controls.webContents.send('desk:character-stickers',value);},
-    preview:async assetId=>{const view=await characterStickerHost!.get(),asset=view.saved.find(a=>a.id===assetId);return !!asset&&!!singleEmojiCues?.offer('sticker-preview-'+randomUUID(),asset.intent,singleEmojiContext());},
+    preview:async assetId=>{const view=await characterStickerHost!.get(),asset=view.saved.find(a=>a.id===assetId);return !!asset&&await singleEmojiCues?.preview(asset.intent,singleEmojiContext())==='shown';},
     // No transport: native pre-dispatch input/read and save-domain proof is not granted.
   });
   });
@@ -84,7 +90,7 @@ export function startLanguageAuthoring(store: SettingsStore): void {
     stream: async (prompt, signal, append) => {
       const provider = { ...store.current.provider };
       if (provider.kind !== 'claude') throw Error(`语言研究仅使用当前 ${ASSISTANT_NAME} 文字连接。`);
-      await streamClaude({ kind: 'chat', model: provider.model, workingDirectory: path.join(store.directory, 'chat'),
+      await smallCall({ kind: 'chat', model: provider.model, workingDirectory: path.join(store.directory, 'chat'),
         writable: false, prompt, imageDataUrls: [] }, signal, (type, text) => { if (type === 'delta') append(text); });
     },
   });

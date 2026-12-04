@@ -20,9 +20,11 @@ import type { CharacterCard } from '../../shared/foundation/character-card';
 import type { UnderstandingTrigger } from '../../shared/cards/character-understanding';
 import { CharacterUnderstandingPanel, type CharacterUnderstandingApi } from './CharacterUnderstanding';
 import type { RecycleBinView } from '../../shared/foundation/recycle-bin';
-import { recycleEntryLine, recycleRestoreNote } from '../foundation/recently-deleted';
+import { recycleEntryLine, recycleRestored } from '../foundation/recently-deleted';
 import { CharacterArchivePanel, archiveNoteApi } from './CharacterArchive';
 import { cardWorthDiscussing, lastChatText } from './character-page-text';
+import { foreverConfirmRow, recycleToggleLabel } from './character-recycle-confirm';
+import { editionHas } from '../../shared/foundation/edition.mjs'; // I-246 step 3: 转成英文版 rides on the assistant
 export { cardWorthDiscussing, lastChatText };
 
 const RECYCLE_DAYS_FALLBACK = 7;
@@ -300,7 +302,7 @@ export class CharacterPage {
       button('edit', uiText('编辑人设'), () => { menu.hidden = true; this.options.onEdit?.(entry.id); }),
       ...(this.archive ? [button('archive', uiText('档案'), () => { menu.hidden = true; void this.archive?.open(entry.id, entry.name); })] : []),
       ...(this.understanding ? [button('understand', uiText('和 Claude 聊聊这个角色'), () => { menu.hidden = true; void this.discuss(entry.id, 'manual'); })] : []),
-      ...(this.options.api.assistantConvertCharacter ? [button('convert', entry.language === 'en' ? uiText('转成中文版') : uiText('转成英文版'),
+      ...(this.options.api.assistantConvertCharacter && editionHas('assistant') ? [button('convert', entry.language === 'en' ? uiText('转成中文版') : uiText('转成英文版'),
         () => { menu.hidden = true; void this.convert(entry.id); })] : []),
       button('update-file', uiText('用角色卡文件更新…'), () => { menu.hidden = true; void this.previewUpdate(entry.id); }),
       button('tune', uiText('心情和反应'), () => { menu.hidden = true; this.options.onTune?.(entry.id); }),
@@ -380,10 +382,10 @@ export class CharacterPage {
     root.id = 'character-recycle';
     this.binTileTitle = element('strong', 'character-tile-name');
     root.append(this.binTileTitle, element('p', 'character-tile-tagline', uiText('删掉的角色和记忆先放在这里，到期前都能找回。')));
-    const open = element('button', 'subtle', uiText('打开回收站')); open.type = 'button';
+    const open = element('button', 'subtle', recycleToggleLabel(this.binOpen)); open.type = 'button';
     open.dataset.characterAction = 'recycle-bin'; open.dataset.recycle = 'open';
     open.setAttribute('aria-expanded', String(this.binOpen));
-    open.onclick = () => { this.binOpen = !this.binOpen; open.setAttribute('aria-expanded', String(this.binOpen)); this.paintBin(); };
+    open.onclick = () => { this.binOpen = !this.binOpen; open.setAttribute('aria-expanded', String(this.binOpen)); open.textContent = recycleToggleLabel(this.binOpen); this.paintBin(); };
     root.append(open);
     this.paintBin();
     return root;
@@ -415,15 +417,18 @@ export class CharacterPage {
       const item = element('li'); item.dataset.recycleEntry = entry.id;
       const restore = element('button', 'subtle', uiText('找回')); restore.type = 'button'; restore.dataset.recycle = 'restore'; restore.disabled = this.binBusy;
       restore.onclick = () => { void this.restoreEntry(entry.id); };
+      // A real second step (2026-11-26 sweep, character-recycle-confirm.ts): a double click never deletes.
       const confirming = this.binConfirming === entry.id;
-      const forGood = element('button', 'danger', confirming ? uiText('确认永久删除（不能撤回）') : uiText('永久删除')); forGood.type = 'button';
-      forGood.dataset.recycle = 'delete-for-good'; forGood.disabled = this.binBusy;
-      forGood.onclick = () => {
-        if (!confirming) { this.binConfirming = entry.id; this.paintBin(); return; }
+      const forGood = element('button', 'danger', uiText('永久删除')); forGood.type = 'button';
+      forGood.dataset.recycle = 'delete-for-good'; forGood.disabled = this.binBusy || confirming;
+      forGood.setAttribute('aria-expanded', String(confirming));
+      forGood.onclick = () => { if (confirming || this.binBusy) return; this.binConfirming = entry.id; this.paintBin(); };
+      item.append(element('span', '', recycleEntryLine(entry, true, now)), restore, forGood);
+      if (confirming) item.append(foreverConfirmRow({ busy: this.binBusy, cancel: () => { this.binConfirming = null; this.paintBin(); }, confirm: () => {
+        if (this.binConfirming !== entry.id) return;
         this.binConfirming = null;
         void this.binAction(() => recycleApi(this.options.api)!.deleteRecycleEntryForGood(entry.id).then(view => { this.bin = view; }));
-      };
-      item.append(element('span', '', recycleEntryLine(entry, true, now)), restore, forGood);
+      } }));
       list.append(item);
     }
     const note = element('output', 'hint', this.binNote); note.setAttribute('role', 'status');
@@ -443,7 +448,7 @@ export class CharacterPage {
     await this.binAction(async () => {
       const result = await recycleApi(this.options.api)!.restoreRecycleEntry(id);
       this.bin = result.view;
-      this.binNote = recycleRestoreNote(result);
+      this.binNote = recycleRestored(result);
       await this.refresh();
     });
   }

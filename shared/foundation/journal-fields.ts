@@ -22,3 +22,14 @@ export const FATIGUE_PHASES = ['awake', 'light-drowsy', 'drowsy', 'falling-aslee
 /** First-char measuring: the Claude process a reply ran on (electron/brain/claude-session.ts ClaudeTimingInfo.process). */
 export const FIRST_CHAR_PROCESSES = ['cold', 'prewarmed', 'warm'] as const;
 export type FirstCharProcess = (typeof FIRST_CHAR_PROCESSES)[number];
+/**
+ * Why a Claude reply did or did not reuse the conversation's warm process (2026-11-12, docs/claude/2026-11-12-warm-reuse-fix.md); a closed
+ * list, never text. warm: the same process as the turn before. Otherwise what ended the process the turn before: first (none in this run),
+ * context (new conversation, character, persona, model or provider), restart (the process had died), image (the turn before carried a picture),
+ * budget (12 turns or 60K characters), idle / hidden (unused for a while), failure (the turn before failed), other; diverged-*: the app's
+ * history window did not line up with what Claude had been told: window (it starts outside), short (it ends before Claude's last message),
+ * user / reply (that kind of message differs). cap (I-186): more characters were kept warm than the cap allows and hers was used longest ago.
+ */
+export const FIRST_CHAR_REUSES = ['warm', 'first', 'context', 'restart', 'image', 'budget', 'idle', 'hidden', 'failure', 'other',
+  'diverged-window', 'diverged-short', 'diverged-user', 'diverged-reply', 'cap'] as const;
+export type FirstCharReuse = (typeof FIRST_CHAR_REUSES)[number];

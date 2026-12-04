@@ -51,7 +51,11 @@ function act(message) {
       // What electron/brain/claude.ts terminateClaude did on the main thread: the tree on Windows, a plain kill if it still has not closed.
       if (!entry || entry.closed) return;
       if (process.platform === 'win32' && entry.child.pid) taskkill(entry.child.pid, () => { if (!entry.closed) { try { entry.child.kill(); } catch {} } });
-      else { try { entry.child.kill(); } catch {} }
+      else {
+        // I-272 (macOS, Linux): signals instead of taskkill: SIGTERM (it ends what it started), SIGKILL if it has not closed in 1.5 s.
+        try { entry.child.kill('SIGTERM'); } catch {}
+        setTimeout(() => { if (!entry.closed) { try { entry.child.kill('SIGKILL'); } catch {} } }, 1500).unref();
+      }
       return;
     case 'taskkill': taskkill(Number(message.pid), () => post({ type: 'taskkilled', id })); return;
   }
@@ -210,8 +214,8 @@ export class OffMainClaudeLauncher {
     const id = this.next++;
     const child = new OffMainChild(this, id);
     this.children.set(id, child);
-    const { cwd, shell, windowsHide, env } = options;
-    if (!this.post({ type: 'spawn', id, file: String(file), args: args.map(String), options: { cwd, shell, windowsHide, env: { ...env } } })) {
+    const { cwd, shell, windowsHide, windowsVerbatimArguments, env } = options;
+    if (!this.post({ type: 'spawn', id, file: String(file), args: args.map(String), options: { cwd, shell, windowsHide, windowsVerbatimArguments, env: { ...env } } })) {
       // No worker at all: the same events a ChildProcess gives when it cannot start.
       queueMicrotask(() => { child.receive({ type: 'error', message: 'Claude Code could not be started (no worker thread).' }); this.end(id); });
     }

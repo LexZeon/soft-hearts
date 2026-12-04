@@ -63,6 +63,8 @@ interface ClauseState { clause: Clause; from: number; to: number; families: Map<
 interface Segment { key: string; turn: string; start: number; voiced: boolean; chars: number; clauses: ClauseState[]; blushed: boolean }
 interface Release { v0: number; m0: number; t0: number; T: number }
 
+/** What an accent of each kind stresses (a thought, a calm clause, a music reaction: nothing). */
+const STRESS: Readonly<Partial<Record<string, number>>> = Object.freeze({ emphasis: 1, affirm: 0.8, happy: 0.8, question: 0.5 });
 const PERFORM_TURN = '(perform)';
 const MUSIC_TURN = '(music)';
 const FAMILIES: readonly Family[] = ['face', 'head', 'blush'];
@@ -173,6 +175,13 @@ export class SpeechFace {
 
   /** I-077: the song's mood on her face this frame (smile eyes, soft lids), continuous; 0 / 0 when no song. */
   setTint(smileEyes: number, lidSoft: number): void { this.tint.smileEyes = clamp(smileEyes, 0, 1); this.tint.lidSoft = clamp(lidSoft, 0, 1); }
+
+  /** How much of a stress is on her speaking face now (0..1): the strongest accent of what she says, as far up its own envelope as it is. Read only (the soft layer's box). */
+  get stress(): number {
+    let most = 0;
+    for (const item of this.active) if (item.family !== 'blush') most = Math.max(most, (STRESS[item.intent] ?? 0) * Math.min(1, Math.abs(this.value(item, this.now)) / Math.max(1e-6, capOf(item.variant.slider))));
+    return most;
+  }
 
   /** One rendered frame. */
   frame(delta: number, gates: AccentGates): Readonly<Record<AccentChannel, number>> {

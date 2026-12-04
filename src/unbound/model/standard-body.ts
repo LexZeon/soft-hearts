@@ -8,7 +8,7 @@
  * `body.transform` (the motion conversion onto the standard skeleton); call `body.present()` after each frame; `body.dispose()`.
  */
 import { Box3, Vector3, type Bone, type SkinnedMesh } from 'three';
-import { VrmSpringPhysics, type LoadedModel } from '../../stage';
+import { VrmSpringPhysics, setSoftModel, softModelPosed, type LoadedModel } from '../../stage';
 import type { ModelPhysicsSettings } from '../../../shared/stage';
 import type { MorphSlot, StandardBone } from '../../../shared/foundation/universal-skeleton';
 import type { VmdDataTransform } from '../../foundation/vmd';
@@ -51,6 +51,7 @@ export class StandardBody {
     setBodyCapsuleSource(this.mesh, () => this.capsules()); // I-164 interaction: whoever measures her capsules gets the model's own
     this.springs = VrmSpringPhysics.of(model); // built at rest: the body colliders are measured from it
     StandardBody.byMesh.set(this.mesh, this);
+    setSoftModel(this.mesh, model); // the soft layer draws on the model's own meshes
   }
 
   /** The companion's physics switches (hair, chest, quality) for the model's springs. */
@@ -85,6 +86,7 @@ export class StandardBody {
     if (this.disposed) return;
     this.transfer.apply();
     if (this.springs) { this.springs.setVisible(true); this.springs.frame(physicsDelta); }
+    softModelPosed(this.mesh);
   }
   /** I-164: the face onto the model again, after a face shape wrote the standard morphs late in the frame (window-motions.ts afterBody). */
   presentFace(): void { if (!this.disposed) this.transfer.applyFace(); }
@@ -109,6 +111,7 @@ export class StandardBody {
     if (this.disposed) return;
     this.disposed = true;
     setBodyCapsuleSource(this.mesh, null);
+    setSoftModel(this.mesh, null);
     StandardBody.byMesh.delete(this.mesh);
     this.springs?.dispose();
     this.transfer.reset();

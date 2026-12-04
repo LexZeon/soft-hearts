@@ -13,7 +13,8 @@ export { ReplyThinking } from './reply-thinking-stage';
 // Chat in the control window: continuity, the availability notice, the setting card, held lines, sending in pause talk.
 export { cleanChatRows, restoredChatHistory, restoredChatRows } from './chat-continuity';
 export { mayShowOpeningGreeting } from './greeting-gate';
-export { presentGreetingLine, type GreetingPorts } from './greeting-presenter';
+export { greetingArchiveMode, presentGreetingLine, type GreetingArchiveMode, type GreetingPorts } from './greeting-presenter';
+export { createGreetingHold, type GreetingHold } from './greeting-hold';
 export { ChatAvailabilityNotice } from './ChatAvailabilityNotice';
 export { ChatSettingCards } from './ChatSettingCard';
 export { HeldLines } from './held-lines';

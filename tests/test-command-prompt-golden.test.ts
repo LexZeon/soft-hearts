@@ -46,7 +46,7 @@ test('the fixed system prompt, the per-turn persona and the opening, follow-up a
     // Not A/B-measured for the first token (docs/claude/2026-11-15-i137-sense-cards.md).
     // 2026-11-19 renamed the slow_warm_up switch in the settings catalog on purpose. Before it: c3e76d5f…db78.
     // 2026-11-25 rules removal (docs/claude/2026-11-25-rules-removed.md) re-pinned on purpose. Before it: 33b557da…2f002.
-    system: 'c752893ed8051a83a57cf0e897527a97420af612888e4dd130dcfd8bbf7057a0',
+    system: '97b11592f678fbee94afb5a6a56337d26d0569b46cd9e054c17160193b1d7904',
     turn: '08fcc2175dc78ce0f8cf8cab4d6839ba432cc43012b239f21309438d4a5f53eb',
     opening: '07380935f706b96c7eb4ee0ccff6c01e607e2f096459c0f41b66949d27a73bc9',
     followUp: '5be9e7f6b30d5e10e4a22154cfa23833b077c1f884af7f6055bede5475d015aa',

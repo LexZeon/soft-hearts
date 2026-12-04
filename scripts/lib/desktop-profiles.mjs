@@ -1,6 +1,7 @@
 // The two desktop channel profiles. Stable is the user's existing %APPDATA%\soft-hearts-claude;
 // development is a separate %APPDATA%\soft-hearts-claude-dev, seeded once from stable when it is
-// first created. Nothing is ever copied from development back to stable. No app is started here.
+// first created. Nothing here ever copies development back to stable (I-255's one-way carry of her data at a same-build stable
+// upgrade is a separate maintainer step, scripts/experience/carry-her-over.mjs). No app is started here.
 import { randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
 import { copyFile, lstat, mkdir, readFile, readdir, realpath, rename, rm, writeFile } from 'node:fs/promises';
@@ -24,17 +25,31 @@ const SKIPPED = new Set(['chat', 'dev', 'databases', 'codex-tasks.json', 'claude
  * can only be decrypted with that key, so it is copied together with them. Same user, same machine: DPAPI unwraps it.
  */
 const LOCAL_STATE = 'Local State';
-const ENCRYPTED_SETTINGS = ['apiKeyEncrypted', 'voiceInputApiKeyEncrypted', 'ttsApiKeyEncrypted'];
+// T-654: Drama 3's key has its own ciphertext (I-070); a profile with only Drama 3 set up needs the "fill it in again" hint too.
+const ENCRYPTED_SETTINGS = ['apiKeyEncrypted', 'voiceInputApiKeyEncrypted', 'ttsApiKeyEncrypted', 'ttsFishApiKeyEncrypted'];
 const SEEDING_PREFIX = '.seeding-';
 
 const inside = (parent, child) => { const rel = path.relative(parent, child); return !!rel && rel !== '..' && !rel.startsWith('..' + path.sep) && !path.isAbsolute(rel); };
 async function exists(file) { try { await lstat(file); return true; } catch (error) { if (error.code === 'ENOENT') return false; throw error; } }
 async function physical(directory) { try { return await realpath(directory); } catch (error) { if (error.code === 'ENOENT') return path.resolve(directory); throw error; } }
 
-function appDataDirectory(environment) {
+/**
+ * %APPDATA% on Windows. I-272 (Mac step 1): macOS and Linux have no APPDATA, so an explicit absolute APPDATA still wins there (the
+ * tests set one) and otherwise Electron's own appData folder is used, the one app.getPath('appData') gives the app:
+ * ~/Library/Application Support on macOS, $XDG_CONFIG_HOME or ~/.config on Linux. Windows is unchanged: no APPDATA, no profile.
+ */
+export function appDataDirectory(environment, platform = process.platform) {
+  // On Windows `path` is path.win32 already; naming it lets a test on another system pin the Windows result too.
+  const paths = platform === 'win32' ? path.win32 : path.posix;
   const value = environment?.APPDATA;
-  if (typeof value !== 'string' || !path.isAbsolute(value)) throw Error('APPDATA is unavailable; no desktop profile was chosen.');
-  return value;
+  if (typeof value === 'string' && paths.isAbsolute(value)) return value;
+  const home = environment?.HOME;
+  if (platform !== 'win32' && typeof home === 'string' && paths.isAbsolute(home)) {
+    if (platform === 'darwin') return paths.join(home, 'Library', 'Application Support');
+    const xdg = environment?.XDG_CONFIG_HOME;
+    return typeof xdg === 'string' && paths.isAbsolute(xdg) ? xdg : paths.join(home, '.config');
+  }
+  throw Error('APPDATA is unavailable; no desktop profile was chosen.');
 }
 async function readReference(file) {
   let bytes;

@@ -43,6 +43,8 @@ async function measure(code, { width, height, developer, history = false }) {
     await page.addScriptTag({ content: code.js });
     return await page.evaluate(([developer, history]) => {
       window.renderControls(document.getElementById('app'));
+      // I-264: the window opens on the home page now; this test is about the chat column, so open the chat panel first.
+      document.querySelectorAll('.tab-panel').forEach(item => item.classList.toggle('active', item.id === 'tab-chat'));
       // A long conversation (bubbles as src/main.ts renders them) in place of the welcome block.
       if (history) document.getElementById('messages').innerHTML = Array.from({ length: 80 }, (_, i) =>
         `<div class="message ${i % 2 ? 'assistant' : 'user'}"><div class="bubble">第 ${i + 1} 条消息，说得稍微长一点，好让它换行。</div></div>`).join('');

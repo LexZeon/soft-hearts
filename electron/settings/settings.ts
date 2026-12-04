@@ -1,4 +1,4 @@
-import { mkdir, readFile } from "node:fs/promises";
+import { mkdir, readFile, rename } from "node:fs/promises";
 import path from "node:path";
 import type {
   AppSettings,
@@ -12,8 +12,12 @@ import { keepMemoryPin, storedMemoryPin, withStoredMemoryPin } from "./memory-pi
 import { resolveTtsKey } from "../voice";
 import { atomicWriteFile, type AtomicFileWriter } from '../foundation/atomic-file';
 import { KeptFields, splitUnknownFields, type KnownFields } from '../foundation/unknown-fields';
+import { UNREADABLE_SETTINGS_SAVE_REFUSED, unreadableSettingsName, type UnreadableSettings } from './unreadable-settings';
 
-export const KEY_SENTINEL = "••••••••";
+import { headRhythmOf } from "../foundation/head-rhythm";
+import { KEY_SENTINEL } from "./key-sentinel";
+import { validateSettingsSave } from "./save-form";
+export { KEY_SENTINEL };
 /**
  * Every settings.json field this version knows (docs/claude/2026-11-04-keep-unknown-fields.md); anything else a newer
  * version wrote is kept aside and written back, never used. A field listed here is read only by validateSettings and the
@@ -34,7 +38,7 @@ export const SETTINGS_KNOWN_FIELDS: KnownFields = {
   tts: { provider: true, apiHost: true, region: true, model: true, voice: true, instruction: true, emotion: true, rate: true,
     apiKey: true, introduced: true, styleBindings: true, fishApiKey: true, fishVoiceId: true, fishMonthlyCapUsd: true },
   agent: { workingDirectory: true, model: true, writable: true },
-  innerLoop: true, proactiveTalk: true, selfLook: true, experienceJournal: true, crisisRegion: true,
+  innerLoop: true, proactiveTalk: true, selfLook: true, experienceJournal: true, crisisRegion: true, appearance: true, headRhythm: true,
   apiKeyEncrypted: true, voiceInputApiKeyEncrypted: true, ttsApiKeyEncrypted: true, ttsFishApiKeyEncrypted: true,
   // Retired: the oldest profiles' persona, read once into the first card (electron/cards/gene-preinstalled-card.ts).
   systemPrompt: true,
@@ -56,6 +60,7 @@ export interface SecretStorage {
 }
 export const publicSettings = (settings: AppSettings): AppSettings => ({
   ...structuredClone(settings),
+  headRhythm: headRhythmOf(settings), // I-269: what is in force (the channel's default while nothing is chosen)
   ...(settings.voiceInput
     ? {
         voiceInput: {
@@ -84,6 +89,9 @@ export class SettingsStore {
    * stays empty as before). A readable path and a user's own model are never replaced. settings.json is not rewritten here.
    */
   relocateUnreadableModel?: (storedPath: string) => Promise<AssetRef | null>;
+  /** L-02 #2 (unreadable-settings.ts): what load() did with a settings.json it could not read; null when it read one or found none. */
+  private problem: UnreadableSettings | null = null;
+  get unreadable(): UnreadableSettings | null { return this.problem ? { ...this.problem } : null; }
   constructor(
     readonly directory: string,
     private secret: SecretStorage,
@@ -94,12 +102,24 @@ export class SettingsStore {
   async load(): Promise<void> {
     await mkdir(this.directory, { recursive: true });
     this.kept = KeptFields.none;
+    this.problem = null;
+    const file = path.join(this.directory, "settings.json");
+    let text: string;
+    try { text = await readFile(file, "utf8"); }
+    catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return; // a new profile
+      // L-02 #2: there but not readable now (locked, no access): left as it is; persist() refuses to write over it this run.
+      this.problem = { kind: "kept-in-place" };
+      this.log?.("settings.json: cannot be read; kept in place, nothing is saved this run");
+      return;
+    }
     let raw: Record<string, unknown>;
     try {
-      raw = JSON.parse(
-        await readFile(path.join(this.directory, "settings.json"), "utf8"),
-      );
+      raw = JSON.parse(text);
+      if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new Error("settings.json is not an object");
     } catch {
+      // L-02 #2: half written (a power cut, a killed write) or damaged. Read not, therefore not "no settings": set it aside.
+      await this.setAside(file);
       return;
     }
     // The retired OpenAI-compatible/Ollama chat key: kept byte-for-byte, never decrypted or used.
@@ -175,20 +195,37 @@ export class SettingsStore {
       // Resuming it is safe: her body and the visible controls stay clickable (src/stage/pointer-passthrough.ts), and the tray and
       // Ctrl+Alt+P bring the window back. (It used to be forced off at every launch.)
       // Only a file this version could read keeps its unknown fields; `current` never sees them.
-      if (!Array.isArray(raw))
-        this.kept = splitUnknownFields(raw, SETTINGS_KNOWN_FIELDS, { label: "settings.json", ...(this.log ? { log: this.log } : {}) }).kept;
+      const split = Array.isArray(raw) ? null : splitUnknownFields(raw, SETTINGS_KNOWN_FIELDS, { label: "settings.json", ...(this.log ? { log: this.log } : {}) });
+      if (split) this.kept = split.kept;
       // I-222: a file from before the pin gets it written back now, before any window or channel save can change the chat model; nothing
       // else in the file changes. If the write fails the pin is still held here and rides on the next save (persist keeps it).
-      if (pin.fresh && !Array.isArray(raw)) {
-        try { await this.writeAtomic(path.join(this.directory, "settings.json"), JSON.stringify(withStoredMemoryPin(raw, pin.model), null, 2)); }
+      // T-654: by a save's rules: no plaintext key (memory-pin.ts), no refused unknown field; the ciphertext fields as stored.
+      if (pin.fresh && split) {
+        try { await this.writeAtomic(path.join(this.directory, "settings.json"), JSON.stringify(this.kept.writeInto(withStoredMemoryPin(split.known, pin.model)), null, 2)); }
         catch { this.log?.("settings.json: memory pin not written yet; the next save writes it"); }
       }
     } catch {
       this.current = structuredClone(DEFAULT_SETTINGS);
       this.kept = KeptFields.none;
+      // L-02 #2: parsed, but this version cannot use it: the defaults are used, the bytes are kept aside for the user.
+      await this.setAside(file);
+    }
+  }
+  /** L-02 #2: renames an unreadable settings.json out of the way; when that fails it stays in place and saves are refused. */
+  private async setAside(file: string): Promise<void> {
+    const keptAs = unreadableSettingsName(new Date());
+    try {
+      await rename(file, path.join(this.directory, keptAs));
+      this.problem = { kind: "set-aside", keptAs };
+      this.log?.(`settings.json: unreadable, kept as ${keptAs}; the defaults are used`);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return; // gone meanwhile: nothing is there to overwrite
+      this.problem = { kind: "kept-in-place" };
+      this.log?.("settings.json: unreadable and could not be set aside; kept in place, nothing is saved this run");
     }
   }
   async persist(next: AppSettings): Promise<AppSettings> {
+    if (this.problem?.kind === "kept-in-place") throw new Error(UNREADABLE_SETTINGS_SAVE_REFUSED); // L-02 #2
     next = keepMemoryPin(next, this.current); // I-222: no save moves her memory (memory-pin.ts)
     const data = structuredClone(next) as AppSettings & {
       apiKeyEncrypted?: string;
@@ -233,7 +270,7 @@ export class SettingsStore {
     return publicSettings(next);
   }
   async save(value: unknown): Promise<AppSettings> {
-    const next = validateSettings(value, this.current);
+    const next = validateSettingsSave(value, this.current); // L-04: a malformed field keeps the stored value (save-form.ts)
     if (next.voiceInput)
       next.voiceInput = resolveVoiceInputKey(
         next.voiceInput,

@@ -36,7 +36,7 @@ export function hugArm(side: 1 | -1, wrap: number): Required<Pick<HandTarget, 'a
 /** The face of a close moment: the pucker as shown (PuckerGate), eyes closed or soft, the after-beat's smile, blush and wink. */
 export function closeFace(c: CloseChannels, pucker: number): ShowcaseFace {
   return { confirm: 0, warm: c.smile, laugh: c.laugh, pout: pucker, shy: c.shy, surprise: 0, sly: 0, content: 0, yawn: 0, stress: 0,
-    closed: c.closed, half: c.soft, blush: c.blush, mouth: { a: 0, i: 0, u: 0, e: 0, o: 0 }, wink: c.wink };
+    closed: c.closed, half: c.soft, blush: c.blush, mouth: { a: 0, i: 0, u: 0, e: 0, o: 0 }, wink: c.wink, close: pucker }; // `close`: a kiss's pucker is the kiss's, not a pout's (2026-12-01: the still pout is fitted to her lips, a kiss is not)
 }
 
 /**

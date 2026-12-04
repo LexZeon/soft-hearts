@@ -15,7 +15,7 @@ export { MicrophoneInput } from './MicrophoneInput';
 export { SystemAudioInput } from './SystemAudio';
 // Panels: ambient transcripts, camera sharing, face check, feed recognition, listening together, the local recognizer, pose sensing, screen sharing, user activity.
 export { AmbientTranscriptHistory } from './AmbientTranscriptHistory';
-export { CameraSharingPanel, cameraWords } from './CameraSharingPanel';
+export { CAMERA_BOTH_HINT, CAMERA_GROUP_HINT, CameraSharingPanel, cameraWords } from './CameraSharingPanel';
 export { FaceCheckPanel, mountFaceCheckLight } from './FaceCheckPanel';
 export { VoiceprintPanel } from './VoiceprintPanel'; // Unbound v1 step 3 只认你的声音
 export { FeedRecognitionPanel } from './FeedRecognitionPanel';

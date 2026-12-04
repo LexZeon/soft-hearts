@@ -23,6 +23,7 @@ import { profileBoneState, profileFingerCount, type ModelProfile } from '../stag
 import { HAND_FINGER_WORDS, MORPH_ALIASES, NAMED_FACE_SHAPES, STANDARD_PART_WORDS, fingerPartOfName, type MorphSlot, type StandardBone } from '../foundation/universal-skeleton';
 import { resolveFaceMorphs, type FaceApproximation, type HerFaceMorph, type HerFaceStandIn } from '../foundation/face-morphs'; // foundation since the wiring rewrite step 1 (docs/claude/2026-11-16-wiring-steps-0-2.md)
 export type { HerFaceMorph, HerFaceStandIn };
+import { readHerActionHow, type HerActionHow } from '../foundation/her-action-how';
 
 export const HER_ACTION_PACK = 'soft-hearts-actions' as const;
 export const HER_ACTIONS = ['hello-wave', 'goodbye-wave', 'nod', 'shake', 'tilt', 'lean', 'cover-face', 'hide-laugh', 'open-arms', 'air-hug',
@@ -35,7 +36,16 @@ export type HerBodyMode = Exclude<HerActionMode, 'face'>;
 /** T-215: which face channel a face action holds for its short while. Never the gaze (eye bones, head). */
 export type HerFaceScope = 'mouth' | 'eyelids';
 // HerFaceMorph and HerFaceStandIn (a face action's morph and its stand-in) live with the morph rule in shared/foundation/face-morphs.ts.
-export interface HerFaceSpec { readonly scope: HerFaceScope; readonly morphs: readonly HerFaceMorph[] }
+/**
+ * A face action a model without the shape can still do through the soft layer (src/stage/deform/): 'puff' is the cheeks swelling from inside
+ * (the cheek puff). The card says 近似 and the stage plays the clip's own key for it (face exclusive virtual shape), only where the soft
+ * layer is on and finds the cheeks (`HerSoftSupport`); the model's own morph is always used first.
+ */
+export type HerFaceSoft = 'puff';
+export interface HerSoftSupport { readonly puff?: boolean }
+/** What the card says the soft layer builds it from (the 近似 line's words). */
+export const HER_SOFT_WORDS: Readonly<Record<HerFaceSoft, string>> = Object.freeze({ puff: '软层把脸颊从里往外鼓' });
+export interface HerFaceSpec { readonly scope: HerFaceScope; readonly morphs: readonly HerFaceMorph[]; readonly soft: HerFaceSoft | null; /** The soft layer's puff also reads this action's first morph key as how far a pout is (a pout puffs the cheeks a little where the model has no shape of its own). */ readonly drives: 'pout' | null }
 
 export interface HerActionSpec {
   readonly id: HerActionId;
@@ -85,9 +95,9 @@ const standIn = (track: string, slot: MorphSlot | null, from: string, gain: numb
  * the clip's own う at 0.42, lighter than a real pucker), plus both mouth corners down when the model has no frowns of its own.
  */
 export const POUT_STAND_IN_GAIN = 0.6;
-const face = (id: HerActionId, name: string, sha256: string, durationFrames: number, scope: HerFaceScope, parts: string, morphs: readonly HerFaceMorph[]): HerActionSpec =>
+const face = (id: HerActionId, name: string, sha256: string, durationFrames: number, scope: HerFaceScope, parts: string, morphs: readonly HerFaceMorph[], soft: HerFaceSoft | null = null, drives: 'pout' | null = null): HerActionSpec =>
   Object.freeze({ id, name, mode: 'face', sha256, durationFrames, required: Object.freeze([]), needsFingers: false, companion: null, rate: 1, strength: 1, parts,
-    face: Object.freeze({ scope, morphs: Object.freeze([...morphs]) }) });
+    face: Object.freeze({ scope, morphs: Object.freeze([...morphs]), soft, drives }) });
 
 /** The pinned table. A test keeps it equal to the catalog; the host checks the bytes against `sha256` again. */
 export const HER_ACTION_SPECS: Readonly<Record<HerActionId, HerActionSpec>> = Object.freeze({
@@ -119,7 +129,7 @@ export const HER_ACTION_SPECS: Readonly<Record<HerActionId, HerActionSpec>> = Ob
   // T-215 (2026-11-05): Codex's morph-only face shapes, T-211 batches 006 and 007, bytes as delivered.
   'cheek-puff': face('cheek-puff', '鼓腮', 'f88f34af4a5a5c1d944144d75349bacb4eeee7c632cb757efb1e0a672c460c5a', 55, 'mouth', '脸颊（嘴的一部分）', [
     morph('cheekPuff', null, true, '鼓腮的表情（cheekPuff）', NAMED_FACE_SHAPES.cheekPuff),
-  ]),
+  ], 'puff'),
   // Codex's second round: mouthPucker alone read too weak, so う and both mouth corners come with it (one mouth shape).
   pout: face('pout', '撅嘴', '9d4bf07743ec0d63975c60568ec0792173f2aaedf5c76c1a97b60dd77d434450', 62, 'mouth', '嘴', [
     // Skeleton step 2: a vertex-checked slot; without it, "う" plus the mouth corners stand in (lighter; the card says 近似).
@@ -130,7 +140,7 @@ export const HER_ACTION_SPECS: Readonly<Record<HerActionId, HerActionSpec>> = Ob
     morph('う', 'u', false, '口型“う”'),
     morph('mouthFrownLeft', null, false, '左嘴角下压', NAMED_FACE_SHAPES.mouthFrownLeft),
     morph('mouthFrownRight', null, false, '右嘴角下压', NAMED_FACE_SHAPES.mouthFrownRight),
-  ]),
+  ], null, 'pout'),
   // The model's +X eye (on screen: her left eye, the right one in the picture). The other eye and both eyeballs keep moving.
   wink: face('wink', '眨一只眼', '39c5e05375d1824a923488d2a28fb22a02545bc4c8d2ed286a51a0377ef2a7d0', 16, 'eyelids', '一侧眼皮', [
     // Skeleton step 2: no wink of that eye of its own: the other eye's (the model's right) stands in, as authored.
@@ -178,9 +188,9 @@ export interface HerActionCue { id: string; action: HerActionId; at: number; exp
 export interface HerActionResource { cueId: string; action: HerActionId; packId: typeof HER_ACTION_PACK; motionId: HerActionId; url: string; sha256: string; durationMs: number }
 /** The companion stage's answer, stage → host (the test note says what happened). */
 export type HerActionStatus = 'played' | 'missing' | 'unfit' | 'busy' | 'failed';
-export interface HerActionOutcome { cueId: string; status: HerActionStatus; missing: string[]; detail: string }
+export interface HerActionOutcome { cueId: string; status: HerActionStatus; missing: string[]; detail: string; how?: HerActionHow; waitedMs?: number }
 /** What a test command gets back: the companion's answer, or that no companion window was there, or no answer in time. */
-export interface HerActionPlayResult { status: HerActionStatus | 'no-window' | 'no-answer' | 'window-off'; missing: string[]; detail: string }
+export interface HerActionPlayResult { status: HerActionStatus | 'no-window' | 'no-answer' | 'window-off'; missing: string[]; detail: string; how?: HerActionHow; waitedMs?: number }
 /** How long a cue may wait for the stage, and how long the host waits for the companion's answer. */
 export const HER_ACTION_CUE_MS = 8_000;
 
@@ -199,7 +209,7 @@ export function readHerActionOutcome(value: unknown): HerActionOutcome | null {
   if (typeof row.cueId !== 'string' || !CUE_ID.test(row.cueId) || !['played', 'missing', 'unfit', 'busy', 'failed'].includes(row.status as string)) return null;
   const missing = Array.isArray(row.missing) ? row.missing.filter((part): part is string => typeof part === 'string' && part.length > 0 && part.length <= 24).slice(0, 8) : [];
   const detail = typeof row.detail === 'string' ? row.detail.slice(0, 120) : '';
-  return { cueId: row.cueId, status: row.status as HerActionStatus, missing, detail };
+  return { cueId: row.cueId, status: row.status as HerActionStatus, missing, detail, ...readHerActionHow(row) };
 }
 
 /**
@@ -240,14 +250,14 @@ export interface HerActionSupport {
  * the same part words the stage's skip note uses.
  */
 export function herActionSupport(profile: ModelProfile | null | undefined, haikuBones: Partial<Record<StandardBone, number>> = {},
-  haikuMorphs: Partial<Record<MorphSlot, number>> = {}): Record<HerActionId, HerActionSupport> {
+  haikuMorphs: Partial<Record<MorphSlot, number>> = {}, soft: HerSoftSupport = {}): Record<HerActionId, HerActionSupport> {
   const fingers = profileFingerCount(profile);
   // Bones haiku matched (and the vertex check passed) count as there, as on the capability card; the stage fills them in on load.
   const has = (slot: StandardBone) => { const state = profileBoneState(profile, slot); return state || (Number.isInteger(haikuBones[slot]) && haikuBones[slot]! >= 0); };
   const out = {} as Record<HerActionId, HerActionSupport>;
   for (const id of HER_ACTIONS) {
     const spec = HER_ACTION_SPECS[id];
-    const face = profile && spec.face ? faceSupport(spec.face, profile, haikuMorphs) : null;
+    const face = profile && spec.face ? faceSupport(spec.face, profile, haikuMorphs, soft) : null;
     const missing = !profile ? ['模型档案'] : face ? face.missing : herActionMissing(spec, has, undefined, fingers);
     out[id] = { id, ok: missing.length === 0, missing, ...(face?.approximations.length ? { approximate: face.approximations } : {}) };
   }
@@ -257,7 +267,7 @@ export function herActionSupport(profile: ModelProfile | null | undefined, haiku
  * A face action on this profile: resolveFaceMorphs over the profile's slots and named face shapes (each already vertex-checked),
  * so the card says what the stage will do: missing parts, or an approximation and what it is built from.
  */
-function faceSupport(face: HerFaceSpec, profile: ModelProfile, haikuMorphs: Partial<Record<MorphSlot, number>>): { missing: string[]; approximations: FaceApproximation[] } {
+function faceSupport(face: HerFaceSpec, profile: ModelProfile, haikuMorphs: Partial<Record<MorphSlot, number>>, soft: HerSoftSupport): { missing: string[]; approximations: FaceApproximation[] } {
   const names: Record<string, number> = {};
   for (const [shape, entry] of Object.entries(profile.faceShapes ?? {})) if (entry && Number.isInteger(entry.index) && entry.index >= 0) names[shape] = entry.index;
   const count = Math.max(0, profile.counts?.morphs ?? 0);
@@ -266,6 +276,9 @@ function faceSupport(face: HerFaceSpec, profile: ModelProfile, haikuMorphs: Part
     return own >= 0 ? own : Number.isInteger(haiku) && haiku! >= 0 ? haiku! : -1;
   };
   const { missing, approximations } = resolveFaceMorphs(face, { names, count, slot, displaces: () => true });
+  // The soft layer stands in where the model has no shape and the layer is on and finds the cheeks (only the shape itself, lighter than a real one).
+  if (missing.length && face.soft && soft[face.soft] === true)
+    return { missing: [], approximations: [...approximations, { part: face.morphs[0].part, using: [HER_SOFT_WORDS[face.soft]], lighter: true }] };
   return { missing, approximations };
 }
 

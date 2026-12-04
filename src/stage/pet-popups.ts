@@ -77,6 +77,10 @@ export const PET_FLOATING_NOT_POPUPS: Readonly<Record<string, { what: string; wh
   // 屏幕只读大概 (2026-11-04): her "要我凑近看看吗" as a prompt in the companion's chat.
   'look-offer': { what: '"让她看清楚屏幕吗？"（看吧 / 不用）', why: '是她在对话里问你的话：等你点，或你回一句话、她的邀请过期、换对话、关掉共享时自己消失；收起工具栏不替你回答，也不从工具栏打开',
     sources: ['src/senses/LookOfferPrompt.ts'] },
+  // I-259 (docs/claude/2026-11-28-i259-round1.md): the toolbar's buttons are drawn from the registry, and the new interface adds a 「更多」 panel.
+  // ui-zh-ok: the popup registry's note for developers and tests, never shown
+  'window-controls': { what: '小窗新界面 B 的「更多」面板，和画出工具栏按钮的登记表（I-259）', why: '「更多」面板只在新界面第 3 步的开关打开时才有，由「更多」键开合、Esc 收起、全部收起时一并关闭；登记表和旧工具栏文件只是把上面已经登记过的工具栏按钮画出来，没有自己的浮窗',
+    sources: ['src/stage/window-controls/registry.ts', 'src/stage/window-controls/more-menu.ts', 'src/stage/window-controls/panels.ts', 'src/wiring/window-panels-wiring.ts'] },
 };
 
 /** Source files with the same markers that never put anything in the companion window. */
@@ -85,6 +89,8 @@ export const NOT_IN_PET_WINDOW: Readonly<Record<string, string>> = {
   'src/unbound/input-senses.ts': '全屏 Unbound 的小输入框页面（I-190 感知面板）', // ui-zh-ok: the registry's note for developers and tests, never shown
   'src/cards/CharacterPage.ts': '控制窗口的角色页',
   'src/settings/ControlNavigation.ts': '控制窗口的导航',
+  'src/settings/panel-view.ts': '控制窗口的侧边栏和分区；点「画像与称呼」时按一下画像按钮（它自己不做浮层）', // ui-zh-ok: a developer register, never shown
+  'src/settings/header-menu.ts': '控制窗口头部的「…」菜单（在控制窗口里，不在桌宠窗口）', // ui-zh-ok: a developer register, never shown
   'src/senses/AmbientAudio.ts': '旧的环境音面板，桌宠现在用 AudioReadingClient',
   'src/wiring/settings-wiring.ts': '控制窗口设置页的两个对话框（恢复默认、选截屏）',
 };
@@ -97,9 +103,12 @@ export class PetPopups {
   }
   openKeys(): PetPopupKey[] { return PET_POPUP_KEYS.filter(key => this.isOpen(key)); }
   /** Closes every open panel; one that fails to close does not keep the others open. Returns the ones it closed. */
-  closeAll(): PetPopupKey[] {
+  closeAll(): PetPopupKey[] { return this.close(PET_POPUP_KEYS); }
+  /** Closes the open ones among `keys` (I-259 step 4: Esc and "one panel at a time" close only the panels). */
+  // no-pet-ok: the existing type name
+  close(keys: readonly PetPopupKey[]): PetPopupKey[] {
     const closed: PetPopupKey[] = [];
-    for (const key of PET_POPUP_KEYS) {
+    for (const key of keys) {
       if (!this.isOpen(key)) continue;
       try { this.handles[key].close(); closed.push(key); } catch (error) { this.onError(String(error)); }
     }

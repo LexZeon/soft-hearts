@@ -136,7 +136,7 @@ export interface SensesNeeds {
   agentInterconnected: ConstructorParameters<typeof CallOffers>[0]['interconnected'];
   recentLines(): string[];
   /** 大脑 I-134: a voice utterance starts from her archive's window (electron/brain/long-chat/host.ts). */
-  longChatHistory(input: { knobs: unknown; archives: readonly unknown[]; scope: unknown; turnId: string; labels: unknown; language: string }): ChatMessage[] | null;
+  longChatHistory(input: { knobs: unknown; archives: readonly unknown[]; scope: unknown; turnId: string; labels: unknown; language: string; current?: { content: string; createdAt: number | null } }): ChatMessage[] | null;
   mutate<T>(operation: () => Promise<T>): Promise<T>;
   replySurface(): ReplyProofSurface | null;
   herOnScreen(): boolean;
@@ -235,6 +235,13 @@ let userGaze!: UserGazeHost;
 let cameraEye!: CameraTrayEye;
 let cameraSamples!: CameraSampleBroker;
 let presencePorts!: SensesProvides['presencePorts'];
+/** I-252: screen sharing is on now / turn it off as the user's own switch does (the chosen window is gone: electron/senses/watch-continuity/source-gone.ts). Only ever off. */
+export function screenShareOn(): boolean { return media?.state.screenSharing === true; }
+export function closeScreenShare(): void {
+  const previous = { ...media.state };
+  media.update({ screenSharing: false }, 'pet'); // no-pet-ok: the media owner id of the companion window, as MediaRuntime's SCREEN_OWNER
+  mediaChanged(previous);
+}
 export function keepForSensorWindows(parts: { needs: SensesNeeds; media: MediaRuntime; mediaChanged: (previous: RuntimeState) => void; cameraGlance: CameraGlance;
   userGaze: UserGazeHost; cameraEye: CameraTrayEye; cameraSamples: CameraSampleBroker; presencePorts: SensesProvides['presencePorts'] }): void {
   sensorNeeds = parts.needs; media = parts.media; mediaChanged = parts.mediaChanged; cameraGlance = parts.cameraGlance; userGaze = parts.userGaze;

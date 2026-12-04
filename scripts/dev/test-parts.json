@@ -64,10 +64,44 @@
    "foundation"
   ]
  },
- "tests/agent-channel-transport.test.ts": {
+ "tests/agent-channel-setup-file.test.ts": {
   "owner": "safety",
   "parts": [
    "safety"
+  ]
+ },
+ "tests/agent-channel-transport.test.ts": {
+  "owner": "safety",
+  "parts": [
+   "safety",
+   "foundation"
+  ]
+ },
+ "tests/agent-history-outlet.test.ts": {
+  "owner": "memory",
+  "parts": [
+   "memory",
+   "brain",
+   "foundation"
+  ]
+ },
+ "tests/agent-key.test.ts": {
+  "owner": "memory",
+  "parts": [
+   "settings",
+   "memory",
+   "brain",
+   "initiative",
+   "safety",
+   "foundation"
+  ]
+ },
+ "tests/agent-program.test.ts": {
+  "owner": "brain",
+  "parts": [
+   "brain",
+   "safety",
+   "foundation"
   ]
  },
  "tests/ambient-asr.test.ts": {
@@ -152,6 +186,12 @@
   "owner": "none",
   "parts": []
  },
+ "tests/app-icon.test.ts": {
+  "owner": "foundation",
+  "parts": [
+   "foundation"
+  ]
+ },
  "tests/app-identity.test.ts": {
   "owner": "voice",
   "parts": [
@@ -232,7 +272,8 @@
  "tests/assistant.test.ts": {
   "owner": "safety",
   "parts": [
-   "safety"
+   "safety",
+   "foundation"
   ]
  },
  "tests/atomic-file-stores.test.ts": {
@@ -687,6 +728,15 @@
    "foundation"
   ]
  },
+ "tests/call-cold-turns.test.ts": {
+  "owner": "brain",
+  "parts": [
+   "memory",
+   "brain",
+   "voice",
+   "foundation"
+  ]
+ },
  "tests/call-her-voice.test.ts": {
   "owner": "voice",
   "parts": [
@@ -744,7 +794,8 @@
   "owner": "settings",
   "parts": [
    "settings",
-   "mood"
+   "mood",
+   "foundation"
   ]
  },
  "tests/capability-preview.test.ts": {
@@ -804,6 +855,13 @@
    "unbound",
    "foundation",
    "wiring"
+  ]
+ },
+ "tests/channel-link-slot.test.ts": {
+  "owner": "safety",
+  "parts": [
+   "safety",
+   "foundation"
   ]
  },
  "tests/channel-talk-state.test.ts": {
@@ -1000,6 +1058,10 @@
    "foundation"
   ]
  },
+ "tests/chat-acceptance-edition.test.mjs": {
+  "owner": "none",
+  "parts": []
+ },
  "tests/chat-acceptance-model.test.mjs": {
   "owner": "none",
   "parts": []
@@ -1055,6 +1117,14 @@
    "brain"
   ]
  },
+ "tests/chat-engine-contract.test.ts": {
+  "owner": "brain",
+  "parts": [
+   "brain",
+   "foundation",
+   "wiring"
+  ]
+ },
  "tests/chat-gesture-host.test.ts": {
   "owner": "actions",
   "parts": [
@@ -1076,6 +1146,20 @@
   "parts": [
    "stage",
    "actions",
+   "foundation"
+  ]
+ },
+ "tests/chat-launch-env.test.ts": {
+  "owner": "brain",
+  "parts": [
+   "brain",
+   "foundation"
+  ]
+ },
+ "tests/chat-model-switch-notice.test.ts": {
+  "owner": "brain",
+  "parts": [
+   "brain",
    "foundation"
   ]
  },
@@ -1111,6 +1195,21 @@
    "brain",
    "safety",
    "foundation"
+  ]
+ },
+ "tests/chat-slot-board.test.ts": {
+  "owner": "brain",
+  "parts": [
+   "brain",
+   "initiative",
+   "foundation",
+   "wiring"
+  ]
+ },
+ "tests/chat-slot-contract.test.ts": {
+  "owner": "brain",
+  "parts": [
+   "brain"
   ]
  },
  "tests/chat-unavailable-alive.test.ts": {
@@ -1157,13 +1256,15 @@
  "tests/claude-code-repoint-c089.test.ts": {
   "owner": "safety",
   "parts": [
-   "safety"
+   "safety",
+   "foundation"
   ]
  },
  "tests/claude-code-repoint.test.ts": {
   "owner": "safety",
   "parts": [
-   "safety"
+   "safety",
+   "foundation"
   ]
  },
  "tests/claude-env-from-session.test.ts": {
@@ -1174,6 +1275,7 @@
    "mood",
    "brain",
    "safety",
+   "foundation",
    "wiring"
   ]
  },
@@ -1200,6 +1302,13 @@
   "parts": [
    "brain",
    "foundation"
+  ]
+ },
+ "tests/claude-launch-verbatim.test.ts": {
+  "owner": "brain",
+  "parts": [
+   "brain",
+   "safety"
   ]
  },
  "tests/claude-names.test.mjs": {
@@ -1289,27 +1398,31 @@
   "owner": "brain",
   "parts": [
    "brain",
-   "initiative"
+   "initiative",
+   "foundation"
   ]
  },
  "tests/claude-tasks-policy.test.ts": {
   "owner": "safety",
   "parts": [
    "brain",
-   "safety"
+   "safety",
+   "foundation"
   ]
  },
  "tests/claude-tasks.test.ts": {
   "owner": "safety",
   "parts": [
    "brain",
-   "safety"
+   "safety",
+   "foundation"
   ]
  },
  "tests/claude.test.ts": {
   "owner": "brain",
   "parts": [
-   "brain"
+   "brain",
+   "foundation"
   ]
  },
  "tests/click-through-default.test.ts": {
@@ -1637,7 +1750,8 @@
  "tests/control-navigation.test.ts": {
   "owner": "settings",
   "parts": [
-   "settings"
+   "settings",
+   "foundation"
   ]
  },
  "tests/conversation-context.test.ts": {
@@ -1681,6 +1795,51 @@
    "foundation"
   ]
  },
+ "tests/css-comments-closed.test.ts": {
+  "owner": "none",
+  "parts": []
+ },
+ "tests/cx651-rhythm-only-system-audio.test.ts": {
+  "owner": "senses",
+  "parts": [
+   "senses",
+   "brain",
+   "safety",
+   "foundation"
+  ]
+ },
+ "tests/cx653-voice-preview-spend.test.ts": {
+  "owner": "safety",
+  "parts": [
+   "safety",
+   "foundation"
+  ]
+ },
+ "tests/cx654-drama3-only-reentry.test.mjs": {
+  "owner": "none",
+  "parts": []
+ },
+ "tests/cx654-first-pin-write.test.ts": {
+  "owner": "settings",
+  "parts": [
+   "settings",
+   "foundation"
+  ]
+ },
+ "tests/cx656-material-label.test.ts": {
+  "owner": "senses",
+  "parts": [
+   "senses",
+   "brain",
+   "initiative"
+  ]
+ },
+ "tests/cx661-default-place-type.test.ts": {
+  "owner": "unbound",
+  "parts": [
+   "unbound"
+  ]
+ },
  "tests/daily-check-shutdown.test.mjs": {
   "owner": "none",
   "parts": []
@@ -1689,6 +1848,12 @@
   "owner": "actions",
   "parts": [
    "actions"
+  ]
+ },
+ "tests/data-map-carry.test.ts": {
+  "owner": "foundation",
+  "parts": [
+   "foundation"
   ]
  },
  "tests/data-map.test.ts": {
@@ -1726,6 +1891,161 @@
    "actions"
   ]
  },
+ "tests/deform-box-figure.test.ts": {
+  "owner": "stage",
+  "parts": [
+   "stage",
+   "unbound"
+  ]
+ },
+ "tests/deform-box-real.test.ts": {
+  "owner": "stage",
+  "parts": [
+   "stage"
+  ]
+ },
+ "tests/deform-box-wiring.test.ts": {
+  "owner": "unbound",
+  "parts": [
+   "stage",
+   "mood",
+   "unbound",
+   "voice"
+  ]
+ },
+ "tests/deform-box.test.ts": {
+  "owner": "stage",
+  "parts": [
+   "stage"
+  ]
+ },
+ "tests/deform-figure.test.ts": {
+  "owner": "stage",
+  "parts": [
+   "stage",
+   "mood",
+   "unbound"
+  ]
+ },
+ "tests/deform-hook.test.ts": {
+  "owner": "stage",
+  "parts": [
+   "stage"
+  ]
+ },
+ "tests/deform-layer.test.ts": {
+  "owner": "stage",
+  "parts": [
+   "stage"
+  ]
+ },
+ "tests/deform-page.test.ts": {
+  "owner": "stage",
+  "parts": [
+   "settings",
+   "stage",
+   "unbound",
+   "safety",
+   "foundation"
+  ]
+ },
+ "tests/deform-parts-real.test.ts": {
+  "owner": "stage",
+  "parts": [
+   "stage"
+  ]
+ },
+ "tests/deform-parts.test.ts": {
+  "owner": "stage",
+  "parts": [
+   "stage"
+  ]
+ },
+ "tests/deform-puff-gene.test.ts": {
+  "owner": "unbound",
+  "parts": [
+   "stage",
+   "unbound"
+  ]
+ },
+ "tests/deform-puff-real.test.ts": {
+  "owner": "stage",
+  "parts": [
+   "stage"
+  ]
+ },
+ "tests/deform-puff-record.test.ts": {
+  "owner": "stage",
+  "parts": [
+   "stage",
+   "brain"
+  ]
+ },
+ "tests/deform-puff-shape.test.ts": {
+  "owner": "stage",
+  "parts": [
+   "stage"
+  ]
+ },
+ "tests/deform-puff-wiring.test.ts": {
+  "owner": "stage",
+  "parts": [
+   "stage",
+   "mood",
+   "brain",
+   "unbound",
+   "actions"
+  ]
+ },
+ "tests/deform-puff.test.ts": {
+  "owner": "stage",
+  "parts": [
+   "stage"
+  ]
+ },
+ "tests/deform-real.test.ts": {
+  "owner": "stage",
+  "parts": [
+   "stage"
+  ]
+ },
+ "tests/deform-rules.test.ts": {
+  "owner": "stage",
+  "parts": [
+   "stage"
+  ]
+ },
+ "tests/deform-spot-figure.test.ts": {
+  "owner": "stage",
+  "parts": [
+   "stage",
+   "mood",
+   "unbound"
+  ]
+ },
+ "tests/deform-spot-real.test.ts": {
+  "owner": "stage",
+  "parts": [
+   "stage",
+   "mood"
+  ]
+ },
+ "tests/deform-spot.test.ts": {
+  "owner": "stage",
+  "parts": [
+   "stage"
+  ]
+ },
+ "tests/deform-spring.test.ts": {
+  "owner": "stage",
+  "parts": [
+   "stage"
+  ]
+ },
+ "tests/desktop-api-callers.test.ts": {
+  "owner": "none",
+  "parts": []
+ },
  "tests/desktop-channel.test.ts": {
   "owner": "foundation",
   "parts": [
@@ -1748,6 +2068,12 @@
   "owner": "none",
   "parts": []
  },
+ "tests/desktop-shortcut-offer.test.ts": {
+  "owner": "foundation",
+  "parts": [
+   "foundation"
+  ]
+ },
  "tests/desktop-shortcut.test.ts": {
   "owner": "foundation",
   "parts": [
@@ -1757,6 +2083,14 @@
  "tests/dev-build-candidate.test.mjs": {
   "owner": "none",
   "parts": []
+ },
+ "tests/device-slow.test.ts": {
+  "owner": "voice",
+  "parts": [
+   "memory",
+   "unbound",
+   "voice"
+  ]
  },
  "tests/diary-panel.test.ts": {
   "owner": "memory",
@@ -1829,9 +2163,105 @@
    "stage"
   ]
  },
+ "tests/edition-chat-worlds.test.ts": {
+  "owner": "none",
+  "parts": []
+ },
+ "tests/edition-fake.test.ts": {
+  "owner": "foundation",
+  "parts": [
+   "foundation"
+  ]
+ },
+ "tests/edition-file.test.ts": {
+  "owner": "foundation",
+  "parts": [
+   "foundation"
+  ]
+ },
+ "tests/edition-identity.test.ts": {
+  "owner": "safety",
+  "parts": [
+   "senses",
+   "safety",
+   "foundation",
+   "wiring"
+  ]
+ },
+ "tests/edition-lacks-conversion.test.ts": {
+  "owner": "cards",
+  "parts": [
+   "cards",
+   "foundation",
+   "wiring"
+  ]
+ },
+ "tests/edition-lacks.test.ts": {
+  "owner": "settings",
+  "parts": [
+   "settings",
+   "initiative",
+   "safety",
+   "cards",
+   "foundation",
+   "wiring"
+  ]
+ },
+ "tests/edition-literals.test.ts": {
+  "owner": "none",
+  "parts": []
+ },
+ "tests/edition-names-shared.test.ts": {
+  "owner": "brain",
+  "parts": [
+   "brain",
+   "safety",
+   "foundation"
+  ]
+ },
+ "tests/edition-real-chat.test.ts": {
+  "owner": "foundation",
+  "parts": [
+   "foundation"
+  ]
+ },
+ "tests/edition-shared-pieces.test.ts": {
+  "owner": "none",
+  "parts": []
+ },
+ "tests/edition-thin.test.ts": {
+  "owner": "safety",
+  "parts": [
+   "settings",
+   "brain",
+   "safety",
+   "foundation",
+   "wiring"
+  ]
+ },
+ "tests/edition-words.test.ts": {
+  "owner": "foundation",
+  "parts": [
+   "foundation",
+   "wiring"
+  ]
+ },
+ "tests/editions-sync.test.ts": {
+  "owner": "none",
+  "parts": []
+ },
  "tests/electron-cleanup.test.ts": {
   "owner": "none",
   "parts": []
+ },
+ "tests/emoji-journal.test.ts": {
+  "owner": "stage",
+  "parts": [
+   "stage",
+   "memory",
+   "brain",
+   "foundation"
+  ]
  },
  "tests/emotional-voice.test.ts": {
   "owner": "voice",
@@ -1873,8 +2303,10 @@
   ]
  },
  "tests/experience-archive.test.mjs": {
-  "owner": "none",
-  "parts": []
+  "owner": "foundation",
+  "parts": [
+   "foundation"
+  ]
  },
  "tests/experience-backup-data-map.test.ts": {
   "owner": "foundation",
@@ -1883,16 +2315,26 @@
   ]
  },
  "tests/experience-backup-voice-keep.test.ts": {
-  "owner": "none",
-  "parts": []
+  "owner": "foundation",
+  "parts": [
+   "foundation"
+  ]
  },
  "tests/experience-backup.test.mjs": {
   "owner": "none",
   "parts": []
  },
+ "tests/experience-carry-her-over.test.mjs": {
+  "owner": "foundation",
+  "parts": [
+   "foundation"
+  ]
+ },
  "tests/experience-daily-check.test.mjs": {
-  "owner": "none",
-  "parts": []
+  "owner": "foundation",
+  "parts": [
+   "foundation"
+  ]
  },
  "tests/experience-nightly-stable.test.mjs": {
   "owner": "none",
@@ -2000,6 +2442,14 @@
    "mood"
   ]
  },
+ "tests/fake-agent-chat.test.ts": {
+  "owner": "brain",
+  "parts": [
+   "mood",
+   "brain",
+   "foundation"
+  ]
+ },
  "tests/familiarity-eval.test.ts": {
   "owner": "memory",
   "parts": [
@@ -2082,6 +2532,10 @@
   "parts": [
    "brain"
   ]
+ },
+ "tests/find-index.test.mjs": {
+  "owner": "none",
+  "parts": []
  },
  "tests/first-start-harness.test.mjs": {
   "owner": "none",
@@ -2169,7 +2623,21 @@
    "foundation"
   ]
  },
+ "tests/greeting-hold.test.ts": {
+  "owner": "brain",
+  "parts": [
+   "memory",
+   "brain"
+  ]
+ },
  "tests/greeting-on-switch.test.ts": {
+  "owner": "brain",
+  "parts": [
+   "brain",
+   "foundation"
+  ]
+ },
+ "tests/greeting-two-windows.test.ts": {
   "owner": "brain",
   "parts": [
    "brain",
@@ -2199,9 +2667,44 @@
    "mood"
   ]
  },
+ "tests/head-rhythm-gene.test.ts": {
+  "owner": "stage",
+  "parts": [
+   "stage",
+   "unbound",
+   "foundation"
+  ]
+ },
+ "tests/head-rhythm-setting.test.ts": {
+  "owner": "settings",
+  "parts": [
+   "settings",
+   "stage",
+   "unbound",
+   "safety",
+   "foundation"
+  ]
+ },
+ "tests/head-rhythm.test.ts": {
+  "owner": "unbound",
+  "parts": [
+   "stage",
+   "unbound"
+  ]
+ },
  "tests/her-action-host.test.ts": {
   "owner": "actions",
   "parts": [
+   "actions"
+  ]
+ },
+ "tests/her-action-meets-show.test.ts": {
+  "owner": "stage",
+  "parts": [
+   "stage",
+   "memory",
+   "brain",
+   "unbound",
    "actions"
   ]
  },
@@ -2314,6 +2817,14 @@
    "foundation"
   ]
  },
+ "tests/home-panel.test.mjs": {
+  "owner": "settings",
+  "parts": [
+   "settings",
+   "mood",
+   "foundation"
+  ]
+ },
  "tests/hover-visibility.test.ts": {
   "owner": "stage",
   "parts": [
@@ -2358,7 +2869,8 @@
    "senses",
    "mood",
    "brain",
-   "initiative"
+   "initiative",
+   "foundation"
   ]
  },
  "tests/i024-capability-host.test.ts": {
@@ -2387,6 +2899,7 @@
   "owner": "safety",
   "parts": [
    "settings",
+   "stage",
    "brain",
    "safety",
    "foundation"
@@ -2533,7 +3046,8 @@
  "tests/i061-link-read.test.ts": {
   "owner": "safety",
   "parts": [
-   "safety"
+   "safety",
+   "foundation"
   ]
  },
  "tests/i065-channel-voice-style.test.ts": {
@@ -2602,7 +3116,8 @@
   "parts": [
    "initiative",
    "safety",
-   "cards"
+   "cards",
+   "foundation"
   ]
  },
  "tests/i071-convert-fix3.test.ts": {
@@ -2619,7 +3134,8 @@
   "parts": [
    "memory",
    "safety",
-   "cards"
+   "cards",
+   "foundation"
   ]
  },
  "tests/i071-convert-fix5.test.ts": {
@@ -2673,7 +3189,8 @@
   "parts": [
    "memory",
    "brain",
-   "cards"
+   "cards",
+   "foundation"
   ]
  },
  "tests/i071-draft-guard-language.test.ts": {
@@ -3033,6 +3550,12 @@
   "owner": "none",
   "parts": []
  },
+ "tests/i117-laughter-sentence.test.ts": {
+  "owner": "safety",
+  "parts": [
+   "safety"
+  ]
+ },
  "tests/i117-safety-card-ui.test.ts": {
   "owner": "safety",
   "parts": [
@@ -3317,7 +3840,8 @@
   "parts": [
    "settings",
    "initiative",
-   "safety"
+   "safety",
+   "foundation"
   ]
  },
  "tests/i174-beat-gates.test.ts": {
@@ -3454,8 +3978,10 @@
   ]
  },
  "tests/i179-mood-timeline-script.test.mjs": {
-  "owner": "none",
-  "parts": []
+  "owner": "foundation",
+  "parts": [
+   "foundation"
+  ]
  },
  "tests/i185-kiss-hug-gene.test.ts": {
   "owner": "unbound",
@@ -3910,6 +4436,167 @@
    "foundation"
   ]
  },
+ "tests/i247-own-folder.test.ts": {
+  "owner": "initiative",
+  "parts": [
+   "memory",
+   "initiative",
+   "cards",
+   "foundation"
+  ]
+ },
+ "tests/i247-own-time.test.ts": {
+  "owner": "initiative",
+  "parts": [
+   "memory",
+   "brain",
+   "initiative",
+   "safety"
+  ]
+ },
+ "tests/i252-bundle-rhythm-only-listen.test.ts": {
+  "owner": "unbound",
+  "parts": [
+   "unbound"
+  ]
+ },
+ "tests/i252-face-locked-notice.test.ts": {
+  "owner": "senses",
+  "parts": [
+   "senses",
+   "foundation"
+  ]
+ },
+ "tests/i252-lost-window-closes-share.test.ts": {
+  "owner": "senses",
+  "parts": [
+   "senses",
+   "foundation"
+  ]
+ },
+ "tests/i258-call-bar-queue.test.ts": {
+  "owner": "voice",
+  "parts": [
+   "voice",
+   "foundation"
+  ]
+ },
+ "tests/i259-window-geometry.test.ts": {
+  "owner": "stage",
+  "parts": [
+   "stage"
+  ]
+ },
+ "tests/i259-window-hint-row.test.ts": {
+  "owner": "stage",
+  "parts": [
+   "stage",
+   "voice",
+   "foundation"
+  ]
+ },
+ "tests/i259-window-hint.test.ts": {
+  "owner": "stage",
+  "parts": [
+   "stage"
+  ]
+ },
+ "tests/i259-window-more-fold.test.ts": {
+  "owner": "stage",
+  "parts": [
+   "stage"
+  ]
+ },
+ "tests/i259-window-narrow-bar.test.ts": {
+  "owner": "stage",
+  "parts": [
+   "stage"
+  ]
+ },
+ "tests/i259-window-narrow.test.ts": {
+  "owner": "stage",
+  "parts": [
+   "stage"
+  ]
+ },
+ "tests/i259-window-one-place.test.ts": {
+  "owner": "stage",
+  "parts": [
+   "stage"
+  ]
+ },
+ "tests/i259-window-panels.test.ts": {
+  "owner": "stage",
+  "parts": [
+   "stage",
+   "senses"
+  ]
+ },
+ "tests/i259-window-registry.test.ts": {
+  "owner": "stage",
+  "parts": [
+   "stage",
+   "foundation"
+  ]
+ },
+ "tests/i259-window-sense-strip.test.ts": {
+  "owner": "stage",
+  "parts": [
+   "stage"
+  ]
+ },
+ "tests/i259-window-switches.test.ts": {
+  "owner": "stage",
+  "parts": [
+   "stage"
+  ]
+ },
+ "tests/i259-window-talk-bar.test.ts": {
+  "owner": "voice",
+  "parts": [
+   "stage",
+   "voice",
+   "foundation"
+  ]
+ },
+ "tests/i262-she-keeps-you.test.ts": {
+  "owner": "brain",
+  "parts": [
+   "brain",
+   "foundation"
+  ]
+ },
+ "tests/i265-emoji-by-haiku.test.ts": {
+  "owner": "stage",
+  "parts": [
+   "stage",
+   "memory",
+   "brain",
+   "foundation"
+  ]
+ },
+ "tests/i265-emoji-by-her-tail.test.ts": {
+  "owner": "memory",
+  "parts": [
+   "stage",
+   "memory",
+   "mood",
+   "brain",
+   "voice",
+   "foundation"
+  ]
+ },
+ "tests/i266-emoji-density.test.ts": {
+  "owner": "memory",
+  "parts": [
+   "stage",
+   "memory",
+   "mood",
+   "brain",
+   "voice",
+   "foundation"
+  ]
+ },
  "tests/idle-gesture-host.test.ts": {
   "owner": "mood",
   "parts": [
@@ -3949,6 +4636,10 @@
   "parts": [
    "actions"
   ]
+ },
+ "tests/idle-rhythm-metrics.test.mjs": {
+  "owner": "none",
+  "parts": []
  },
  "tests/image-depth-step1.test.ts": {
   "owner": "brain",
@@ -4054,6 +4745,16 @@
    "initiative",
    "foundation"
   ]
+ },
+ "tests/install-store-claude.test.ts": {
+  "owner": "foundation",
+  "parts": [
+   "foundation"
+  ]
+ },
+ "tests/install-typecheck-quiet.test.ts": {
+  "owner": "none",
+  "parts": []
  },
  "tests/interaction-budget-day.test.ts": {
   "owner": "none",
@@ -4208,6 +4909,10 @@
    "voice"
   ]
  },
+ "tests/k14-pull-host-reading.test.mjs": {
+  "owner": "none",
+  "parts": []
+ },
  "tests/k14-pull-sideways.test.ts": {
   "owner": "unbound",
   "parts": [
@@ -4235,6 +4940,81 @@
    "mood",
    "brain",
    "initiative"
+  ]
+ },
+ "tests/l01-chat-part-restore.test.ts": {
+  "owner": "memory",
+  "parts": [
+   "settings",
+   "memory",
+   "brain",
+   "foundation"
+  ]
+ },
+ "tests/l02-characters-unreadable.test.ts": {
+  "owner": "cards",
+  "parts": [
+   "cards"
+  ]
+ },
+ "tests/l02-invitation-tail.test.ts": {
+  "owner": "memory",
+  "parts": [
+   "memory"
+  ]
+ },
+ "tests/l02-journal-tail.test.ts": {
+  "owner": "memory",
+  "parts": [
+   "memory"
+  ]
+ },
+ "tests/l02-power-cut-flush.test.ts": {
+  "owner": "mood",
+  "parts": [
+   "stage",
+   "memory",
+   "mood",
+   "initiative",
+   "cards",
+   "actions",
+   "foundation"
+  ]
+ },
+ "tests/l02-settings-unreadable.test.ts": {
+  "owner": "settings",
+  "parts": [
+   "settings",
+   "foundation"
+  ]
+ },
+ "tests/l02-unbound-entry-damaged.test.ts": {
+  "owner": "unbound",
+  "parts": [
+   "unbound"
+  ]
+ },
+ "tests/l02f-unreadable-model-back.test.ts": {
+  "owner": "cards",
+  "parts": [
+   "settings",
+   "cards",
+   "actions",
+   "foundation"
+  ]
+ },
+ "tests/l03-read-once.test.ts": {
+  "owner": "voice",
+  "parts": [
+   "voice"
+  ]
+ },
+ "tests/l04-save-settings.test.ts": {
+  "owner": "voice",
+  "parts": [
+   "settings",
+   "voice",
+   "foundation"
   ]
  },
  "tests/l2-look-up-any-interaction.test.ts": {
@@ -4269,6 +5049,12 @@
    "wiring"
   ]
  },
+ "tests/layout-visibility-probe.test.mjs": {
+  "owner": "settings",
+  "parts": [
+   "settings"
+  ]
+ },
  "tests/lazy-parts.test.ts": {
   "owner": "safety",
   "parts": [
@@ -4276,17 +5062,25 @@
    "wiring"
   ]
  },
+ "tests/leftover-test-apps.test.mjs": {
+  "owner": "foundation",
+  "parts": [
+   "foundation"
+  ]
+ },
  "tests/link-path-identity-x449.test.ts": {
   "owner": "safety",
   "parts": [
-   "safety"
+   "safety",
+   "foundation"
   ]
  },
  "tests/link-unreadable-diagnostic.test.ts": {
   "owner": "safety",
   "parts": [
    "memory",
-   "safety"
+   "safety",
+   "foundation"
   ]
  },
  "tests/listen-kind-detect.test.ts": {
@@ -4572,6 +5366,16 @@
    "mood"
   ]
  },
+ "tests/mac-port.test.ts": {
+  "owner": "stage",
+  "parts": [
+   "stage",
+   "senses",
+   "brain",
+   "unbound",
+   "foundation"
+  ]
+ },
  "tests/media-input.test.ts": {
   "owner": "senses",
   "parts": [
@@ -4588,11 +5392,31 @@
    "voice"
   ]
  },
+ "tests/media-wake.test.ts": {
+  "owner": "voice",
+  "parts": [
+   "voice"
+  ]
+ },
+ "tests/memory-delete-hint.test.ts": {
+  "owner": "memory",
+  "parts": [
+   "memory",
+   "safety"
+  ]
+ },
  "tests/memory-keywords.test.ts": {
   "owner": "memory",
   "parts": [
    "senses",
    "memory"
+  ]
+ },
+ "tests/memory-message-status.test.ts": {
+  "owner": "memory",
+  "parts": [
+   "memory",
+   "foundation"
   ]
  },
  "tests/memory-notes-delete.test.ts": {
@@ -4650,6 +5474,12 @@
   ]
  },
  "tests/memory-windows-rename.test.ts": {
+  "owner": "memory",
+  "parts": [
+   "memory"
+  ]
+ },
+ "tests/memory-withdraw-residue.test.ts": {
   "owner": "memory",
   "parts": [
    "memory"
@@ -5282,6 +6112,10 @@
    "brain"
   ]
  },
+ "tests/output-guard.test.ts": {
+  "owner": "none",
+  "parts": []
+ },
  "tests/output-wake.test.ts": {
   "owner": "voice",
   "parts": [
@@ -5353,6 +6187,13 @@
    "wiring"
   ]
  },
+ "tests/panel-registry.test.ts": {
+  "owner": "settings",
+  "parts": [
+   "settings",
+   "foundation"
+  ]
+ },
  "tests/part-health-notice.test.ts": {
   "owner": "safety",
   "parts": [
@@ -5387,6 +6228,7 @@
  "tests/part-runner.test.ts": {
   "owner": "wiring",
   "parts": [
+   "foundation",
    "wiring"
   ]
  },
@@ -5397,7 +6239,7 @@
   ]
  },
  "tests/part-units.test.ts": {
-  "owner": "memory",
+  "owner": "safety",
   "parts": [
    "memory",
    "mood",
@@ -5459,7 +6301,8 @@
  "tests/personalize-authoring.test.ts": {
   "owner": "cards",
   "parts": [
-   "cards"
+   "cards",
+   "foundation"
   ]
  },
  "tests/personalize-body-advice-ui.test.ts": {
@@ -5800,8 +6643,20 @@
   ]
  },
  "tests/pin-delivery.test.ts": {
-  "owner": "none",
-  "parts": []
+  "owner": "foundation",
+  "parts": [
+   "foundation"
+  ]
+ },
+ "tests/pinch-strength.test.ts": {
+  "owner": "mood",
+  "parts": [
+   "stage",
+   "memory",
+   "mood",
+   "unbound",
+   "foundation"
+  ]
  },
  "tests/pmx-utf8.test.ts": {
   "owner": "stage",
@@ -5875,6 +6730,7 @@
   "parts": [
    "senses",
    "safety",
+   "foundation",
    "wiring"
   ]
  },
@@ -5908,7 +6764,8 @@
   "parts": [
    "settings",
    "senses",
-   "safety"
+   "safety",
+   "foundation"
   ]
  },
  "tests/pose-small-package.test.ts": {
@@ -5936,10 +6793,38 @@
    "senses"
   ]
  },
+ "tests/pout-fit.test.ts": {
+  "owner": "unbound",
+  "parts": [
+   "unbound"
+  ]
+ },
+ "tests/pout-still-same.test.ts": {
+  "owner": "none",
+  "parts": []
+ },
+ "tests/pout-still.test.ts": {
+  "owner": "none",
+  "parts": []
+ },
+ "tests/pout-talk.test.ts": {
+  "owner": "unbound",
+  "parts": [
+   "stage",
+   "unbound"
+  ]
+ },
  "tests/preinstalled-six-characters.test.ts": {
   "owner": "cards",
   "parts": [
    "cards"
+  ]
+ },
+ "tests/prepare-wanted.test.ts": {
+  "owner": "brain",
+  "parts": [
+   "brain",
+   "foundation"
   ]
  },
  "tests/presence-gate.test.mjs": {
@@ -5959,7 +6844,8 @@
  "tests/pretrial-functional.test.mjs": {
   "owner": "safety",
   "parts": [
-   "safety"
+   "safety",
+   "foundation"
   ]
  },
  "tests/pretrial-old-line.test.mjs": {
@@ -5973,7 +6859,18 @@
  "tests/pretrial.test.mjs": {
   "owner": "cards",
   "parts": [
-   "cards"
+   "cards",
+   "foundation"
+  ]
+ },
+ "tests/preview-does-not-act.test.ts": {
+  "owner": "unbound",
+  "parts": [
+   "memory",
+   "brain",
+   "unbound",
+   "actions",
+   "foundation"
   ]
  },
  "tests/preview-performance.test.ts": {
@@ -5999,6 +6896,10 @@
   ]
  },
  "tests/private-dir.test.ts": {
+  "owner": "none",
+  "parts": []
+ },
+ "tests/private-root.test.mjs": {
   "owner": "none",
   "parts": []
  },
@@ -6321,6 +7222,7 @@
    "stage",
    "brain",
    "initiative",
+   "foundation",
    "wiring"
   ]
  },
@@ -6514,6 +7416,10 @@
    "wiring"
   ]
  },
+ "tests/real-call-guard.test.ts": {
+  "owner": "none",
+  "parts": []
+ },
  "tests/real-disk.test.mjs": {
   "owner": "none",
   "parts": []
@@ -6548,6 +7454,30 @@
    "voice",
    "foundation",
    "wiring"
+  ]
+ },
+ "tests/recycle-failed-names.test.ts": {
+  "owner": "memory",
+  "parts": [
+   "memory",
+   "foundation"
+  ]
+ },
+ "tests/recycle-merged-names.test.ts": {
+  "owner": "memory",
+  "parts": [
+   "settings",
+   "memory",
+   "brain",
+   "foundation"
+  ]
+ },
+ "tests/recycle-restore-retry.test.ts": {
+  "owner": "memory",
+  "parts": [
+   "memory",
+   "safety",
+   "foundation"
   ]
  },
  "tests/relationship-card.test.ts": {
@@ -6614,6 +7544,13 @@
   "parts": [
    "brain",
    "foundation"
+  ]
+ },
+ "tests/reply-context-echo.test.ts": {
+  "owner": "brain",
+  "parts": [
+   "mood",
+   "brain"
   ]
  },
  "tests/reply-continuity.test.ts": {
@@ -6939,6 +7876,10 @@
    "brain"
   ]
  },
+ "tests/research-index-check.test.mjs": {
+  "owner": "none",
+  "parts": []
+ },
  "tests/retarget-imports.test.mjs": {
   "owner": "foundation",
   "parts": [
@@ -7044,6 +7985,10 @@
    "senses"
   ]
  },
+ "tests/safe-build-dir.test.mjs": {
+  "owner": "none",
+  "parts": []
+ },
  "tests/scan-follow-mouse-request.test.ts": {
   "owner": "settings",
   "parts": [
@@ -7133,13 +8078,22 @@
   ]
  },
  "tests/setup-platform.test.mjs": {
-  "owner": "none",
-  "parts": []
+  "owner": "brain",
+  "parts": [
+   "brain"
+  ]
  },
  "tests/she-chooses.test.ts": {
   "owner": "foundation",
   "parts": [
    "foundation"
+  ]
+ },
+ "tests/single-emoji-both-places.test.ts": {
+  "owner": "stage",
+  "parts": [
+   "stage",
+   "unbound"
   ]
  },
  "tests/single-emoji-controls.test.ts": {
@@ -7254,6 +8208,32 @@
    "foundation"
   ]
  },
+ "tests/small-call-lazy-table.test.ts": {
+  "owner": "brain",
+  "parts": [
+   "brain"
+  ]
+ },
+ "tests/small-call.test.ts": {
+  "owner": "brain",
+  "parts": [
+   "memory",
+   "brain",
+   "initiative",
+   "foundation",
+   "wiring"
+  ]
+ },
+ "tests/small-window-call-layout.test.ts": {
+  "owner": "stage",
+  "parts": [
+   "stage"
+  ]
+ },
+ "tests/smoke-bounded-close.test.ts": {
+  "owner": "none",
+  "parts": []
+ },
  "tests/smoke-entry-gates.test.ts": {
   "owner": "none",
   "parts": []
@@ -7274,19 +8254,57 @@
    "foundation"
   ]
  },
+ "tests/smoke-interposer-editions.test.ts": {
+  "owner": "brain",
+  "parts": [
+   "brain"
+  ]
+ },
  "tests/smoke-isolation.test.ts": {
   "owner": "safety",
   "parts": [
    "safety"
   ]
  },
+ "tests/smoke-pretrial-editions.test.ts": {
+  "owner": "foundation",
+  "parts": [
+   "foundation"
+  ]
+ },
  "tests/smoke-quit.test.mjs": {
+  "owner": "none",
+  "parts": []
+ },
+ "tests/smoke-stand-in.test.ts": {
+  "owner": "settings",
+  "parts": [
+   "settings",
+   "foundation"
+  ]
+ },
+ "tests/smoke-work-place.test.ts": {
   "owner": "none",
   "parts": []
  },
  "tests/soak.test.mjs": {
   "owner": "none",
   "parts": []
+ },
+ "tests/soft-layer-page.test.ts": {
+  "owner": "stage",
+  "parts": [
+   "settings",
+   "stage"
+  ]
+ },
+ "tests/soft-pull-strength.test.ts": {
+  "owner": "stage",
+  "parts": [
+   "stage",
+   "mood",
+   "unbound"
+  ]
  },
  "tests/source-desktop-shortcut.test.ts": {
   "owner": "none",
@@ -7550,8 +8568,10 @@
   "parts": []
  },
  "tests/start-latest.test.ts": {
-  "owner": "none",
-  "parts": []
+  "owner": "foundation",
+  "parts": [
+   "foundation"
+  ]
  },
  "tests/start-warm-paid.test.ts": {
   "owner": "brain",
@@ -7645,6 +8665,58 @@
    "wiring"
   ]
  },
+ "tests/sweep-cards-size-cap.test.ts": {
+  "owner": "cards",
+  "parts": [
+   "cards",
+   "foundation"
+  ]
+ },
+ "tests/sweep-companion-archive-status.test.ts": {
+  "owner": "brain",
+  "parts": [
+   "brain",
+   "foundation"
+  ]
+ },
+ "tests/sweep-forget-left-behind.test.ts": {
+  "owner": "memory",
+  "parts": [
+   "memory",
+   "safety"
+  ]
+ },
+ "tests/sweep-give-save-copy.test.ts": {
+  "owner": "initiative",
+  "parts": [
+   "initiative"
+  ]
+ },
+ "tests/sweep-notes-size-cap.test.ts": {
+  "owner": "senses",
+  "parts": [
+   "senses",
+   "memory"
+  ]
+ },
+ "tests/sweep-recycle-retention.test.ts": {
+  "owner": "memory",
+  "parts": [
+   "memory"
+  ]
+ },
+ "tests/sweep-review-restore-cap.test.ts": {
+  "owner": "memory",
+  "parts": [
+   "memory"
+  ]
+ },
+ "tests/sweep-voiceprint-locked.test.ts": {
+  "owner": "senses",
+  "parts": [
+   "senses"
+  ]
+ },
  "tests/switch-lock.test.ts": {
   "owner": "cards",
   "parts": [
@@ -7693,6 +8765,14 @@
   "owner": "unbound",
   "parts": [
    "unbound"
+  ]
+ },
+ "tests/t615-delete-restore-failures.test.ts": {
+  "owner": "memory",
+  "parts": [
+   "memory",
+   "safety",
+   "foundation"
   ]
  },
  "tests/take-me-there-character-name.test.ts": {
@@ -7749,7 +8829,8 @@
   "parts": [
    "brain",
    "initiative",
-   "safety"
+   "safety",
+   "foundation"
   ]
  },
  "tests/test-command-entries.test.ts": {
@@ -7779,7 +8860,8 @@
    "mood",
    "brain",
    "initiative",
-   "safety"
+   "safety",
+   "foundation"
   ]
  },
  "tests/test-command-match.test.ts": {
@@ -7983,7 +9065,7 @@
   ]
  },
  "tests/ui-language-entry.test.ts": {
-  "owner": "settings",
+  "owner": "stage",
   "parts": [
    "settings",
    "stage",
@@ -8016,6 +9098,26 @@
   "owner": "settings",
   "parts": [
    "settings"
+  ]
+ },
+ "tests/ui-theme-scan.test.ts": {
+  "owner": "stage",
+  "parts": [
+   "stage",
+   "senses",
+   "brain",
+   "unbound",
+   "initiative",
+   "foundation",
+   "wiring"
+  ]
+ },
+ "tests/ui-theme.test.ts": {
+  "owner": "settings",
+  "parts": [
+   "settings",
+   "unbound",
+   "foundation"
   ]
  },
  "tests/unbound-autonomy-body.test.ts": {
@@ -8740,7 +9842,8 @@
  "tests/user-manuals.test.ts": {
   "owner": "safety",
   "parts": [
-   "safety"
+   "safety",
+   "foundation"
   ]
  },
  "tests/user-profile-chat-wiring.test.ts": {
@@ -8818,8 +9921,9 @@
   ]
  },
  "tests/validation-inputs.test.mjs": {
-  "owner": "wiring",
+  "owner": "foundation",
   "parts": [
+   "foundation",
    "wiring"
   ]
  },
@@ -9036,7 +10140,7 @@
   ]
  },
  "tests/voice-slots.test.ts": {
-  "owner": "settings",
+  "owner": "stage",
   "parts": [
    "settings",
    "stage",
@@ -9062,8 +10166,9 @@
   ]
  },
  "tests/voice-wiring-gaps.test.ts": {
-  "owner": "wiring",
+  "owner": "voice",
   "parts": [
+   "voice",
    "wiring"
   ]
  },

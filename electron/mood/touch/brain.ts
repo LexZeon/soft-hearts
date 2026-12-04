@@ -28,6 +28,7 @@ import { pickTouchFace, touchFaceView } from '../../../shared/behaviors/touch-re
 import { decideTouchSpeech } from '../../../shared/behaviors/touch-response/speak';
 import { touchLift } from '../../../shared/behaviors/touch-response/mood';
 import { touchWords, type TouchTell } from '../../../shared/behaviors/touch-response/words';
+import { readPinchStrength, stepStrength, strengthTenths } from '../../../shared/behaviors/touch-response/strength';
 
 /** The mood host as the brain uses it (electron/mood/mood.ts MoodHost). */
 export interface TouchMoodPort {
@@ -204,7 +205,8 @@ export class TouchBrain {
       if (outcome === 'asked') { extra.spoke = true; this.lastSpoke.set(view.characterId, at); }
     }
     const row: TouchJournalRow = { characterId: view.characterId, kind: episode.kind, part: episode.part, where: episode.where, count: episode.count,
-      face: extra.face ?? 'none', reaction: extra.reaction, speak: outcome, ...(chance !== undefined ? { chance } : {}) };
+      face: extra.face ?? 'none', reaction: extra.reaction, speak: outcome, ...(chance !== undefined ? { chance } : {}),
+      ...(episode.kind === 'pinch' && strengthTenths(episode.strength) > 0 ? { strength: strengthTenths(episode.strength) } : {}) };
     this.decisions.unshift(row);
     this.decisions.length = Math.min(this.decisions.length, 8);
     this.safe(() => this.ports.journal?.(row), undefined);
@@ -235,18 +237,29 @@ export class TouchBrain {
       this.pinchFaces.set(session, { characterId, view: face });
       while (this.pinchFaces.size > 8) this.pinchFaces.delete(this.pinchFaces.keys().next().value!);
     },
-    contacted: (kind, at, characterId, session) => {
+    contacted: (kind, at, characterId, session, strength) => {
       if (kind !== 'pat' && kind !== 'pinch' && kind !== 'food') return;
       const view = this.view();
       if (!view?.characterId || view.characterId !== characterId) return;
       const place = this.safe(() => this.ports.place?.() ?? 'pet', 'pet' as TouchPlace);
-      const episode = this.take({ kind, part: kind === 'pinch' ? 'face' : kind === 'pat' ? 'head' : null, side: null, where: place === 'unbound' ? 'unbound' : 'pet', at });
+      // How far the held cheek was pulled (a pinch only; the host already cut it to 0–1, checked again here): it rides on the one note.
+      const pulled = kind === 'pinch' ? readPinchStrength(strength) : null;
+      const episode = this.take({ kind, part: kind === 'pinch' ? 'face' : kind === 'pat' ? 'head' : null, side: null, where: place === 'unbound' ? 'unbound' : 'pet', at,
+        ...(pulled !== null ? { strength: pulled } : {}) });
       if (!episode) return;
       const extra = this.extra(episode.id);
       if (kind === 'pinch' && session) {
         const face = this.pinchFaces.get(session);
         if (face && face.characterId === characterId) extra.face = face.view.face;
+        // Her face is whatever she last picked while it was held (the stage showed that one); the release does not pick another.
       }
+    },
+    stepped: (session, step, characterId) => {
+      if (typeof session !== 'string' || !session || (step !== 1 && step !== 2)) return;
+      const view = this.view(), face = this.pinchFaces.get(session);
+      if (!view?.characterId || view.characterId !== characterId || !view.expressions || !face || face.characterId !== characterId) return;
+      this.repickPinch(session, face.view, view, stepStrength(step), this.now());
+      this.safe(() => this.ports.mood()?.touchFaceChanged(), undefined); // published: the stage eases to it
     },
     face: (characterId, now, cheek) => {
       if (cheek) {
@@ -257,6 +270,19 @@ export class TouchBrain {
       return latest && latest.characterId === characterId && now >= latest.view.at - 1_000 && now < latest.view.until ? latest.view : null;
     },
   };
+
+  /**
+   * The pinch's face was picked when it began (the cheek had not been pulled yet). While it is held and the pull crosses a step (the host
+   * tells each step once), she picks again with that strength, the same scoring (a harder pull leans to 「皱眼躲」, face.ts), and the stage
+   * eases to it. The latest pick is the one the stage shows, the journal keeps and she is told (contacted reads it from here). The
+   * previous pick's "recently shown" mark is taken back, so one pinch counts as one face at a time.
+   */
+  private repickPinch(session: string, previous: TouchFaceView, view: MoodView, strength: number, at: number): void {
+    const kept = (this.faceMarks.get(view.characterId) ?? []).filter(mark => !(mark.id === previous.face && mark.at === previous.at));
+    this.faceMarks.set(view.characterId, kept);
+    const face = this.pickFace('pinch', view, `pinch-${session}`, 'face', at, strength);
+    this.pinchFaces.set(session, { characterId: view.characterId, view: face });
+  }
 
   /** The reaction journal tap (electron/mood/reactions/wiring.ts played): what she really showed for a body event. */
   reactionPlayed(entry: ReactionJournalInput): void {

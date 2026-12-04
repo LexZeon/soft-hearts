@@ -6,7 +6,7 @@
 import type { BrowserWindow } from 'electron';
 import type { MediaOwner } from '../../shared/foundation/runtime-state';
 import { surprisePreviewHost } from './initiative-handlers-wiring';
-import { feeding, give, hands, innerLoopHost, keepsake, proactiveSpeechGate, r20ProactiveOffers, rps, specialDay } from './initiative-wiring';
+import { feeding, give, hands, innerLoopHost, keepsake, ownTime, proactiveSpeechGate, r20ProactiveOffers, rps, specialDay } from './initiative-wiring';
 
 // ---- window steps
 
@@ -25,6 +25,7 @@ export function disposeR20Offers(): void {
 export function disposeInitiative(): void {
   innerLoopHost.loop.dispose();
   keepsake.dispose(); // I-050 第 2 步
+  ownTime.dispose(); // I-247 step 2: a piece in progress stops and writes nothing
   specialDay.dispose(); // I-059
   proactiveSpeechGate.dispose();
 }

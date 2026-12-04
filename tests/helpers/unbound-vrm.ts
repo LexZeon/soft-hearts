@@ -43,8 +43,10 @@ export async function windowVrm(bytes: Uint8Array, seed = 7) {
 (globalThis as { self?: unknown }).self ??= globalThis;
 const DEG = 180 / Math.PI;
 
+/** Development pictures only: told each texture's url (a VRM's embedded picture) before it is handed back. */
+export const textureSeen: { hook: ((url: string, texture: Texture) => void) | null } = { hook: null };
 /** No image decoding in node: every texture is an empty one, handed back at once. */
-export const inertTextures = () => ({ load: (_url: string, onLoad?: (texture: Texture) => void) => { const texture = new Texture(); onLoad?.(texture); return texture; },
+export const inertTextures = () => ({ load: (url: string, onLoad?: (texture: Texture) => void) => { const texture = new Texture(); textureSeen.hook?.(url, texture); onLoad?.(texture); return texture; },
   setCrossOrigin() { return this; }, setRequestHeader() { return this; }, setPath() { return this; } }) as never;
 
 export async function syntheticStandardBody(version: '1.0' | '0.x' = '1.0', bytes?: Uint8Array) {

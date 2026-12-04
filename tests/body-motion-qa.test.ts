@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { mkdtemp, mkdir, rm, symlink, realpath, lstat } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { realpathSync } from 'node:fs';
+import { tmpdir as osTmpdir } from 'node:os';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { readBodyQaStartup, selectBodyStartupProfile } from '../electron/actions/body-motion-qa';
+const tmpdir = () => realpathSync(osTmpdir()); // macOS: /var is a symlink to /private/var; the product compares real paths
 
 async function removeOwnedTemporary(directory: string): Promise<void> {
   const actual = await realpath(directory), temporary = await realpath(tmpdir());

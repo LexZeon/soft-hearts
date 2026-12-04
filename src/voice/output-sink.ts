@@ -20,11 +20,19 @@ export interface OutputSinkOptions {
   /** The output device id wanted now; null or '' = the system default. Rejecting counts as the default. */
   choose(): Promise<string | null>;
   timeoutMs?: number;
+  /** 2026-12-01: longest `choose()` may take (it can list devices, which has no limit of its own); then the context stays where it is. */
+  chooseTimeoutMs?: number;
   timers?: { set(callback: () => void, ms: number): unknown; clear(handle: unknown): void };
 }
 
 /** Longest a device switch may take before it is given up (and the system default used). */
 export const SINK_SWITCH_TIMEOUT_MS = 3000;
+/**
+ * Longest the choice of the wanted device may take (2026-12-01, voice slow on a cold machine): `choose()` lists the devices
+ * (enumerateDevices) when the user has a 「听」 list, and that call has no time limit; one that hung kept her voice held for good
+ * (SharedAudioOutput.acquire waits for the align). After this long the context stays on the device it is on.
+ */
+export const SINK_CHOOSE_TIMEOUT_MS = 2000;
 
 /** This window's AudioContext can be routed to a chosen output (Electron 45: yes). */
 export function sinkSupported(context: unknown = (globalThis as { AudioContext?: { prototype?: unknown } }).AudioContext?.prototype): boolean {
@@ -48,9 +56,9 @@ export class OutputSink {
 
   private async once(context: SinkContext): Promise<SinkResult> {
     if (!sinkSupported(context)) return 'unsupported';
-    let wanted = '';
-    try { wanted = (await this.options.choose()) ?? ''; } catch { wanted = ''; }
     const before = currentSink(context);
+    let wanted = '';
+    try { wanted = (await this.chosen(before)) ?? ''; } catch { wanted = ''; }
     if (wanted === before) return 'same';
     if (await this.switch(context, wanted)) { this.stats.moved++; return 'moved'; }
     // The chosen device refused or hung: the system default, never silence on a device that is gone.
@@ -59,8 +67,22 @@ export class OutputSink {
     return currentSink(context) === before ? 'same' : 'moved';
   }
 
+  /** `choose()` within SINK_CHOOSE_TIMEOUT_MS; past that the device the context is on now (a throw counts as the default, as before). */
+  private chosen(current: string): Promise<string | null> {
+    return new Promise<string | null>(resolve => {
+      let done = false;
+      const timer = this.timers.set(() => finish(current), this.options.chooseTimeoutMs ?? SINK_CHOOSE_TIMEOUT_MS);
+      const finish = (id: string | null) => { if (done) return; done = true; this.timers.clear(timer); resolve(id); };
+      try { Promise.resolve(this.options.choose()).then(id => finish(id), () => finish('')); } catch { finish(''); }
+    });
+  }
+
+  private get timers(): NonNullable<OutputSinkOptions['timers']> {
+    return this.options.timers ?? { set: (callback: () => void, ms: number) => setTimeout(callback, ms), clear: (handle: unknown) => clearTimeout(handle as ReturnType<typeof setTimeout>) };
+  }
+
   private switch(context: SinkContext, id: string): Promise<boolean> {
-    const timers = this.options.timers ?? { set: (callback: () => void, ms: number) => setTimeout(callback, ms), clear: (handle: unknown) => clearTimeout(handle as ReturnType<typeof setTimeout>) };
+    const timers = this.timers;
     return new Promise<boolean>(resolve => {
       let done = false;
       const finish = (ok: boolean) => { if (done) return; done = true; timers.clear(timer); resolve(ok); };

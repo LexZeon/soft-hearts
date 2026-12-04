@@ -14,6 +14,7 @@ import path from 'node:path';
 import { MemoryStore } from '../../electron/memory/memory';
 import { ReplyDraftGuard } from '../../electron/brain/reply-draft-guard';
 import { isLeakedDraft } from '../../electron/brain/long-chat/history';
+import { assertNotOverwriting } from './output-guard';
 
 const option = (name: string) => { const i = process.argv.indexOf(`--${name}`); return i >= 0 ? process.argv[i + 1] ?? '' : ''; };
 
@@ -42,6 +43,7 @@ const hash = (value: unknown) => createHash('sha256').update(JSON.stringify(valu
 async function main(): Promise<void> {
   const snapshot = option('snapshot');
   if (!snapshot) throw new Error('--snapshot <dir> is required');
+  if (option('save')) assertNotOverwriting(option('save'), [{ label: '聊天快照', path: snapshot }]); // --save once could be the snapshot's own file
   const listenerArg = option('listener');
   const listener = listenerArg === 'on' ? true : listenerArg === 'off' ? false : undefined;
   // --user-too: the user's own messages are replayed as if she had said them, a harder test of "这个人"/"对方" in speech.

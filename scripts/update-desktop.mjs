@@ -10,8 +10,9 @@ import { fileURLToPath } from 'node:url';
 import { assertSafeDeploymentProof, assertSmokeHarnessIdentity, assertSmokeReceipt, operatingSystemEnvironment, rejectExternalSmokeFlags } from './lib/smoke-isolation.mjs';
 import { assertPreparedSourceIdentity, assertRuntimeSourceEquivalence } from './lib/smoke-isolation.mjs';
 import { archiveStableHistory, bundleSnapshot, commitDeliveryPointer, pinDelivery } from './pin-delivery.mjs';
-import { CHANNELS, EXECUTABLE_NAME, isOwnExecutable, isOwnShortcut, shortcutName } from './lib/app-identity.mjs';
+import { CHANNELS, EXECUTABLE_NAME, PRODUCT_NAME, STABLE_PROFILE_FOLDER, isOwnExecutable, isOwnShortcut, shortcutName } from './lib/app-identity.mjs';
 import { ensureDevelopmentProfile, ensureStableProfileReference } from './lib/desktop-profiles.mjs';
+import { SLOT_AGENTS } from '../shared/foundation/edition.mjs';
 export { ensureDevelopmentProfile, ensureStableProfileReference };
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -247,7 +248,7 @@ export class DesktopRefusal extends Error {
 
 /** Runs the installed product's one fixed desktop-entry action. It verifies itself and writes only its own channel's link. */
 export async function runProductEntry(executable, args, cwd) {
-  if (!isOwnExecutable(executable)) throw Error('Only the soft hearts next product entry may be run.');
+  if (!isOwnExecutable(executable)) throw Error(`Only the ${PRODUCT_NAME} product entry may be run.`);
   await run(executable, args, cwd, null, {}, true);
 }
 async function entryReceipt(workspace, { channel, executable, manifest, runEntry }) {
@@ -325,7 +326,7 @@ function parseChannelPointer(bytes, channel) {
   const manifest = JSON.parse(bytes);
   if (manifest?.version !== 1 || manifest.entryKind !== 'native-product-v1' || manifest.channel !== channel || typeof manifest.executable !== 'string'
     || !new RegExp(`^release/${channel}/[a-f0-9]{64}/win-(?:x64|arm64)-unpacked/[^/]+$`).test(manifest.executable) || !isOwnExecutable(manifest.executable)
-    || manifest.executable.split('/')[2] !== manifest.versionId || !/^[a-f0-9]{64}$/.test(manifest.buildId ?? '')) throw Error(`The ${channel} pointer is not a soft hearts next channel version.`);
+    || manifest.executable.split('/')[2] !== manifest.versionId || !/^[a-f0-9]{64}$/.test(manifest.buildId ?? '')) throw Error(`The ${channel} pointer is not a ${PRODUCT_NAME} channel version.`);
   return manifest;
 }
 /** The committed version of a channel (release/desktop-current.json or desktop-delivered.json), or null when there is none. */
@@ -510,11 +511,11 @@ const SAY = {
   seeded: event => `第一次创建开发版配置（${event.profile}）：已从稳定版配置复制一次角色、语音等设置（${event.files} 个文件）。以后两边各自独立，不会再同步。`
     + (event.secretsNeedReentry ? '稳定版配置里没有解密密钥所需的 Local State，加密保存的密钥（比如百炼语音）要在开发版里重新填写。'
       : event.encryptedSettings ? '加密保存的密钥（比如百炼语音）连同解密用的 Local State 一起复制了；如果开发版里显示没有密钥，重新填写一次即可，稳定版不受影响。' : ''),
-  selected: event => event.channel === 'development' ? '开发版已更新。' : '已把当前开发版设为稳定版，它继续使用原来的配置（%APPDATA%\\soft-hearts-claude）。',
+  selected: event => event.channel === 'development' ? '开发版已更新。' : `已把当前开发版设为稳定版，它继续使用原来的配置（%APPDATA%\\${STABLE_PROFILE_FOLDER}）。`,
   'up-to-date': () => '开发版已经是当前源码，不用重新打包。',
   'already-stable': () => '稳定版已经是当前开发版，只刷新了稳定版快捷方式。',
   'rolled-back': event => `已退回上一个稳定版（${event.validatedAt} 测过的那一版），桌面快捷方式“${shortcutName('stable').replace(/\.lnk$/u, '')}”已经指向它。`
-    + '配置目录（%APPDATA%\\soft-hearts-claude）没有任何改动，对话、日记、画像和熟悉度都还在。如果稳定版正开着，请先从托盘菜单退出再打开。想再换成当前开发版，双击 promote-to-stable.cmd。',
+    + `配置目录（%APPDATA%\\${STABLE_PROFILE_FOLDER}）没有任何改动，对话、日记、画像和熟悉度都还在。如果稳定版正开着，请先从托盘菜单退出再打开。想再换成当前开发版，双击 promote-to-stable.cmd。`,
 };
 const REFUSED = {
   NOT_WINDOWS: '这个操作只能在 Windows 上运行。什么都没有改动。',
@@ -526,10 +527,10 @@ const REFUSED = {
   BROKEN_VERSION: '上一个稳定版的程序文件（release\\stable）缺失或被改动过，所以没有退回。什么都没有改动。',
 };
 const FAILED = {
-  '--install': '开发版这次没有更新完成。桌宠已经用原来的方式启动，可以照常使用。下面是英文的具体原因，可以发给 Claude 排查：',
-  '--promote': '没能把开发版设为稳定版。下面是英文的具体原因，可以发给 Claude 排查：',
-  '--rollback-stable': '没能退回上一个稳定版。稳定版快捷方式已尽量放回原样。下面是英文的具体原因，可以发给 Claude 排查：',
-  '--refresh-shortcuts': '桌面快捷方式没有刷新成功。下面是英文的具体原因，可以发给 Claude 排查：',
+  '--install': `开发版这次没有更新完成。桌宠已经用原来的方式启动，可以照常使用。下面是英文的具体原因，可以发给 ${SLOT_AGENTS.chat.name} 排查：`,
+  '--promote': `没能把开发版设为稳定版。下面是英文的具体原因，可以发给 ${SLOT_AGENTS.chat.name} 排查：`,
+  '--rollback-stable': `没能退回上一个稳定版。稳定版快捷方式已尽量放回原样。下面是英文的具体原因，可以发给 ${SLOT_AGENTS.chat.name} 排查：`,
+  '--refresh-shortcuts': `桌面快捷方式没有刷新成功。下面是英文的具体原因，可以发给 ${SLOT_AGENTS.chat.name} 排查：`,
 };
 /** Prints one line per channel; returns false when a shortcut could not be refreshed. */
 function sayShortcuts(results) {

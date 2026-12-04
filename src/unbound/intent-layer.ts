@@ -21,6 +21,7 @@
  * mouth's eased weight), every expression's mouth parts are written by their role: a shape (pucker, smile, corners) stays as the base, the
  * opening (vowels, jaw) and closed-mouth shapes (cheek puff) give way. `mouthBase` is this frame's base, read before anything gives way, for
  * the flap's amplitude and vowel. Both Unbound stages write their faces here, so the one rule holds in the window and in full-screen.
+ * 2026-12-01 (docs/claude/2026-12-01-pout-talk.md): a pout's う is its round mouth: a share of it stays as the base while she speaks (poutKeep).
  */
 import { Quaternion, Vector3, type Bone, type SkinnedMesh } from 'three';
 import { MOTION_GROUPS, RotationSpring, Spring, type SpringSpec } from './dynamics';
@@ -28,9 +29,10 @@ import { REST_TARGETS, type PoseTargets, type Rot, type Tempo } from './motion/g
 import { figureBone } from './model/figure-bones';
 import { LimbResidual } from './limb-residual'; // motion-model spike round 2: hips and arms (only idle sources ask for them)
 import { MORPH_ALIASES, type MorphSlot } from '../../shared/foundation/universal-skeleton'; // direct, not via the actions page: the Unbound window does not take that page (docs/claude/2026-11-16-overhaul-parts-4.md)
-import { NO_MOUTH_BASE, mouthBaseOf, mouthRoleOfName, mouthRoleOfSlot, talkFade } from '../../shared/behaviors/part-mix/mouth';
+import { NO_POUT_FIT, poutFit, type PoutFit } from '../../shared/behaviors/part-mix/pout-fit';
+import { CLOSE_MARK, NO_MOUTH_BASE, POUT_NAMED, mouthBaseOf, mouthRoleOfName, mouthRoleOfSlot, poutKeep, poutOf, poutPart, talkFade } from '../../shared/behaviors/part-mix/mouth';
 import { lidsUnderCeiling } from '../../shared/behaviors/part-mix/lids-head';
-import type { MouthBase, MouthRole } from '../../shared/behaviors/part-mix/interface';
+import { ANY_ROUND_MOUTH, type MouthBase, type MouthRole, type RoundMouth } from '../../shared/behaviors/part-mix/interface';
 
 /** Showcase expression slots (docs/claude/2026-11-14-lapwing-showcase.md): one eased spring each; the performer shapes onsets itself. */
 const SLOT_SPRING: SpringSpec = { hz: 3, eased: true };
@@ -83,6 +85,7 @@ export class IntentLayer {
   private readonly q = new Quaternion();
   /** I-175: how much lip-sync owns the opening now (0..1, eased by the mouth), each named shape's mouth role, and this frame's base. */
   private mouthTalk = 0;
+  private roundMouth: RoundMouth = ANY_ROUND_MOUTH;
   private readonly namedRoles = new Map<string, MouthRole | null>();
   private base: MouthBase = NO_MOUTH_BASE;
 
@@ -163,7 +166,7 @@ export class IntentLayer {
   /** Showcase: slot → morph index as the page's model profile verified them (otherwise the universal aliases, by name). */
   setSlotMorphs(map: Partial<Record<MorphSlot, number>> | null): void { this.slotMorphs = map; }
   /** I-175: lip-sync owns the opening by `talk` (0..1, eased by the mouth): expression openings and closed-mouth shapes give way by it. */
-  setMouthTalk(talk: number): void { this.mouthTalk = Number.isFinite(talk) ? Math.min(1, Math.max(0, talk)) : 0; }
+  setMouthTalk(talk: number, roundMouth: RoundMouth = ANY_ROUND_MOUTH): void { this.mouthTalk = Number.isFinite(talk) ? Math.min(1, Math.max(0, talk)) : 0; this.roundMouth = roundMouth; }
   /** I-175: the mouth's base shape on the last frame written (before anything gave way to lip-sync). */
   get mouthBase(): MouthBase { return this.base; }
   private slotMorph(slot: MorphSlot): number | null {
@@ -224,31 +227,67 @@ export class IntentLayer {
     // I-175: the base is read before anything gives way; a shape stays while she speaks, the opening and closed-mouth shapes give way.
     const talk = this.mouthTalk, baseSlots: Partial<Record<string, number>> = { mouthSmile: face.smile.value * (this.morphs.smile?.weight ?? 0) };
     let baseNamed: Record<string, number> | null = null;
+    const round = this.poutRound(), fit = this.poutStill(round), still = 1 - talk * talk * (3 - 2 * talk); // the still pout fitted to her lips (pout-fit.ts), faded out as she speaks (smoothly at both ends: the first speaking frame changes nothing of it)
+    let shownRound = 0;
     for (const [slot, spring] of this.slotSprings) {
       if (!(spring.value > 1e-4)) continue;
       baseSlots[slot] = Math.max(baseSlots[slot] ?? 0, spring.value);
-      const index = this.slotMorph(slot), value = spring.value * talkFade(mouthRoleOfSlot(slot), talk);
+      const onU = round !== null && (slot === 'u' || (slot === 'mouthPucker' && this.roundMouth.puckerIsU)), kept = onU ? round.keep * talk * poutPart(spring.value, round.pout) : 0;
+      const cut = onU && round !== null ? (1 - fit.uScale) * still * poutPart(spring.value, round.pout) : 0;
+      const index = this.slotMorph(slot), value = spring.value * talkFade(onU ? 'opening' : mouthRoleOfSlot(slot), talk) + kept - cut;
+      if (onU) shownRound += value;
       if (index !== null && value > 1e-4) wanted.set(index, Math.min(1, (wanted.get(index) ?? 0) + value));
     }
     for (const [names, spring] of this.namedSprings) {
       if (!(spring.value > 1e-4)) continue;
       (baseNamed ??= {})[names] = spring.value;
-      const dictionary = this.mesh.morphTargetDictionary ?? {}, keys = Object.keys(dictionary);
-      const key = names.split('|').map(n => keys.find(k => k.toLowerCase() === n.toLowerCase())).find(Boolean);
-      // The role of the morph it LANDS on (Codex T-258 C02): a pucker named 「mouthFunnel|…|う」 on a model without a funnel morph is written to う,
-      // the flap's own index, so it is an opening there and yields to lip-sync; the first name's role is the fallback for a name no model has.
-      let role = this.namedRoles.get(names);
-      if (role === undefined) this.namedRoles.set(names, role = (key ? mouthRoleOfName(key) : null) ?? mouthRoleOfName(names));
-      const value = spring.value * talkFade(role, talk);
+      const { key, role } = this.namedLanding(names), index = key ? this.mesh.morphTargetDictionary![key] : -1;
+      const onRound = round !== null && names === POUT_NAMED && role === 'opening'; // the pout's own shape lands on う here: a share of it stays too
+      const value = spring.value * talkFade(role, talk) + (onRound ? round.keep * talk * spring.value - (1 - fit.uScale) * still * spring.value : 0);
+      if (onRound) shownRound += value;
       if (!(value > 1e-4)) continue;
-      if (key) wanted.set(dictionary[key], Math.min(1, (wanted.get(dictionary[key]) ?? 0) + value));
+      if (key) wanted.set(index, Math.min(1, (wanted.get(index) ?? 0) + value));
+    }
+    if (fit.open > 1e-4 && round !== null && this.roundMouth.lips) { // a small お (else あ) under the pout: the fitted mouth is a small round one, not a point
+      const index = this.slotMorph(this.roundMouth.lips.openSlot);
+      if (index !== null) {
+        const open = fit.open * still * round.pout;
+        wanted.set(index, Math.min(1, (wanted.get(index) ?? 0) + open));
+        if (this.roundMouth.lips.u > 1e-6) shownRound += open * this.roundMouth.lips.open / this.roundMouth.lips.u; // the lips are parted that much already: the flap starts beside it, not on top of it
+      }
     }
     this.base = mouthBaseOf(baseSlots, baseNamed);
+    if (round) this.base = { ...this.base, round: { pout: round.pout, shown: Math.min(1, shownRound) } };
     this.capLids(wanted);
     for (const [index, value] of wanted) {
       if (!this.savedMorphs.has(index)) this.savedMorphs.set(index, influences[index] ?? 0);
       influences[index] = Math.max(influences[index] ?? 0, value);
     }
+  }
+
+  /** A named shape's morph on this model, and its role: the one of the morph it LANDS on (Codex T-258 C02): a pucker named 「mouthFunnel|…|う」 on a model without a
+   * funnel morph is written to う, the flap's own index, so it is an opening there; the first name's role is the fallback for a name no model has. */
+  private namedLanding(names: string): { key: string | undefined; role: MouthRole | null } {
+    const keys = Object.keys(this.mesh.morphTargetDictionary ?? {}), key = names.split('|').map(n => keys.find(k => k.toLowerCase() === n.toLowerCase())).find(Boolean);
+    let role = this.namedRoles.get(names);
+    if (role === undefined) this.namedRoles.set(names, role = (key ? mouthRoleOfName(key) : null) ?? mouthRoleOfName(names));
+    return { key, role };
+  }
+  /** The still pout's fit to her lips (pout-fit.ts): the pout's own う (and a pucker that is a う) as asked this frame, as the fit reads it. */
+  private poutStill(round: { pout: number; sum: number; keep: number } | null): PoutFit {
+    const lips = this.roundMouth.lips;
+    if (!round || !lips || (this.namedSprings.get(CLOSE_MARK)?.value ?? 0) > 1e-4) return NO_POUT_FIT; // a kiss's pucker rides on the pout's shapes: as it was
+    const part = (slot: 'u' | 'mouthPucker') => this.slotMorph(slot) !== null ? poutPart(this.slotSprings.get(slot)?.value ?? 0, round.pout) : 0;
+    const named = this.namedLanding(POUT_NAMED).role === 'opening' ? this.namedSprings.get(POUT_NAMED)?.value ?? 0 : 0;
+    return poutFit({ u: part('u') + named, pucker: part('mouthPucker') }, lips);
+  }
+  /** 2026-12-01: the pout this frame (null: none, or a model without う): how full, all it puts on う, and the share of that which stays while she speaks. */
+  private poutRound(): { pout: number; sum: number; keep: number } | null {
+    const named = this.namedSprings.get(POUT_NAMED)?.value ?? 0;
+    if (!(named > 1e-4)) return null;
+    const pout = poutOf({ [POUT_NAMED]: named }), on = (slot: 'u' | 'mouthPucker') => this.slotMorph(slot) !== null ? poutPart(this.slotSprings.get(slot)?.value ?? 0, pout) : 0;
+    const sum = on('u') + (this.roundMouth.puckerIsU ? on('mouthPucker') : 0) + (this.namedLanding(POUT_NAMED).role === 'opening' ? named : 0);
+    return sum > 1e-4 ? { pout, sum, keep: poutKeep(sum, this.roundMouth.limit) } : null;
   }
 
   /**

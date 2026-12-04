@@ -1,5 +1,27 @@
 [
  {
+  "id": "W-start-real-profile-loses-dialog",
+  "part": "wiring",
+  "file": "electron/wiring/parts-wiring.ts",
+  "find": "  if (!insideTemp(at.profile, at.temp)) return false;\n  print(",
+  "replace": "  print(",
+  "what": "启动失败时，真实用户的配置也不弹窗、直接退出（用户看不到出了什么事）",
+  "tests": [
+   "tests/part-runner.test.ts"
+  ]
+ },
+ {
+  "id": "W-start-test-profile-shows-dialog",
+  "part": "wiring",
+  "file": "electron/wiring/parts-wiring.ts",
+  "find": "  exit(1);\n  return true;",
+  "replace": "  return false;",
+  "what": "测试用的临时配置启动失败时仍弹阻塞对话框，测试窗口会留在用户桌面上",
+  "tests": [
+   "tests/part-runner.test.ts"
+  ]
+ },
+ {
   "id": "W1-core-switchable",
   "part": "wiring",
   "file": "electron/wiring/parts-wiring.ts",
@@ -365,6 +387,18 @@
   "what": "公开版导出：保留的文件里又写进了一个真实邮箱地址",
   "tests": [
    "tests/public-export-clean.test.mjs"
+  ]
+ },
+ {
+  "id": "E16-entry-default-profile",
+  "part": "wiring",
+  "file": "electron/desktop-entry.ts",
+  "find": "defaultProfile: path.join(app.getPath('appData'), STABLE_PROFILE_FOLDER)",
+  "replace": "defaultProfile: path.join(app.getPath('appData'), PRODUCT_NAME)",
+  "what": "打包后的入口用错了默认配置目录：已安装的稳定版找不到用户原来的配置",
+  "tests": [
+   "tests/edition-identity.test.ts",
+   "tests/app-identity.test.ts"
   ]
  }
 ]

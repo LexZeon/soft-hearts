@@ -197,6 +197,8 @@ export const BASES: Record<string, Record<string, unknown>[]> = {
     { type: 'go-beat', characterId: C, word: 'go', outcome: 'went', why: null, metres: 2.04, target: { percent: 30, metres: 1.25 } }], // I-193 numbers (2026-11-24)
   'place-moved': [{ type: 'place-moved', characterId: C, by: 'go-word', side: 'right', range: 'near', metres: 3.14 }, { type: 'place-moved', characterId: null, by: 'own', side: 'left', range: 'far', metres: 0 }],
   'default-place': [{ type: 'default-place', characterId: C, action: 'keep', outcome: 'done' }, { type: 'default-place', characterId: null, action: 'clear', outcome: 'not-out' }],
+  'emoji': [{ type: 'emoji', characterId: C, emoji: 'heart', by: 'reply', where: 'small', outcome: 'shown', why: null, way: 'opened', ms: 312.4 },
+    { type: 'emoji', characterId: null, emoji: 'laugh', by: 'preview', where: 'full', outcome: 'missed', why: 'paint', way: null, ms: 2600 }],
   'gpu-start': [{ type: 'gpu-start', characterId: null, kind: 'hardware', vendor: 'nvidia', secondChip: 'no', asked: true, fellBack: false },
     { type: 'gpu-start', characterId: C, kind: 'software', vendor: 'other', secondChip: 'yes', asked: true, fellBack: true }],
   'frame-time': [{ type: 'frame-time', characterId: C, tier: 'high', onStage: 3, withYou: false, fps: 30.04, medianMs: 33.34, p95Ms: 34.9, frames: 1802, idlePct: 97 },
@@ -233,6 +235,8 @@ export const BASES: Record<string, Record<string, unknown>[]> = {
     { type: 'her-folder', characterId: C, action: 'restored', by: 'user', name: '她的画.png', bytes: 123_456 },
     { type: 'her-folder', characterId: C, action: 'refused', by: 'her', why: 'size' },
     { type: 'her-folder', characterId: C, action: 'mentioned', by: 'her' },
+    { type: 'her-folder', characterId: C, action: 'own', by: 'her', own: 'asked', days: 2 }, // I-247
+    { type: 'her-folder', characterId: C, action: 'own', by: 'user', own: 'revoked' },
   ],
   upcoming: [{ type: 'upcoming', characterId: C, event: 'recorded', count: 2, via: 'early' }, { type: 'upcoming', characterId: null, event: 'expired', count: 1 }],
   'special-day': [
@@ -313,6 +317,23 @@ export const BASES: Record<string, Record<string, unknown>[]> = {
   'claude-env-dropped': [
     { type: 'claude-env-dropped', characterId: C, names: ['ANTHROPIC_BASE_URL'] },
     { type: 'claude-env-dropped', characterId: null, names: ['ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_BASE_URL', 'CLAUDE_CODE_OAUTH_TOKEN'] },
+  ],
+  // I-246 step 4: a chat turn with every number, a small call with tokens only, and turns whose usage is not known (no numbers kept).
+  'turn-usage': [
+    { type: 'turn-usage', characterId: C, call: 'chat', known: true, inputTokens: 6, outputTokens: 120, cacheWriteTokens: 0, cacheReadTokens: 18_400, costUsd: 0.0123 },
+    { type: 'turn-usage', characterId: null, call: 'small', known: true, inputTokens: 900, outputTokens: 14 },
+    { type: 'turn-usage', characterId: C, call: 'chat', known: false },
+    { type: 'turn-usage', characterId: null, call: 'small', known: false, inputTokens: 0 },
+  ],
+  // I-246 (11-28): her chat may still be in the user's own agent's history: given up, and not told apart (an id or a title never kept).
+  'agent-history': [
+    { type: 'agent-history', characterId: C, agent: 'antigravity', outcome: 'left' },
+    { type: 'agent-history', characterId: null, agent: 'antigravity', outcome: 'unsure' },
+  ],
+  'chat-model-switched': [
+    { type: 'chat-model-switched', characterId: C, agent: 'codex', from: 'gpt-6-astra', to: 'gpt-6.1-sol', why: 'quota' },
+    { type: 'chat-model-switched', characterId: null, agent: 'antigravity', from: 'gemini-4-pro', to: 'gemini-4-hydrogen-low', why: 'unavailable' },
+    { type: 'chat-model-switched', characterId: C, agent: 'codex', from: 'gpt-6.1-sol', to: 'gpt-6-astra', why: 'back' },
   ],
   'chime-in': [
     { type: 'chime-in', characterId: C, step: 'ask', outcome: 'yes', ms: 812 },

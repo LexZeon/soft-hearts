@@ -11,9 +11,17 @@ import { MoodJudgePanel } from '../../src/mood/MoodJudgePanel';
 import { ReactionDispositionsPanel, ReactionsPanel } from '../../src/mood/ReactionsPanel';
 import { UserActivityPanel } from '../../src/senses/UserActivityPanel';
 import { ChannelGatesPanel } from '../../src/settings/channel-gates-panel';
+import { ThemeSetting } from '../../src/settings/theme-setting'; // I-264
+import { HeadRhythmSetting } from '../../src/settings/head-rhythm-setting'; // I-269
+import { SoftLayerPage } from '../../src/settings/soft-layer-page'; // 「软软的」
+import { SoftTouchGate } from '../../src/settings/soft-touch-gate';
+import { defaultDeformSettings } from '../../shared/stage/deform-settings';
+import { DEFORM_TOOLS } from '../../shared/stage/deform-tuning';
+import { channelGatesView } from '../../shared/foundation/channel-defaults';
 import { SpeechBeatsSwitch } from '../../src/settings/speech-beats-switch';
 import { JournalPanel } from '../../src/memory/JournalPanel';
 import { HerFolderPanel } from '../../src/initiative/HerFolderPanel'; // I-050
+import { OwnTimePanel } from '../../src/initiative/OwnTimePanel'; // I-247 step 2
 import { MovingMemoryPanel } from '../../src/memory/MovingMemoryPanel'; // I-139 A3
 import { OurThingsPanel } from '../../src/memory/OurThingsPanel'; // I-086
 import { PeopleThingsPanel } from '../../src/memory/PeopleThingsPanel'; // I-088
@@ -77,6 +85,11 @@ export const FIXTURES = {
     waitingForReload: false, adaptation: null },
   journal: { enabled: true, entries: [], characters: [{ id: ID, name: '菲菲' }], failure: false, truncatedToday: false },
   herFolder: { enabled: true, folder: 'D:/fixture/her', actions: [{ id: 'a1', at: 1, kind: 'changed', name: '给你的信.md', bytes: 2048, userFile: true, restore: 'version' }], usedBytes: 2048, limitBytes: 20971520 },
+  /** I-247 step 2: the quota on, one letter she wrote (so the withdraw button renders). */
+  ownTime: { quota: 'small', paused: false, scope: { letters: true }, tiers: [{ id: 'small', perWeek: 5, perPiece: 2 }, { id: 'medium', perWeek: 30, perPiece: 10 }, { id: 'large', perWeek: 150, perPiece: 100 }],
+    week: { available: 5, carried: 0, spent: 1, remaining: 4, resetsAt: 4102444800000, source: 'calendar' }, subscription: { used: 0.3, stopAt: 0.75 }, lastSkip: { at: 1, reason: 'nothing-to-do' },
+    rows: [{ id: 'r1', at: 4102000000000, kind: 'letter', name: '给你的信.md', by: 'her', special: false, status: 'done', why: null, disposition: 'for-you', letters: 1, estimated: false, withdrawn: false,
+      usage: { inputTokens: 2, outputTokens: 1400, cacheWriteTokens: 2800, cacheReadTokens: 0, costUsd: 0.05 }, canWithdraw: true }] },
   agentChannel: { enabled: true, listening: true, connections: 1,
     lastAction: { tool: 'set_setting', title: '调整设置', tier: 'reversible', outcome: 'allowed', at: 1, undo: { id: 'u1', label: '把「朗读音量」改回 80%', expiresAt: 4102444800000 } },
     setup: { claudeCode: 'claude mcp add …', desktopConfig: '{}' },
@@ -135,7 +148,7 @@ const error = (message: string) => { (window as any).harnessErrors.push(message)
  * Empty containers the layout leaves for something to fill in later. Each must get its panel here, so a panel added to the
  * layout (and mounted by src/main.ts) cannot stay out of the scan. The ones listed are filled by chat, not by a panel.
  */
-export const NOT_PANELS: readonly string[] = Object.freeze(['attachments', 'voice-action-slot', 'stage', 'toast', 'screen-sources', 'notice-detail-text', 'voice-keep' /* dev-only: makes its controls only when the host says the tool exists (src/settings/voice-keep-panel.ts); empty in every real window of a stable build */]);
+export const NOT_PANELS: readonly string[] = Object.freeze(['attachments', 'voice-action-slot', 'stage', 'toast', 'screen-sources', 'notice-detail-text', 'panel-sections' /* I-264: the strip of sections, drawn by PanelView */, 'home-page' /* I-264: the home page (src/settings/home.ts); its cards click controls that are scanned here, its box hands text to the assistant panel */, 'voice-keep' /* dev-only: makes its controls only when the host says the tool exists (src/settings/voice-keep-panel.ts); empty in every real window of a stable build */]);
 const placeholders = (root: HTMLElement) => [...root.querySelectorAll<HTMLElement>('div[id], section[id], pre[id]')]
   .filter(node => !node.childElementCount && !node.textContent?.trim()).map(node => node.id);
 
@@ -160,11 +173,20 @@ export async function mountControlWindow(app: HTMLElement): Promise<MountedContr
   await mount('user-activity', () => new UserActivityPanel($('user-activity'), { get: answer(FIXTURES.userActivity) as any, set: pending, changed: () => () => {}, error }));
   await mount('channel-gates', () => new ChannelGatesPanel($('channel-gates'), { get: pending as any, set: pending as any, error }));
   await mount('speech-beats-switch', () => new SpeechBeatsSwitch($('speech-beats-switch'), { get: pending as any, set: pending as any, error })); // 边说边演
+  await mount('head-rhythm-setting', () => new HeadRhythmSetting($('head-rhythm-setting'), { get: () => 'mid', set: () => {} })); // I-269
+  // 「软软的」 (2026-12-01): the fullest state: a model looked at, every tool usable, developer mode on (the lab button shows), then 「碰了才软」 beside it.
+  await mount('soft-layer-setting', () => new SoftLayerPage($('soft-layer-setting'), { get: answer({ ...defaultDeformSettings(), enabled: true }) as any, save: pending, changed: () => () => {},
+    report: answer({ model: true, looked: true, supported: true, where: 'window', status: DEFORM_TOOLS.map(tool => ({ tool, usable: true, reason: null, ms: 0 })) }) as any,
+    reportChanged: () => () => {}, tryOut: pending,
+    lab: { open: pending, developerMode: answer(true), developerModeChanged: () => () => {} }, error }, { every: () => () => {} }));
+  await mount('soft-touch-gate', () => new SoftTouchGate($('soft-touch-gate'), { get: answer(channelGatesView(null, 'stable')) as any, set: pending as any, error }));
+  await mount('theme-setting', () => new ThemeSetting($('theme-setting'), { get: () => 'system', set: () => {} })); // I-264 外观
   await mount('mood-judge', () => new MoodJudgePanel($('mood-judge'), { get: answer(FIXTURES.moodJudge) as any, set: pending, changed: () => () => {}, error }));
   await mount('reactions', () => new ReactionsPanel($('reactions'), { get: answer(FIXTURES.reactions) as any, set: pending, changed: () => () => {}, error }));
   await mount('reaction-dispositions', () => new ReactionDispositionsPanel($('reaction-dispositions'), { get: answer(FIXTURES.reactionDispositions) as any, set: pending, changed: () => () => {}, error }));
   await mount('journal', () => new JournalPanel($('experience-journal'), { get: answer(FIXTURES.journal) as any, setEnabled: pending, changed: () => () => {}, error }));
   await mount('her-folder', () => new HerFolderPanel($('her-folder'), { get: answer(FIXTURES.herFolder) as any, choose: pending, turnOff: pending, restore: pending, open: pending, changed: () => () => {}, error }));
+  await mount('her-own-time', () => new OwnTimePanel($('her-own-time'), { get: answer(FIXTURES.ownTime) as any, control: pending, changed: () => () => {}, error }));
   await mount('moving-memory', () => new MovingMemoryPanel($('moving-memory'), { get: () => Promise.resolve({ active: true, versions: [{ date: '2026-11-03', text: '今天面试过了', why: null, chosenAt: 0, current: true }, { date: '2026-11-01', text: '你说想我了', why: '那句很轻', chosenAt: 0, current: false }] }), remove: pending as any, restore: pending as any, recycle: fakeDesktop as any, currentCharacterId: () => ID, error })); // I-139 A3
   await mount('our-things',() => new OurThingsPanel($('our-things'), { get: () => Promise.resolve({ characterId: 'gene', items: [] }), picture: pending, remove: pending, save: pending, changed: () => () => {}, error }));
   await mount('people-things', () => new PeopleThingsPanel($('people-things'), { get: () => Promise.resolve({ rows: [], total: 0, pending: [] }), change: pending, changed: () => () => {}, error })); // I-088

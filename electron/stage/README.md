@@ -31,6 +31,7 @@
 - **显卡重置后她自己回来**（2026-11-22，记录 `docs/claude/2026-11-22-gpu-reset.md`）：画她的舞台都经 `src/stage/context-recovery.ts` 处理 WebGL 上下文的丢失和恢复（桌宠舞台 `src/stage/mmd/context.ts`，窗口引擎在 `window-stage.ts` 里）：丢了不马上报错，8 秒还没回来才提示，回来了清掉；恢复时 `pixel-probe`、`stray-pixels` 丢掉旧上下文的缓冲（`forgetContext`）。缩小过的贴图画布必须用 `src/stage/textures.ts` 的 `resizedTextureCanvas`（放在普通内存里，显卡重置清不掉）。主机那半在 `electron/foundation/gpu-reset/`。体验记录类型 `gpu-reset` 在 `shared/stage/journal-entries.ts`。
 - 拉她（I-136 第 5 步，2026-11-18）：会话、上限、什么时候不算拉在 `shared/behaviors/pull/`（行为文件夹归舞台，`shared/stage/index.ts` 转出），身体层和认部位在 `src/stage/pull/`（见那里的 README），舞台方法 `src/stage/mmd/pull.ts`；胶囊挪到了 `src/foundation/body-capsules.ts`（桌宠和 Unbound 共用）。"碰了才软"的开关由 `physics-lab-wiring.ts` 按版本定默认（`touchSoft`，随物理设置发给窗口）。
 - 模型导入（2026-11-18）：`electron/stage/model-import/vrm/`，VRM → PMX 的纯函数转换器，见那里的 README；只接了开发命令行 `scripts/model-lab/vrm-to-pmx.mts`，没进本页 `index.ts`。2026-11-19 起方向改成原样载入（I-152）：应用直接载入 `.vrm`、不转换（舞台的适配层 `src/stage/model-adapter/`），转换器留着当对应表的来源；它读 VRM 扩展的那一份（`vrm-read.ts`）搬到了 `shared/stage/vrm/`，两边共用。
+- **小窗的控件和新界面 B「上看下说」（I-259，2026-11-28）**：`src/stage/window-controls/`（说明和"怎么加一个新按钮"见那里的 README）。小窗工具栏的每个按钮登记成 `registry.ts` 里的一行；设置页「小窗新界面（开发版试用）」有四个开发开关（登记表、底栏、感知条、「更多」和全部收起），默认关，全关时小窗和原来一模一样。记录 `docs/claude/2026-11-28-i259-round1.md`，测试 `tests/i259-window-*.test.ts`，变异 `I259-*`。
 - 收模型文件的地方（2026-11-19，I-152）：文件选择（`selectAsset`、`bindCharacterModelFile`）、内部通道 `load_model`、资源地址白名单、模型身份 `keyForModel` 都认 `.pmx`、`.pmd`、`.vrm`，列表只有一份：`shared/foundation/model-format.ts`。新卡取名读 VRM 自己的名字（`shared/foundation/glb-json.ts`）。
 - 接口切片：`shared/stage/desktop-api.ts`（窗口能调的舞台操作）；体验记录切片：`shared/stage/journal-entries.ts`。
 - 留在 `electron/main.ts` 的（第 4g 步记录写了原因）：
@@ -52,6 +53,8 @@
 - **过期的不算数**：过期的拖动结束不写设置；找回桌宠时让进行中的拖动过期；生活动作要核对心情的 token、是否允许、资源是不是登记过的，不把本地路径交给窗口。测试：`tests/stage-gates.test.ts`。
 - **只给控制窗口的**：「试一下」、个性化保存、身体研究、体检开关只能由控制窗口发起；体检结果只认桌宠报的。测试：`tests/stage-gates.test.ts`、`tests/wiring-golden.test.mjs`。
 - **让位不抢用户的手、不瞬移、不存盘**（X-549）：只在她的身体真挡住控制窗口的输入那一条、用户没在拖她时让；最多 320 DIP，缓动；用户亲手放在那儿就不动，直到控制窗口挪动或重新出现；别人挪过她就以新位置为家；只调 `setBounds`，置顶不变。测试：`tests/companion-step-aside.test.ts`、`tests/control-avoid-wiring.test.ts`，变异 `T253-S1`～`S13`。
+- **独立表情的小窗（2026-12-01）**：不靠藏着的窗口会画。从没显示过的窗口不能 `hide()`（Electron 45 上它从此不画），藏着时显卡进程重置过也不画；所以发了 250 毫秒没画好就先空着打开，900 毫秒还没有就重建，坏了的下一次重建；贴图最多等 400 毫秒。每个表情一行体验记录 `emoji`（显示了，或封闭的原因）。隐藏窗口画不画，不能用 Playwright 验（它会让页面照样画），用 `scripts/dev/emoji-show-check.mjs`。记录：`docs/claude/2026-12-01-emoji-not-shown.md`；测试：`tests/single-emoji-window.test.ts`、`tests/emoji-journal.test.ts`；变异 EM50～EM67。
+- **表情上了屏就钉住（2026-12-01）**：还没画出来之前照旧按她的头找位置（气泡来了换地方、没空位就不发）；一旦上了屏，位置和大小不再变，她动、气泡长过来、显示区变了都不挪，直到淡出。小窗在 `single-emoji-window.ts` 的同步里只跟她的置顶，全屏在 `src/unbound/emoji.ts`。测试：`tests/single-emoji-window.test.ts`、`tests/single-emoji-both-places.test.ts`；变异 EF-1、EF-2。
 - **表情预览发给每个窗口的舞台**，不只一个。测试：`tests/stage-gates.test.ts`。
 - **发布的心情带身体姿态**（`withBodyPose`），窗口读心情也带。测试：`tests/stage-gates.test.ts`、金标准。
 - **退出和挂掉要收拾**：关桌宠时置顶守护停；退出时单 emoji 窗口和提示清理；桌宠渲染进程挂掉时重置鼠标接收、取消拖动。金标准的 `beforeQuit`、`secureWindow` 两节钉着。

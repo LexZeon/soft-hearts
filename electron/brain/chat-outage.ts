@@ -6,6 +6,7 @@ import { OutageLineBank, OutageLineScheduler, outageCardKey, type OutageLineLimi
 import type { ClaudeTask } from './claude';
 import { claudeStartGate } from './claude-start-gate';
 import { ASSISTANT_NAME } from '../../shared/foundation/assistant-name';
+import type { ChatSlotHelp } from './chat-slot/contract';
 
 export interface ChatOutageDeps {
   /** Default: the app-wide instance the inner loop and other background callers also use. */
@@ -31,6 +32,8 @@ export interface ChatOutageDeps {
   worked?: () => void;
   /** Test seam: what "Retry" calls to end the login-lost pause (default: the shared start gate's resume). */
   resumeStarts?: () => void;
+  /** I-246 step 2: the plugged chat slot's help pages (electron/wiring/chat-slot-wiring.ts); default the Claude Code block's. */
+  help?: ChatSlotHelp;
 }
 
 /**
@@ -64,6 +67,7 @@ export function createChatOutage(deps: ChatOutageDeps) {
     probe: async signal => { (deps.resumeStarts ?? (() => claudeStartGate.resume()))(); await oneShot('请只回复一个字：好', signal); },
     openExternal: deps.openExternal,
     ...(deps.platform ? { platform: deps.platform } : {}),
+    ...(deps.help ? { help: deps.help } : {}),
   });
   // `generate`: the same one-shot, tool-less call with the chat model, for other per-card lines.
   return { availability, bank, scheduler, host, generate: oneShot, load: () => bank.load(), dispose: () => scheduler.dispose() };

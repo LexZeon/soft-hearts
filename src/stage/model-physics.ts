@@ -25,6 +25,8 @@ export { JellyMaterialPatch, createJellyUniforms } from "./jelly/soft-shader";
 // I-136 step 5 拉她: Unbound's figure takes the pull from here too (one door into the stage for what rides on her body after the pose).
 export { StagePull } from "./pull/stage-pull";
 export type { StagePullHit, StageView } from "./pull/stage-pull";
+// I-238 + I-256 软层: the same door for the soft layer (src/stage/deform/).
+export * from "./deform";
 
 /** Trial budgets: scheduling and Bullet work differ; output strength does not. */
 export const MODEL_PHYSICS_BUDGETS = Object.freeze({

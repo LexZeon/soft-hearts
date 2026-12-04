@@ -25,9 +25,11 @@ import { spawn } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { AgentClaudeCodeLink } from '../../../shared/safety/agent-channel';
-import type { LinkUnreadable, LinkUnreadableFacts } from '../../../shared/safety/claude-link-diag';
-import { registrationArguments, type ShimLaunch } from './setup-text';
-import { ASSISTANT_CLI_NAME } from '../../../shared/foundation/assistant-name';
+import { claudeVersionOf, type LinkUnreadable, type LinkUnreadableFacts } from '../../../shared/safety/claude-link-diag';
+import { agentServerName, registrationArguments, setupSnippets, type ShimLaunch } from './setup-text';
+import type { ChannelLink, ChannelLinkRequest } from './link-slot';
+import { SLOT_AGENTS } from '../../../shared/foundation/edition.mjs';
+import { DEVELOPMENT_PROFILE_FOLDER, STABLE_PROFILE_FOLDER } from '../../../scripts/lib/app-identity.mjs';
 
 export interface ClaudeRun { code: number | null; stdout: string; stderr: string; error?: string }
 /** Runs `claude <args>`; never a shell. */
@@ -180,24 +182,24 @@ function reason(run: ClaudeRun): string {
 const thrown = (error: unknown) => error instanceof Error ? error.message.slice(0, 140) : '未知错误';
 
 export const CLAUDE_CODE_TEXT = Object.freeze({
-  idle: `三方互通或内部通道关着，不会自动接上你的 ${ASSISTANT_CLI_NAME}。`,
-  checking: `正在检查你的 ${ASSISTANT_CLI_NAME}…`,
-  skipped: `这是测试用的配置目录，不会自动接上你的 ${ASSISTANT_CLI_NAME}。`,
-  missing: `没找到你的 ${ASSISTANT_CLI_NAME}。装好并登录后重新打开 soft hearts，或者复制下面的命令自己运行一次。`,
-  linked: (name: string) => `已接上你的 ${ASSISTANT_CLI_NAME}（${name}）。`,
-  registered: (name: string) => `已接上你的 ${ASSISTANT_CLI_NAME}：刚把 ${name} 加了进去，新开的 ${ASSISTANT_CLI_NAME} 会话里就能用。`,
-  removed: (name: string) => `你的 ${ASSISTANT_CLI_NAME} 里现在没有 ${name}（以前自动接上过，可能是你移除了），所以没有再加。需要时点「重新接上」。`,
-  failed: (why: string) => `没能自动接上你的 ${ASSISTANT_CLI_NAME}（${why}）。可以复制下面的命令自己运行一次。`,
-  updated: (name: string) => `已接上你的 ${ASSISTANT_CLI_NAME}：${name} 原来指向别的版本，刚改成了这个版本，新开的 ${ASSISTANT_CLI_NAME} 会话里就能用。`,
-  updatedLeftover: (name: string, spare: string) => `已接上你的 ${ASSISTANT_CLI_NAME}：${name} 刚改成了这个版本；多出来的临时登记 ${spare} 没能删掉，下次打开 soft hearts 会再清理。`,
-  stale: (name: string) => `你的 ${ASSISTANT_CLI_NAME} 里的 ${name} 指向的不是这个版本。它不是自动登记的，所以没有改；要改成这个版本，点「重新接上」。`,
-  unverified: (name: string) => `你的 ${ASSISTANT_CLI_NAME} 里有 ${name}，但没能读出它指向哪个程序，没有核对是不是这个版本。用不了时点「重新接上」。`,
+  idle: `三方互通或内部通道关着，不会自动接上你的 ${SLOT_AGENTS.channel.program}。`,
+  checking: `正在检查你的 ${SLOT_AGENTS.channel.program}…`,
+  skipped: `这是测试用的配置目录，不会自动接上你的 ${SLOT_AGENTS.channel.program}。`,
+  missing: `没找到你的 ${SLOT_AGENTS.channel.program}。装好并登录后重新打开 soft hearts，或者复制下面的命令自己运行一次。`,
+  linked: (name: string) => `已接上你的 ${SLOT_AGENTS.channel.program}（${name}）。`,
+  registered: (name: string) => `已接上你的 ${SLOT_AGENTS.channel.program}：刚把 ${name} 加了进去，新开的 ${SLOT_AGENTS.channel.program} 会话里就能用。`,
+  removed: (name: string) => `你的 ${SLOT_AGENTS.channel.program} 里现在没有 ${name}（以前自动接上过，可能是你移除了），所以没有再加。需要时点「重新接上」。`,
+  failed: (why: string) => `没能自动接上你的 ${SLOT_AGENTS.channel.program}（${why}）。可以复制下面的命令自己运行一次。`,
+  updated: (name: string) => `已接上你的 ${SLOT_AGENTS.channel.program}：${name} 原来指向别的版本，刚改成了这个版本，新开的 ${SLOT_AGENTS.channel.program} 会话里就能用。`,
+  updatedLeftover: (name: string, spare: string) => `已接上你的 ${SLOT_AGENTS.channel.program}：${name} 刚改成了这个版本；多出来的临时登记 ${spare} 没能删掉，下次打开 soft hearts 会再清理。`,
+  stale: (name: string) => `你的 ${SLOT_AGENTS.channel.program} 里的 ${name} 指向的不是这个版本。它不是自动登记的，所以没有改；要改成这个版本，点「重新接上」。`,
+  unverified: (name: string) => `你的 ${SLOT_AGENTS.channel.program} 里有 ${name}，但没能读出它指向哪个程序，没有核对是不是这个版本。用不了时点「重新接上」。`,
   keptOld: (name: string, why: string) => `没能把 ${name} 改成这个版本（${why}）。原来的登记没动，原来的程序还在时照样能用；可以点「重新接上」再试。`,
   temporary: (name: string, spare: string, why: string) => `${name} 暂时没能改好（${why}），现在先用临时名字 ${spare} 接着这个版本。下次打开 soft hearts 会自动改回 ${name}，也可以点「重新接上」。`,
   uncertain: (name: string, why: string) => `没能确认 ${name} 改好了没有（${why}）。下次打开 soft hearts 会自动再检查一次；用不了时点「重新接上」。`,
   unjournaled: (name: string) => `没能在配置目录里记下改动进度，为了不弄丢登记，这次没有改 ${name}。可以点「重新接上」再试。`,
-  spareTaken: (name: string, spare: string) => `你的 ${ASSISTANT_CLI_NAME} 里的 ${name} 指向的不是这个版本；要用来过渡的名字 ${spare} 已经被占用（不是自动加的），所以没有改。`,
-  otherProfile: (name: string) => `你的 ${ASSISTANT_CLI_NAME} 里的 ${name} 指向另一个配置目录里的 soft hearts，不是这个配置自动登记的，所以没有改；要改成这个版本，点「重新接上」。`,
+  spareTaken: (name: string, spare: string) => `你的 ${SLOT_AGENTS.channel.program} 里的 ${name} 指向的不是这个版本；要用来过渡的名字 ${spare} 已经被占用（不是自动加的），所以没有改。`,
+  otherProfile: (name: string) => `你的 ${SLOT_AGENTS.channel.program} 里的 ${name} 指向另一个配置目录里的 soft hearts，不是这个配置自动登记的，所以没有改；要改成这个版本，点「重新接上」。`,
   keptBoth: (name: string, spare: string, why: string) => `没能把 ${name} 改成这个版本（${why}），原来的 ${name} 没动；现在先用临时名字 ${spare} 接着这个版本。下次打开 soft hearts 会再试，也可以点「重新接上」。`,
   nameTaken: (name: string, spare: string) => `${name} 刚被别的登记占用了（不是这个配置自动登记的），没有动它；现在先用临时名字 ${spare} 接着这个版本。要改回 ${name}，点「重新接上」。`,
   /** Appended while a spare of ours is kept because the real name is not (known to be) this version. */
@@ -337,7 +339,7 @@ export async function linkClaudeCode(options: ClaudeCodeLinkOptions): Promise<Ag
 }
 
 /**
- * The user's two real desktop profiles only: `<appData>/soft-hearts-claude` (stable) and `<appData>/soft-hearts-claude-dev`
+ * The user's two real desktop profiles only: `<appData>/<stable profile folder>` and `<appData>/<development profile folder>`
  * (development and source runs). Any other folder is a test profile. `SOFT_HEARTS_CLAUDE_CODE_LINK=off` turns it off.
  */
 export function autoLinkAllowed(profileDirectory: string, appDataDirectory: string, env: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = process.platform, tmpDirectory: string = tmpdir()): boolean {
@@ -350,8 +352,27 @@ export function autoLinkAllowed(profileDirectory: string, appDataDirectory: stri
   const config = env.CLAUDE_CONFIG_DIR;
   if (config && api.isAbsolute(config) && /^soft-hearts-pretrial-claude-config-[a-z0-9]{4,32}$/i.test(api.basename(config))
     && same(api.dirname(api.resolve(config)), tmpDirectory)) return true;
-  return ['soft-hearts-claude', 'soft-hearts-claude-dev'].some(folder => same(profileDirectory, api.join(appDataDirectory, folder)));
+  return [STABLE_PROFILE_FOLDER, DEVELOPMENT_PROFILE_FOLDER].some(folder => same(profileDirectory, api.join(appDataDirectory, folder)));
 }
+
+/**
+ * I-246 step 3: this module as the channel's link slot (agent-channel/link-slot.ts), the 'self' shape: what the app did before, as it
+ * was. The two real desktop profiles only (autoLinkAllowed); then linkClaudeCode; then, with the same safe runner, `claude --version`
+ * for 「复制诊断信息」 (I-061, ten seconds at most).
+ */
+export const CLAUDE_CODE_CHANNEL_LINK: ChannelLink = Object.freeze({
+  mode: 'self' as const,
+  serverName: (profileDirectory: string) => agentServerName(profileDirectory),
+  setup: (launch: ShimLaunch, name: string) => setupSnippets(launch, name),
+  async link(request: ChannelLinkRequest): Promise<AgentClaudeCodeLink> {
+    const { runner } = request, allowed = autoLinkAllowed(request.profileDirectory, request.appDataDirectory, request.env);
+    const link = await linkClaudeCode({ name: request.name, launch: request.launch, force: request.force, runner, allowed,
+      // An update installs into a new folder: this profile's own registration is pointed at this version.
+      registeredBefore: request.registeredBefore, repointPending: request.repointPending, journal: request.journal });
+    const version = runner && allowed ? claudeVersionOf((await runner(['--version'], 10_000).catch(() => null))?.stdout) : null;
+    return version ? { ...link, claudeVersion: version } : link;
+  },
+});
 
 /** `claude` itself (or, in tests, node with a fake script in `prefix`), never through a shell; output bounded to 64 KB. */
 export function spawnClaudeRunner(executable: string, env: NodeJS.ProcessEnv, prefix: readonly string[] = [],

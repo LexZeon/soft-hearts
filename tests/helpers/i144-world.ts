@@ -221,6 +221,9 @@ export async function world(directory: string): Promise<World> {
     await memory.flush(); await speechBeats.flush(); await textInvitations.flush(); await notes.core.flush(); await marks.flush(); await upcomingStore.settled(); await reviews.settled();
     await service.relationship.flush?.(); await rps.flush(); await feeding.flush(); await listen.core.flush(); await ambient.flush(); await specialDay.idle(); await keepsakes.idle();
     await hands.settled(); await settle();
+    // The keyword index runs its own queue (a chat's keywords go when its note goes): a read waits for every write queued before it, so a
+    // loaded machine cannot leave a removal still pending here (2026-11-26: T-615 I4's fixture check failed once under two full suites).
+    await (watch.keywords as unknown as { store: { load(id: string): Promise<unknown> } }).store.load(kept).catch(() => undefined); await settle();
   };
   await flush();
   return {

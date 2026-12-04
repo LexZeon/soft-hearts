@@ -7,6 +7,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { plainIdList, withPlainIdList } from '../electron/lnk-plain-path';
 
+import { EDITION } from '../shared/foundation/edition.mjs';
+/** I-246 step 4: the product's names come from the edition file (scripts/dev/edition-literals.mjs). */
+const PRODUCT = EDITION.product;
 /** Names of the items of an ID list (without its leading size field): the This PC / drive items are named by their first byte. */
 function walk(list: Buffer): { type: number; name: string }[] {
   const items: { type: number; name: string }[] = [];
@@ -30,12 +33,12 @@ function link(withList = true): Buffer {
 }
 
 test('the ID list is rebuilt as This PC, drive, folders, file (no virtual root) and the rest of the link is untouched', () => {
-  const target = 'C:\\Users\\someone\\OneDrive\\Docs\\ChatGPT\\release\\win-arm64-unpacked\\soft hearts next.exe';
+  const target = `C:\\Users\\someone\\OneDrive\\Docs\\ChatGPT\\release\\win-arm64-unpacked\\${PRODUCT.name}.exe`;
   const out = withPlainIdList(link(), target)!;
   assert.ok(out);
   const size = out.readUInt16LE(0x4c);
   const items = walk(out.subarray(0x4e, 0x4e + size));
-  assert.deepEqual(items.map(i => i.name), ['THIS-PC', 'C:\\', 'Users', 'someone', 'OneDrive', 'Docs', 'ChatGPT', 'release', 'win-arm64-unpacked', 'soft hearts next.exe']);
+  assert.deepEqual(items.map(i => i.name), ['THIS-PC', 'C:\\', 'Users', 'someone', 'OneDrive', 'Docs', 'ChatGPT', 'release', 'win-arm64-unpacked', `${PRODUCT.name}.exe`]);
   assert.deepEqual(items.map(i => i.type), [0x1f, 0x2f, ...Array(7).fill(0x35), 0x36]);
   assert.ok(out.subarray(0x4e + size).equals(Buffer.from('TAIL-LINKINFO-STRINGS-PROPERTY-STORE')));
   assert.ok(out.subarray(0, 0x4c).equals(link().subarray(0, 0x4c)));

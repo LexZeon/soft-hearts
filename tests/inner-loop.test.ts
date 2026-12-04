@@ -8,6 +8,7 @@ import { innerLoopPrompt, type InnerLoopContextSources } from '../electron/initi
 import { InnerLoopDiagnostics } from '../electron/initiative/inner-loop/diagnostics';
 import { decideWithClaude, INNER_LOOP_MODEL } from '../electron/initiative/inner-loop/model';
 import { INNER_LOOP_SYSTEM_PROMPT } from '../shared/initiative/inner-loop';
+import { SLOT_AGENTS } from '../shared/foundation/edition.mjs';
 
 const awake: InnerLoopQuiet = { asleep: false, drowsy: false, night: false, quiet: false };
 const at = (hour: number, minute = 0) => hour * 60 + minute;
@@ -167,8 +168,8 @@ test('the decision runs on haiku with the inner-loop system prompt, never the sa
     seen.push(task); emit('delta', '{"action":'); emit('delta', '"look"}');
     return { inputTokens: 10, outputTokens: 5, cacheReadInputTokens: 2000, cacheCreationInputTokens: null, costUsd: 0.0007 };
   });
-  assert.equal(INNER_LOOP_MODEL, 'haiku');
-  assert.equal(seen[0].model, 'haiku'); assert.equal(seen[0].systemPrompt, INNER_LOOP_SYSTEM_PROMPT);
+  assert.equal(INNER_LOOP_MODEL, SLOT_AGENTS.smallCalls.models.small); // haiku on the Claude edition
+  assert.equal(seen[0].model, SLOT_AGENTS.smallCalls.models.small); assert.equal(seen[0].systemPrompt, INNER_LOOP_SYSTEM_PROMPT);
   assert.equal(seen[0].writable, false); assert.deepEqual(seen[0].imageDataUrls, []);
   assert.deepEqual(result, { text: '{"action":"look"}', usage: { inputTokens: 2010, outputTokens: 5, costUsd: 0.0007 } });
   const long = await decideWithClaude('x', new AbortController().signal, async (_task, _signal, emit) => { emit('delta', 'x'.repeat(3000)); return null; });

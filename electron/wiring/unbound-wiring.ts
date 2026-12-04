@@ -37,6 +37,7 @@ import type { SettingsStore } from '../settings';
 import type { PartIpc } from './ipc-wiring';
 import { startUnitSync, type PartDeclaration } from './parts-wiring';
 import { broadcast, tapBroadcast, updateTray } from './shell-wiring';
+import { connectUnboundSoft } from './soft-link-wiring';
 import { relayStageMusic } from './unbound-senses-wiring';
 import { gateEnabled, onChannelGatesChanged, registerChannelGates, unboundEntryAllowed } from './channel-gates-wiring';
 import { onScreenSourceChanged, screenSourceChoice } from './screen-source-wiring';
@@ -306,6 +307,7 @@ export function startUnbound(host: PartIpc['host']): void {
     company: companyPorts(() => ({ cards: characterCards ?? null, models: bundledAssets && assetRegistry ? { bundledModel: () => bundledAssets.getModel(), register: file => assetRegistry!.register(file) } : null }), ids => needs().companion?.stage(ids), () => gateEnabled('threeOnStage'), cards => cardDisplayNames(cards, currentUiLanguage())), // I-219: the panel shows a language tag when the cards mix languages; I-209 step 1: the others on stage; step 2: each gets her own turn context
     stage: stageCharacters(() => needs(), closeSequence, { typing: () => unboundTyping?.typingNow() ?? false, pulled: id => unboundStage()?.hostOf(id)?.life?.pulledNow === true, relay: (id, channel, value) => unboundStage()?.relay(id, channel, value), musicSettings: () => senseFeeds.musicSettings() }),
     replyOwner: id => replyOwnerPort?.(id) ?? null }); // step 3: each her own full screen (unbound-stage-wiring.ts; her live mood relayed to her page)
+  connectUnboundSoft(unbound, unboundShowsHer); // 2026-12-01: the soft layer's settings page hears from her full-screen window (electron/wiring/soft-link-wiring.ts)
   unboundHistory = createHistory();
   const situation = beatSituation(); situation.refresh(); speechBeatsFor(needs().store.directory).situate(() => situation.now()); // I-185: her turn's line of marker words she cannot use now (arms, sleep, a call, the model)
   speechBeatsFor(needs().store.directory).sequence(closeSequence()); // 2026-11-23 / I-203: her words wait only at the frames she placed

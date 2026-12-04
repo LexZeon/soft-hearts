@@ -1,7 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
-import { platformTarget, pinnedPnpm, checkNode, findOnPath, setupPlan, applicationEnvironment, packagingArguments, findUnixClaude, claudeVersion, claudeNextStep, findOtherAgents, otherAgentHint, OTHER_AGENTS } from '../scripts/setup-platform.mjs';
+import { platformTarget, pinnedPnpm, checkNode, findOnPath, setupPlan, applicationEnvironment, packagingArguments, findUnixClaude, claudeVersion, claudeNextStep, findOtherAgents, otherAgentHint, OTHER_AGENTS,
+  CLAUDE_SESSION_MARKERS, CLAUDE_SESSION_PLUMBING, claudeSessionVariables, withoutClaudeSession, claudeLoggedIn } from '../scripts/setup-platform.mjs';
+import * as sessionEnv from '../shared/brain/claude-session-env';
+import { skipUnlessClaudeCode } from './helpers/edition-skips';
 
 test('release architecture matrix includes native Windows x64 and both macOS architectures', () => {
   for (const [os, arch] of [['win32','x64'],['win32','arm64'],['darwin','arm64'],['darwin','x64'],['linux','x64']]) assert.equal(platformTarget(os,arch).arch,arch);
@@ -24,11 +27,39 @@ test('check-only has no commands, no-launch preserves preparation, Windows refus
   const input={platform:'darwin',arch:'arm64',nodeVersion:'22.12.0',packageManager:'pnpm@11.25.0',args:['--check-only']};
   assert.deepEqual(setupPlan(input),{version:'11.25.0',commands:[],launch:false});
   const noLaunch=setupPlan({...input,platform:'linux',arch:'x64',args:['--no-launch']});
-  assert.deepEqual(noLaunch.commands,[['install','--frozen-lockfile'],['run','build']]);
+  assert.deepEqual(noLaunch.commands,[['install','--frozen-lockfile'],['run','build:app']], 'as setup.ps1: build:app, the type check apart');
+  assert.deepEqual(noLaunch.typecheck,['run','typecheck']);
   assert.equal(noLaunch.launch,false);
   assert.equal(setupPlan({...input,args:[]}).launch,true);
   assert.throws(()=>setupPlan({...input,platform:'win32',arch:'x64'}),/cannot replace a refused/);
   assert.throws(()=>setupPlan({...input,args:['--force']}),/Usage/);
+  assert.deepEqual(setupPlan({...input,args:['--start']}),{version:'11.25.0',commands:[],launch:true}, 'a later start builds nothing');
+  assert.throws(()=>setupPlan({...input,args:['--start','--no-launch']}),/Usage/);
+});
+// I-272 (Mac step 1): the one-sentence install runs setup.mjs from inside the user's Claude Code session.
+test('setup.mjs keeps the same session lists as shared/brain/claude-session-env.ts (and so setup.ps1)', () => {
+  assert.deepEqual([...CLAUDE_SESSION_MARKERS], [...sessionEnv.CLAUDE_SESSION_MARKERS]);
+  assert.deepEqual([...CLAUDE_SESSION_PLUMBING], [...sessionEnv.CLAUDE_SESSION_PLUMBING]);
+});
+test('started inside a Claude Code session, its variables and plumbing are not passed on; the user\'s own choices stay; no marker, nothing dropped', () => {
+  const user = { PATH: '/bin', HOME: '/Users/u', CLAUDE_PATH: '/u/claude', CLAUDE_CONFIG_DIR: '/u/.c', ANTHROPIC_BASE_URL: 'http://own', ANTHROPIC_MODEL: 'm' };
+  assert.deepEqual(claudeSessionVariables(user), [], 'no marker: the user\'s own settings');
+  assert.equal(withoutClaudeSession(user).env.ANTHROPIC_BASE_URL, 'http://own');
+  const inSession = { ...user, CLAUDECODE: '1', CLAUDE_CODE_ENTRYPOINT: 'claude-desktop', CLAUDE_CODE_OAUTH_TOKEN: 't', ANTHROPIC_EXTRA_HEADERS: 'h', CLAUDE_CODE_SSE_PORT: '' };
+  const { env, dropped } = withoutClaudeSession(inSession);
+  assert.deepEqual(dropped, ['ANTHROPIC_BASE_URL', 'ANTHROPIC_EXTRA_HEADERS', 'CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT', 'CLAUDE_CODE_OAUTH_TOKEN', 'CLAUDE_CODE_SSE_PORT']);
+  for (const kept of ['PATH', 'HOME', 'CLAUDE_PATH', 'CLAUDE_CONFIG_DIR', 'ANTHROPIC_MODEL']) assert.equal(env[kept], inSession[kept], kept);
+  assert.equal(inSession.CLAUDECODE, '1', 'the given environment is not changed');
+  assert.deepEqual(claudeSessionVariables({ CLAUDECODE: '  ', ANTHROPIC_BASE_URL: 'x' }), [], 'an empty marker does not count');
+});
+test('the sign-in check reads loggedIn only, without the session\'s variables, and never throws', async () => {
+  const seen = [];
+  const answer = out => async (file, env) => { seen.push({ file, session: env.CLAUDECODE }); return out; };
+  assert.equal(await claudeLoggedIn('/c', { CLAUDECODE: '1' }, answer('{"loggedIn":true,"email":"x"}')), true);
+  assert.deepEqual(seen, [{ file: '/c', session: undefined }]);
+  assert.equal(await claudeLoggedIn('/c', {}, answer('{"loggedIn":false}')), false);
+  assert.equal(await claudeLoggedIn('/c', {}, answer('not json')), null);
+  assert.equal(await claudeLoggedIn('/c', {}, async () => { throw new Error('ENOENT'); }), null);
 });
 test('app child environment preserves own login location and clears inherited mode/policy flags', () => {
   const original={CLAUDE_CONFIG_DIR:'/own/home',PATH:'/tools',ELECTRON_RUN_AS_NODE:'1',PSExecutionPolicyPreference:'test',OTHER:'keep'};
@@ -52,7 +83,7 @@ const fakeIo = executables => ({
   stat: async f => { if (!executables.includes(f)) throw new Error('ENOENT'); return { isFile: () => true }; },
   access: async () => undefined,
 });
-test('Claude Code on PATH is found; PATH wins over install folders; CLAUDE_PATH wins over PATH', async () => {
+test('Claude Code on PATH is found; PATH wins over install folders; CLAUDE_PATH wins over PATH', { skip: skipUnlessClaudeCode('chat') }, async () => {
   const onPath = path.posix.resolve('/opt/tools/claude');
   const local = '/home/u/.local/bin/claude';
   const io = fakeIo([onPath, local, '/explicit/claude']);

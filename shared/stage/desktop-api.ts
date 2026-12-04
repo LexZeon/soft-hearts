@@ -1,7 +1,8 @@
 // 舞台 (stage): this part's slice of the window↔host API. DesktopAPI (shared/contracts.ts) extends every part's slice.
 // A new window↔host call of this part goes here, and electron/safety/preload.ts gets the matching typed entry; never a generic invoke.
 // The members came over verbatim from shared/contracts.ts in their old order (docs/claude/2026-11-16-contracts-split.md).
-import type { EmojiId, EmojiSettings, ModelPhysicsSettings, ModelProfileCacheView } from '../stage';
+import type { EmojiId, EmojiPreviewResult, EmojiSettings, ModelPhysicsSettings, ModelProfileCacheView } from '../stage';
+import type { DeformPatch, SoftReport, SoftTry, SoftTryResult, SoftTryTool } from './deform-page';
 import type { AppSettings, CameraConfig } from '../foundation/settings';
 import type { WindowVisibilityState } from '../foundation/runtime-state';
 
@@ -9,6 +10,8 @@ export interface ModelPhysicsSettingsPatch {
   hair?: Partial<ModelPhysicsSettings['hair']>;
   chest?: Partial<ModelPhysicsSettings['chest']>;
   quality?: ModelPhysicsSettings['quality'];
+  /** The soft layer's settings (a part is enough: shared/stage/deform-settings.ts); the host stores them in their own file. */
+  deform?: DeformPatch;
 }
 export interface PointerPosition {
   x: number;
@@ -101,12 +104,21 @@ export interface StageDesktopAPI {
   getModelPhysicsSettings(): Promise<ModelPhysicsSettings>;
   getSingleEmojiSettings(): Promise<EmojiSettings>;
   setSingleEmojiSettings(settings: EmojiSettings): Promise<EmojiSettings>;
-  previewSingleEmoji(id: EmojiId): Promise<boolean>;
+  previewSingleEmoji(id: EmojiId): Promise<EmojiPreviewResult>;
   onSingleEmojiSettings(callback: (settings: EmojiSettings) => void): () => void;
   setModelPhysicsSettings(settings: ModelPhysicsSettingsPatch): Promise<ModelPhysicsSettings>;
   onModelPhysicsSettings(callback: (settings: ModelPhysicsSettings) => void): () => void;
   /** R01 物理调参台: opens the developer lab window (control window, developer mode only). */
   openPhysicsLab(): Promise<boolean>;
+  /**
+   * 「软软的」 page (docs/claude/2026-12-01-deform-page.md). Control window: what her stage can do on this model now (no model before any stage said; asking also tells the stage a page is looking), and
+   * 「试一下」 on the stage she is shown in. The small window's stage answers through reportSoft and gets the request through onSoft; the control
+   * window gets the report through onSoft too. `deform` itself rides setModelPhysicsSettings.
+   */
+  getSoft(): Promise<SoftReport>;
+  trySoft(tool: SoftTryTool, side?: 1 | -1): Promise<SoftTryResult>;
+  reportSoft(report: SoftReport): Promise<boolean>;
+  onSoft(callback: (message: { kind: 'report'; report: SoftReport } | { kind: 'try'; request: SoftTry }) => void): () => void;
   savePetView(view: { camera?: CameraConfig; scale?: number }): Promise<AppSettings>;
   recoverPet(): Promise<AppSettings>;
   onPetRecovered(callback: () => void): () => void;

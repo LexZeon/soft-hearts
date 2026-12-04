@@ -36,6 +36,7 @@ import { WindowBlushState, type WindowBlush } from '../window-mode/window-blush'
 import { WINDOW_LOOK, WindowLife } from '../window-mode/window-life';
 import { WindowCrying, windowTearsGate } from '../window-mode/window-tears';
 import { NO_LIFE, WindowProceduralLife, withLife, type WindowLifeGates, type WindowLifeOut } from '../window-mode/window-proc-life';
+import { WindowHeadRhythm, withHeadRhythm } from '../window-mode/window-head-rhythm';
 import { eyeBones } from '../window-mode/window-model';
 import type { LivelinessLib } from '../../stage';
 import type { TouchFeedback } from '../../mood';
@@ -45,7 +46,7 @@ import type { StandardBody } from '../model/standard-body';
 import { HerOutGaze, composeLook, glanceUnits, type OutGazeFrame } from './out-gaze';
 
 /** The body her face binds to (UnboundFigure): its slot morphs, its head, its height. */
-export interface HerFaceBody { readonly head: Bone | null; readonly heightM: number; setSlotMorphs(map: Partial<Record<MorphSlot, number>> | null): void }
+export interface HerFaceBody { readonly gazeShown?: { head: { yaw: number; pitch: number }; eyes: { yaw: number; pitch: number } }; readonly head: Bone | null; readonly heightM: number; setSlotMorphs(map: Partial<Record<MorphSlot, number>> | null): void }
 /** A model as loaded and measured at rest (window-model.ts measureWindowModel gives the profile and the painter). */
 export interface HerFaceModel {
   body: HerFaceBody; mesh: SkinnedMesh; profile: StageModelProfile | null; painter: WindowBlush | null;
@@ -67,6 +68,10 @@ export interface HerFaceEnv {
   nowMs: number;
   /** I-170: another talk signal the page has (you sent a line and she thinks, her reply arriving); absent: none. */
   talking?: boolean;
+  /** I-269: what holds her head besides what this reads itself: a motion, a face shape or a reaction of hers; a game or her hand for yours; her sleep. */
+  performing?: boolean; games?: boolean; asleep?: boolean;
+  /** I-269: a picked motion holds her head, her default stand not counted; absent: whatever the face says. */
+  headPicked?: boolean;
 }
 export interface HerFaceOut {
   /** The snack mouth composed with the speaking mouth (mouth.ts apply), or null. */
@@ -100,6 +105,8 @@ export class HerOutFace {
    * owner asks (her life's small moves included); its look only where nobody asks for one and she is not walking.
    */
   readonly procLife = new WindowProceduralLife();
+  /** I-269: the head's rhythm (window-head-rhythm.ts, the window's code), where nobody holds her head or asks for her look and she stands. */
+  readonly headRhythm = new WindowHeadRhythm();
   /** Batch B: the games' face this frame (her game face, a reach's look), the activity her procedural life lays over, as on the window. */
   activity: LifeActivity | null = null;
   /**
@@ -206,8 +213,12 @@ export class HerOutFace {
       mood: this.view, head: sense?.head ?? null, heading: sense?.root.heading ?? 0, camera: this.camera }) : null;
     const life = this.lifeOut = this.procLife.frame(delta, { owner: model.mesh, rig: this.rig, view: this.view, pointer: NO_POINTER, breath: 0.5, hasEyes: this.hasEyes, activity: this.activity,
       mouthBusy: talking || owners.feeding, gates: { ...lifeGates(owners, env), music: this.dancing, talking: talk }, show: this.show, showBlocked: this.showBlocked, beat: this.beat });
-    const own = withLife(this.face.frame(delta, { shown: true, adjusting: env.adjusting, voiced: env.voiced, speaking: env.speaking, heightM: model.body.heightM, lifeBlush: life.blush }), life,
-      gaze ? glanceUnits(gaze.toUser) : null);
+    const shown = this.face.frame(delta, { shown: true, adjusting: env.adjusting, voiced: env.voiced, speaking: env.speaking, heightM: model.body.heightM, lifeBlush: life.blush });
+    const asked = this.owner, rhythm = this.headRhythm.frame(delta, model.mesh, { view: this.view, lifeOn: this.procLife.on, temper: this.procLife.temper, owners: { ...owners, head: env.headPicked ?? owners.head }, adjusting: env.adjusting, pulled: false,
+      games: env.games === true, music: this.dancing || !!this.beat, show: !!this.show, performing: env.performing === true, asleep: env.asleep === true, walking: env.walking,
+      owner: asksForGaze(asked) || turned(asked.head) || turned(asked.neck) || turned(asked.torso), activity: this.activity, ownLife: null, face: shown, talking: talk,
+      pointer: null, eyes: null, user: gaze && this.gaze.fresh ? glanceUnits(gaze.toUser) : null, atUser: this.gaze.atUser, eyesShown: model.body.gazeShown?.eyes ?? null, headShown: model.body.gazeShown?.head ?? null });
+    const own = withHeadRhythm(withLife(shown, life, gaze ? glanceUnits(gaze.toUser) : null, rhythm.own), rhythm, false); // its eyes' turning back goes onto the final look below
     const f = compose ? compose(own, this.owner) : own;
     this.lastLids = f.lids;
     const lids = this.life.frame({ dt: delta, pointer: null, eyes: null, follow: false, pat: this.pat,
@@ -219,6 +230,8 @@ export class HerOutFace {
     if (!f.ownsPat) { laid.head = addRot(laid.head, lids.head); laid.face = { curious: owner.face.curious, smile: Math.max(owner.face.smile, lids.face.smile), startle: owner.face.startle }; }
     let look = faceLook(owner, f.gaze, env.walking);
     if (gaze && !asksForGaze(owner)) look = composeLook(look, gaze); // batch D: the chooser on top of her own look; an owner's look wins
+    // I-269: whatever she looks at stays where it is while the rhythm tilts her head (not over an owner's own look: the rhythm has gone by then, but for its last tenths of a second).
+    if (rhythm.eyeYaw !== 0 || rhythm.eyePitch !== 0) look = { yaw: (look ?? (asksForGaze(owner) ? owner.eyes : NO_LOOK)).yaw + rhythm.eyeYaw, pitch: (look ?? (asksForGaze(owner) ? owner.eyes : NO_LOOK)).pitch + rhythm.eyePitch };
     if (look) laid.eyes = look;
     inner.setPoseTargets(laid);
     // 脸红 and 眼泪 (painted on her face material; window-blush.ts owns it, tears wrap the blush).
@@ -262,5 +275,8 @@ export function glance(gaze: WindowFaceFrame['gaze']): { yaw: number; pitch: num
   const pitch = clamp(-fin(gaze.y) * WINDOW_LOOK.pitchPerUnit * strength + fin(gaze.eyePitch), WINDOW_LOOK.maxPitch);
   return Math.abs(yaw) + Math.abs(pitch) > LOOK_EPS ? { yaw, pitch } : null;
 }
+const NO_LOOK = Object.freeze({ yaw: 0, pitch: 0 });
+/** An owner asks for this part to turn. */
+const turned = (r: { pitch: number; yaw: number; roll: number }) => Math.abs(r.pitch) + Math.abs(r.yaw) + Math.abs(r.roll) > 1e-3;
 const fin = (value: number) => Number.isFinite(value) ? value : 0;
 const clamp = (value: number, limit: number) => Math.min(limit, Math.max(-limit, value));

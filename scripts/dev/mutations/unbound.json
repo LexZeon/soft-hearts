@@ -1492,8 +1492,8 @@
   "part": "unbound",
   "id": "window-pull-after-reach",
   "file": "src/unbound/figure.ts",
-  "find": "    if (this.reach.active) { this.mesh.updateMatrixWorld(true); this.reach.apply(bone => this.remember(bone)); } // showcase: hands, after the body they ride on\n    if (this.pulling.engaged) this.framePull(delta); // step 5: after the body it rides on, before her feet (the lean moves her weight; the gait steps)",
-  "replace": "    if (this.pulling.engaged) this.framePull(delta); // step 5: after the body it rides on, before her feet (the lean moves her weight; the gait steps)\n    if (this.reach.active) { this.mesh.updateMatrixWorld(true); this.reach.apply(bone => this.remember(bone)); } // showcase: hands, after the body they ride on",
+  "find": "    if (this.reach.active) { this.mesh.updateMatrixWorld(true); this.reach.apply(bone => this.remember(bone)); } // showcase: hands, after the body they ride on\n    if (this.soft.pulling.engaged) this.soft.framePull(bone => this.remember(bone), delta, this.heightUnits); // step 5: after the body it rides on, before her feet (the lean moves her weight; the gait steps)",
+  "replace": "    if (this.soft.pulling.engaged) this.soft.framePull(bone => this.remember(bone), delta, this.heightUnits); // step 5: after the body it rides on, before her feet (the lean moves her weight; the gait steps)\n    if (this.reach.active) { this.mesh.updateMatrixWorld(true); this.reach.apply(bone => this.remember(bone)); } // showcase: hands, after the body they ride on",
   "what": "你拉她的手优先：拉她写在手臂够取之后，猜拳举着的手也跟着你的手走",
   "tests": [
    "tests/unbound-window-games.test.ts"
@@ -1536,7 +1536,7 @@
   "part": "unbound",
   "id": "window-her-action-reports",
   "file": "src/unbound/window-mode/window-motions.ts",
-  "find": "      void this.host.reportHerAction({ cueId: cue.id, status, missing, detail })?.catch?.(() => {});",
+  "find": "      void this.host.reportHerAction({ cueId: cue.id, status, missing, detail, ...told })?.catch?.(() => {});",
   "replace": "",
   "what": "桌宠用 Unbound 引擎时：每个\"她的动作\"都把结果（做了 / 缺部位 / 不合适 / 忙 / 失败）告诉主机，主机不用干等到超时",
   "tests": [
@@ -2227,8 +2227,8 @@
   "part": "unbound",
   "id": "full-life-stacks",
   "file": "src/unbound/her/out-face.ts",
-  "find": "    const own = withLife(this.face.frame(delta, { shown: true, adjusting: env.adjusting, voiced: env.voiced, speaking: env.speaking, heightM: model.body.heightM, lifeBlush: life.blush }), life,\n      gaze ? glanceUnits(gaze.toUser) : null);",
-  "replace": "    const own = this.face.frame(delta, { shown: true, adjusting: env.adjusting, voiced: env.voiced, speaking: env.speaking, heightM: model.body.heightM, lifeBlush: life.blush });",
+  "find": "const own = withHeadRhythm(withLife(shown, life, gaze ? glanceUnits(gaze.toUser) : null, rhythm.own), rhythm, false);",
+  "replace": "const own = withHeadRhythm(shown, rhythm, false);",
   "what": "全屏 Unbound（H）：她的程序生命叠在脸的目标上（再叠在她自己生活的小动作上），全屏里真的看得见",
   "tests": [
    "tests/unbound-full-ach-gene.test.ts"
@@ -3070,9 +3070,9 @@
  {
   "id": "PM4-window-cancel-drops",
   "part": "unbound",
-  "file": "src/unbound/window-mode/window-stage-face.ts",
-  "find": "    if (reason === 'cancelled' || reason === 'new') this.motions.dropWaitingMouth();",
-  "replace": "",
+  "file": "src/unbound/window-mode/window-motions.ts",
+  "find": "{ this.dropWaitingMouth(); this.dropWaitingAction(); } }",
+  "replace": "{ this.dropWaitingAction(); } }",
   "what": "I-175：桌宠窗口里停止或换了新的回复时，排着等停顿的鼓腮没丢掉，之后会补演",
   "tests": [
    "tests/i175-talk-through.test.ts"
@@ -5634,6 +5634,160 @@
   ]
  },
  {
+  "id": "preview-ignores-her-action-cue",
+  "part": "unbound",
+  "file": "src/unbound/window-mode/window-motions.ts",
+  "find": "async playHostAction(value: unknown): Promise<void> { if (this.hostCues) await this.playHerAction(value); }",
+  "replace": "async playHostAction(value: unknown): Promise<void> { await this.playHerAction(value); }",
+  "what": "控制窗口的预览也去做她发起的动作指令：桌面上她正忙没做，预览里却做了（预览比了爱心，桌面上的她没有）",
+  "tests": [
+   "tests/preview-does-not-act.test.ts"
+  ]
+ },
+ {
+  "id": "preview-ignores-chat-gesture",
+  "part": "unbound",
+  "file": "src/unbound/window-mode/window-motions.ts",
+  "find": "if (view?.gesture && this.hostCues) void this.playChatGesture(",
+  "replace": "if (view?.gesture) void this.playChatGesture(",
+  "what": "控制窗口的预览也播她的聊天手势：桌面上没做的，预览里做了",
+  "tests": [
+   "tests/preview-does-not-act.test.ts"
+  ]
+ },
+ {
+  "id": "show-holds-arms-action",
+  "part": "unbound",
+  "file": "src/unbound/window-mode/window-motions.ts",
+  "find": "if (env.showing && sharesShow) return",
+  "replace": "if (env.showing) return",
+  "what": "她的动作碰上正在演的害羞：手臂的动作（比心）也被一刀切挡住，明明演出只动脸、头和上身",
+  "tests": [
+   "tests/her-action-meets-show.test.ts"
+  ]
+ },
+ {
+  "id": "show-yields-arms-action",
+  "part": "unbound",
+  "file": "src/unbound/window-mode/window-motions.ts",
+  "find": "|| (env.showing && mode !== 'arms') };",
+  "replace": "|| env.showing };",
+  "what": "手臂的动作进行时来了害羞演出，手被收掉（手和脸本来互不相干）",
+  "tests": [
+   "tests/her-action-meets-show.test.ts"
+  ]
+ },
+ {
+  "id": "wait-never-times-out",
+  "part": "unbound",
+  "file": "src/unbound/window-mode/window-her-wait.ts",
+  "find": "if (waited > held.limitMs)",
+  "replace": "if (waited > held.limitMs * 100)",
+  "what": "等演出结束的动作等不到上限：演出一直不结束就一直等，话早说完了才做",
+  "tests": [
+   "tests/her-action-meets-show.test.ts"
+  ]
+ },
+ {
+  "id": "wait-keeps-older",
+  "part": "unbound",
+  "file": "src/unbound/window-mode/window-her-wait.ts",
+  "find": "older?.giveUp('dropped', Math.max(0, now - older.since));",
+  "replace": "",
+  "what": "又来了新的动作，旧的等着的既没作废也没回答：上游干等到超时",
+  "tests": [
+   "tests/her-action-meets-show.test.ts"
+  ]
+ },
+ {
+  "id": "wait-survives-not-shown",
+  "part": "unbound",
+  "file": "src/unbound/window-mode/window-motions.ts",
+  "find": "notShown(): void {\n    this.dropWaitingAction();",
+  "replace": "notShown(): void {",
+  "what": "她不在画面里了，等着的动作没作废：回来后突然补做",
+  "tests": [
+   "tests/her-action-meets-show.test.ts"
+  ]
+ },
+ {
+  "id": "wait-survives-new-conversation",
+  "part": "unbound",
+  "file": "src/unbound/window-mode/window-motions.ts",
+  "find": "if (changed) { this.dropWaitingAction(); this.actionGeneration++;",
+  "replace": "if (changed) { this.actionGeneration++;",
+  "what": "换了角色或对话，等着的动作没作废：新对话里做了上一个对话的动作",
+  "tests": [
+   "tests/her-action-meets-show.test.ts"
+  ]
+ },
+ {
+  "id": "wait-survives-cancelled-reply",
+  "part": "unbound",
+  "file": "src/unbound/window-mode/window-motions.ts",
+  "find": "if (reason === 'cancelled' || reason === 'new') { this.dropWaitingMouth(); this.dropWaitingAction(); }",
+  "replace": "if (reason === 'cancelled' || reason === 'new') { this.dropWaitingMouth(); }",
+  "what": "用户点了停止或这条回复被取消，等着的动作没作废：停了之后她还做",
+  "tests": [
+   "tests/her-action-meets-show.test.ts"
+  ]
+ },
+ {
+  "id": "wait-ignores-sleep",
+  "part": "unbound",
+  "file": "src/unbound/window-mode/window-her-wait.ts",
+  "find": "if (!frame.shown || frame.asleep)",
+  "replace": "if (!frame.shown)",
+  "what": "她睡着了，等着的动作没作废：睡着的她醒来后补做",
+  "tests": [
+   "tests/her-action-meets-show.test.ts"
+  ]
+ },
+ {
+  "id": "wait-limit-ignores-cue-life",
+  "part": "unbound",
+  "file": "src/unbound/window-mode/window-her-wait.ts",
+  "find": "Math.min(knobMs, cue.expiresAt - now - WAIT_LOAD_MARGIN_MS)",
+  "replace": "knobMs",
+  "what": "旋钮调大后等待超过动作指令自己的寿命，上游先报\"舞台没有回应\"",
+  "tests": [
+   "tests/her-action-meets-show.test.ts"
+  ]
+ },
+ {
+  "id": "L02-5-unbound-damaged",
+  "part": "unbound",
+  "file": "electron/unbound/entry-store.ts",
+  "find": "const parsedOrNull = (text: string): unknown => { try { return JSON.parse(text); } catch { return null; } };",
+  "replace": "const parsedOrNull = (text: string): unknown => JSON.parse(text);",
+  "what": "L-02 #5：unbound-entry.json 半截时 ready 被拒绝，这次运行里进不了 Unbound",
+  "tests": [
+   "tests/l02-unbound-entry-damaged.test.ts"
+  ]
+ },
+ {
+  "part": "unbound",
+  "id": "CX661-place-wrong-type-clears",
+  "file": "electron/unbound/place-panel.ts",
+  "find": "      if (typeof on !== 'boolean') { try { return ports.places()?.look() ?? NONE; } catch { return NONE; } }\n",
+  "replace": "",
+  "what": "「设为默认位置」收到错类型的值时会去保存或清除用户设好的默认位置（T-661）",
+  "tests": [
+   "tests/cx661-default-place-type.test.ts"
+  ]
+ },
+ {
+  "part": "unbound",
+  "id": "CX661-place-handler-folds-to-clear",
+  "file": "electron/unbound/input-window.ts",
+  "find": "return this.wiring.place?.set(on) ?? null; });",
+  "replace": "return this.wiring.place?.set(on === true) ?? null; });",
+  "what": "输入框的「设为默认位置」处理器把错类型当成「清除」，抹掉用户设好的默认位置（T-661）",
+  "tests": [
+   "tests/cx661-default-place-type.test.ts"
+  ]
+ },
+ {
   "id": "checkup-save-after-load",
   "part": "unbound",
   "file": "src/unbound/window-mode/window-model.ts",
@@ -5659,8 +5813,8 @@
   "id": "window-engine-port-checkup",
   "part": "unbound",
   "file": "src/unbound/window-mode/host-ports.ts",
-  "find": "  'getModelProfile', 'saveModelProfile']);",
-  "replace": "  'getModelProfile']);",
+  "find": "  'getModelProfile', 'saveModelProfile', 'reportSoft']);",
+  "replace": "  'getModelProfile', 'reportSoft']);",
   "what": "桌宠窗口引擎的口子里少了存体检档案这一项（引擎拿不到就存不了）",
   "tests": [
    "tests/unbound-window-engine.test.ts"
@@ -5675,6 +5829,514 @@
   "what": "控制窗口预览的引擎口子里少了读体检档案这一项（预览就读不到存好的档案和动作打分）",
   "tests": [
    "tests/unbound-window-preview.test.ts"
+  ]
+ },
+ {
+  "id": "I252-bundle-rhythm-only-not-listen",
+  "part": "unbound",
+  "file": "electron/unbound/permission-bundle.ts",
+  "find": " || facts.systemAudioRhythmOnly === true,",
+  "replace": ",",
+  "what": "全屏权限包把只听得到节奏当成一起听关着（于是反复去开）",
+  "tests": [
+   "tests/i252-bundle-rhythm-only-listen.test.ts"
+  ]
+ },
+ {
+  "id": "I264A-10-unbound-mic-rose",
+  "part": "unbound",
+  "file": "src/unbound/index.html",
+  "find": "[data-sense=\"microphone\"] { background: var(--sh-sense-microphone); }",
+  "replace": "[data-sense=\"microphone\"] { background: var(--sh-accent); }",
+  "what": "全屏：麦克风开着的点变成玫红，和强调色混在一起",
+  "tests": [
+   "tests/ui-theme.test.ts"
+  ]
+ },
+ {
+  "id": "EM9-answer-from-anywhere",
+  "part": "unbound",
+  "file": "electron/unbound/emoji-bridge.ts",
+  "find": "this.host.shown() === win && ",
+  "replace": "",
+  "what": "别的窗口也能替她回答\"已经显示了\"",
+  "tests": [
+   "tests/single-emoji-both-places.test.ts"
+  ]
+ },
+ {
+  "id": "EM10-sent-while-home",
+  "part": "unbound",
+  "file": "electron/unbound/emoji-bridge.ts",
+  "find": "if (!emoji || !this.host.shown()) return false;",
+  "replace": "if (!emoji) return false;",
+  "what": "她不在全屏里也往全屏页面发表情",
+  "tests": [
+   "tests/single-emoji-both-places.test.ts"
+  ]
+ },
+ {
+  "id": "EM13-any-picture",
+  "part": "unbound",
+  "file": "shared/unbound/emoji.ts",
+  "find": "  if (png !== null && !(typeof png === 'string' && png.length <= PNG_MAX && /^data:image\\/png;base64,[A-Za-z0-9+/]+={0,2}$/.test(png))) return null;\n",
+  "replace": "",
+  "what": "全屏：表情可以是任意网址的图",
+  "tests": [
+   "tests/single-emoji-both-places.test.ts"
+  ]
+ },
+ {
+  "id": "EM14-shown-late",
+  "part": "unbound",
+  "file": "src/unbound/emoji.ts",
+  "find": "    if (!spot) { this.drop(); return; }",
+  "replace": "    if (!spot) return;",
+  "what": "全屏：没空位时不跳过，等一会儿又冒出来",
+  "tests": [
+   "tests/single-emoji-both-places.test.ts"
+  ]
+ },
+ {
+  "id": "EM15-never-leaves",
+  "part": "unbound",
+  "file": "src/unbound/emoji.ts",
+  "find": "      this.timer = setTimeout(() => this.drop(), FADE_MS);\n",
+  "replace": "",
+  "what": "全屏：表情一直不走",
+  "tests": [
+   "tests/single-emoji-both-places.test.ts"
+  ]
+ },
+ {
+  "id": "EM27-pops-in-full-screen",
+  "part": "unbound",
+  "file": "src/unbound/emoji.ts",
+  "find": "      this.node.classList.add('away');\n      this.node.hidden = false;",
+  "replace": "      this.node.hidden = false;",
+  "what": "全屏的表情直接冒出来",
+  "tests": [
+   "tests/single-emoji-both-places.test.ts"
+  ]
+ },
+ {
+  "id": "EM28-slides-across-her-face",
+  "part": "unbound",
+  "file": "src/unbound/emoji.ts",
+  "find": "this.at = spot.place; this.drawn = null;",
+  "replace": "this.at = spot.place;",
+  "what": "全屏的表情换边时从她脸上滑过去",
+  "tests": [
+   "tests/single-emoji-both-places.test.ts"
+  ]
+ },
+ {
+  "id": "HR-table-contact",
+  "part": "unbound",
+  "file": "src/unbound/window-mode/window-head-rhythm.ts",
+  "find": "['contact', 'contact'], ",
+  "replace": "",
+  "what": "让位表里漏了摸她",
+  "tests": [
+   "tests/head-rhythm.test.ts"
+  ]
+ },
+ {
+  "id": "HR-table-performing",
+  "part": "unbound",
+  "file": "src/unbound/window-mode/window-head-rhythm.ts",
+  "find": "['performing', 'performing'], ",
+  "replace": "",
+  "what": "让位表里漏了她自己的动作和演表情",
+  "tests": [
+   "tests/head-rhythm.test.ts"
+  ]
+ },
+ {
+  "id": "HR-table-sleep",
+  "part": "unbound",
+  "file": "src/unbound/window-mode/window-head-rhythm.ts",
+  "find": "['sleep', 'sleep'], ",
+  "replace": "",
+  "what": "让位表里漏了困和睡",
+  "tests": [
+   "tests/head-rhythm.test.ts"
+  ]
+ },
+ {
+  "id": "HR-table-look-up",
+  "part": "unbound",
+  "file": "src/unbound/window-mode/window-head-rhythm.ts",
+  "find": "['lookUp', 'look-up'], ",
+  "replace": "",
+  "what": "让位表里漏了她抬头看你",
+  "tests": [
+   "tests/head-rhythm.test.ts"
+  ]
+ },
+ {
+  "id": "HR-table-head-held",
+  "part": "unbound",
+  "file": "src/unbound/window-mode/window-head-rhythm.ts",
+  "find": "['headHeld', 'head-held'], ",
+  "replace": "",
+  "what": "让位表里漏了点头歪头",
+  "tests": [
+   "tests/head-rhythm.test.ts"
+  ]
+ },
+ {
+  "id": "HR-own-motion",
+  "part": "unbound",
+  "file": "src/unbound/window-mode/window-head-rhythm.ts",
+  "find": "return motions.moving || reacting === true;",
+  "replace": "return reacting === true;",
+  "what": "她做动作时头的节奏不知道",
+  "tests": [
+   "tests/head-rhythm-gene.test.ts"
+  ]
+ },
+ {
+  "id": "HR-eyes-back",
+  "part": "unbound",
+  "file": "src/unbound/window-mode/window-head-rhythm.ts",
+  "find": "const turned = turnBack(shown, x + b.x, y + b.y, z + b.z);",
+  "replace": "const turned = shown;",
+  "what": "歪头时眼睛不补，看的点跟着头跑",
+  "tests": [
+   "tests/head-rhythm-gene.test.ts"
+  ]
+ },
+ {
+  "id": "HR-body-share",
+  "part": "unbound",
+  "file": "src/unbound/window-mode/window-head-rhythm.ts",
+  "find": "share = Math.min(1, Math.max(0, knobs.bodyShare));",
+  "replace": "share = 0.4;",
+  "what": "看大角度时上半身跟得太多，旋钮不起作用",
+  "tests": [
+   "tests/head-rhythm-gene.test.ts"
+  ]
+ },
+ {
+  "id": "HR-body-back",
+  "part": "unbound",
+  "file": "src/unbound/window-mode/window-head-rhythm.ts",
+  "find": "const body = this.torso.value.y,",
+  "replace": "const body = 0,",
+  "what": "上半身跟了，头和眼没让回去（看过头）",
+  "tests": [
+   "tests/head-rhythm-gene.test.ts"
+  ]
+ },
+ {
+  "id": "HR-lowest-layer",
+  "part": "unbound",
+  "file": "src/unbound/her/face-goals.ts",
+  "find": "const held = headHeld(face.head);",
+  "replace": "const held = headHeld(face.rhythm ? addRot(face.head, face.rhythm.head) : face.head);",
+  "what": "头的节奏被当成点头，待机的头跟着一抽一抽",
+  "tests": [
+   "tests/head-rhythm.test.ts"
+  ]
+ },
+ {
+  "id": "HR-window-performing",
+  "part": "unbound",
+  "file": "src/unbound/window-mode/window-liveliness.ts",
+  "find": "performing: input.performing === true, asleep: sleep.performing,",
+  "replace": "performing: false, asleep: sleep.performing,",
+  "what": "小窗没把她自己的动作告诉头的节奏",
+  "tests": [
+   "tests/head-rhythm-gene.test.ts"
+  ]
+ },
+ {
+  "id": "HR-window-games",
+  "part": "unbound",
+  "file": "src/unbound/window-mode/window-liveliness.ts",
+  "find": "games: input.handHeld || games?.head === true, music",
+  "replace": "games: false, music",
+  "what": "小窗没把猜拳、牵手告诉头的节奏",
+  "tests": [
+   "tests/head-rhythm-gene.test.ts"
+  ]
+ },
+ {
+  "id": "HR-window-music",
+  "part": "unbound",
+  "file": "src/unbound/window-mode/window-liveliness.ts",
+  "find": "music: input.music?.dancing === true || !!input.music?.beat, show",
+  "replace": "music: false, show",
+  "what": "小窗没把跟音乐告诉头的节奏",
+  "tests": [
+   "tests/head-rhythm-gene.test.ts"
+  ]
+ },
+ {
+  "id": "HR-window-show",
+  "part": "unbound",
+  "file": "src/unbound/window-mode/window-liveliness.ts",
+  "find": "show: !!reactions?.show, performing",
+  "replace": "show: false, performing",
+  "what": "小窗没把害羞、惊喜的演出告诉头的节奏",
+  "tests": [
+   "tests/head-rhythm-gene.test.ts"
+  ]
+ },
+ {
+  "id": "HR-window-follow",
+  "part": "unbound",
+  "file": "src/unbound/window-mode/window-liveliness.ts",
+  "find": "pointer: input.follow ? input.pointer : null, eyes: input.eyes,\n      user",
+  "replace": "pointer: input.pointer, eyes: input.eyes,\n      user",
+  "what": "「看鼠标」关着，鼠标动还是把她叫回来",
+  "tests": [
+   "tests/head-rhythm-gene.test.ts"
+  ]
+ },
+ {
+  "id": "HR-full-walk",
+  "part": "unbound",
+  "file": "src/unbound/her/out-face.ts",
+  "find": "asleep: env.asleep === true, walking: env.walking,",
+  "replace": "asleep: env.asleep === true, walking: false,",
+  "what": "全屏走路时头还自己动",
+  "tests": [
+   "tests/head-rhythm-gene.test.ts"
+  ]
+ },
+ {
+  "id": "HR-full-owner",
+  "part": "unbound",
+  "file": "src/unbound/her/out-face.ts",
+  "find": "owner: asksForGaze(asked) || turned(asked.head) || turned(asked.neck) || turned(asked.torso),",
+  "replace": "owner: false,",
+  "what": "全屏里别人要她看哪里，头的节奏不让",
+  "tests": [
+   "tests/head-rhythm-gene.test.ts"
+  ]
+ },
+ {
+  "id": "HR-idle-trim-only-head",
+  "part": "unbound",
+  "file": "src/unbound/motion/unbound-idle.ts",
+  "find": " * (this.owner.idleHead ?? 1)",
+  "replace": "",
+  "what": "待机的头慢漂没收到六成",
+  "tests": [
+   "tests/head-rhythm-gene.test.ts"
+  ]
+ },
+ {
+  "id": "HR-head-picked",
+  "part": "unbound",
+  "file": "src/unbound/window-mode/window-face-rig.ts",
+  "find": "blocks.head && (blocks.manualPose || blocks.manualGesture);",
+  "replace": "blocks.head;",
+  "what": "默认站姿也算选了头部动作，头的节奏永远不动",
+  "tests": [
+   "tests/head-rhythm-gene.test.ts"
+  ]
+ },
+ {
+  "id": "HR-window-head-picked",
+  "part": "unbound",
+  "file": "src/unbound/window-mode/window-liveliness.ts",
+  "find": "head: input.headPicked ?? owners.head }",
+  "replace": "head: owners.head }",
+  "what": "小窗没用“默认站姿不算”那条，头的节奏永远不动",
+  "tests": [
+   "tests/head-rhythm-gene.test.ts"
+  ]
+ },
+ {
+  "id": "DS-bridge-shown-window-only",
+  "part": "unbound",
+  "file": "electron/unbound/soft-bridge.ts",
+  "find": "this.host.shown() === win ? this.report?.(value) ?? false : false);",
+  "replace": "this.report?.(value) ?? false);",
+  "what": "不是她现在所在的那个全屏窗口也能替她给设置页报告软层的情况",
+  "tests": [
+   "tests/deform-page.test.ts"
+  ]
+ },
+ {
+  "id": "DS-bridge-send-while-away",
+  "part": "unbound",
+  "file": "electron/unbound/soft-bridge.ts",
+  "find": "    if (!win) return false;\n",
+  "replace": "",
+  "what": "她不在全屏里时，设置页的「试一下」也往全屏窗口发",
+  "tests": [
+   "tests/deform-page.test.ts"
+  ]
+ },
+ {
+  "id": "PT-1-pout-round-gives-way",
+  "part": "unbound",
+  "file": "shared/behaviors/part-mix/mouth.ts",
+  "find": "  return sum * keep > most ? most / sum : keep;",
+  "replace": "  return 0;",
+  "what": "边说边撅嘴：撅嘴的う说话时又全让掉，嘴只剩一条小缝，看不出在撅嘴",
+  "tests": [
+   "tests/pout-talk.test.ts"
+  ]
+ },
+ {
+  "id": "PT-2-window-fades-pout",
+  "part": "unbound",
+  "file": "src/unbound/window-mode/window-expression.ts",
+  "find": "kept = slot === 'u' ? poutPart(value, pout) : 0;",
+  "replace": "kept = 0;",
+  "what": "边说边撅嘴：小窗先把撅嘴的う清掉了，身形那边没有可留的",
+  "tests": [
+   "tests/pout-talk.test.ts"
+  ]
+ },
+ {
+  "id": "PT-3-flap-under-round",
+  "part": "unbound",
+  "file": "shared/behaviors/part-mix/mouth.ts",
+  "find": "    const free = 1 - smoothstep((base?.round?.pout ?? 0) / full);",
+  "replace": "    const free = 1;",
+  "what": "边说边撅嘴：口型又往已经圆起来的う上加（One 上嘴不动）",
+  "tests": [
+   "tests/pout-talk.test.ts"
+  ]
+ },
+ {
+  "id": "PT-4-round-mouth-gapes",
+  "part": "unbound",
+  "file": "src/unbound/mouth.ts",
+  "find": "    if (round > 0) speaking *= this.besideRound(round, relative);",
+  "replace": "",
+  "what": "边说边撅嘴：口型不看圆嘴已经张开多少，嘴张过头",
+  "tests": [
+   "tests/pout-talk.test.ts"
+  ]
+ },
+ {
+  "id": "PT-5-ceiling-counts-round",
+  "part": "unbound",
+  "file": "src/unbound/mouth.ts",
+  "find": "Math.max(0, this.gapCap - round) /",
+  "replace": "this.gapCap /",
+  "what": "边说边撅嘴：张开的上限不算圆嘴自己那一份",
+  "tests": [
+   "tests/pout-talk.test.ts"
+  ]
+ },
+ {
+  "id": "PT-6-vroid-pucker-is-u",
+  "part": "unbound",
+  "file": "src/unbound/mouth.ts",
+  "find": "const puckerIsU = (this.gap?.pucker ?? 0) >= 0.5 * (this.gap?.openness.u ?? 1), hasO = this.vowels.o >= 0;",
+  "replace": "const puckerIsU = false, hasO = this.vowels.o >= 0;",
+  "what": "边说边撅嘴：撅嘴形状本身就是う的模型（One）不算它，嘴缩成一条竖缝",
+  "tests": [
+   "tests/pout-talk.test.ts"
+  ]
+ },
+ {
+  "id": "PT-7-murmur-is-no-pout",
+  "part": "unbound",
+  "file": "shared/behaviors/part-mix/mouth.ts",
+  "find": "Math.min(clamp01(value), clamp01(pout));",
+  "replace": "clamp01(value);",
+  "what": "不撅嘴时表情里的う也不让给口型",
+  "tests": [
+   "tests/pout-talk.test.ts"
+  ]
+ },
+ {
+  "id": "PS-1-pout-round-uncapped",
+  "part": "unbound",
+  "file": "shared/behaviors/part-mix/pout-fit.ts",
+  "find": "const uScale = roundGap > allowed && roundGap > 1e-9 ? allowed / roundGap : 1;",
+  "replace": "const uScale = 1;",
+  "what": "不说话撅嘴：窄而圆的う不按这个模型的嘴唇封顶，Gene 的上下唇又叠成「8」字",
+  "tests": [
+   "tests/pout-fit.test.ts",
+   "tests/pout-still.test.ts"
+  ]
+ },
+ {
+  "id": "PS-2-pout-no-opener",
+  "part": "unbound",
+  "file": "shared/behaviors/part-mix/pout-fit.ts",
+  "find": "const open = gap < least && lips.open > 1e-6 ?",
+  "replace": "const open = false && lips.open > 1e-6 ?",
+  "what": "不说话撅嘴：嘴唇分得不够时不补那一小份お，Mumi、One 的嘴又是一个点",
+  "tests": [
+   "tests/pout-fit.test.ts",
+   "tests/pout-still.test.ts"
+  ]
+ },
+ {
+  "id": "PS-3-opener-ignores-speech",
+  "part": "unbound",
+  "file": "src/unbound/intent-layer.ts",
+  "find": "fit.open * still * round.pout",
+  "replace": "fit.open * round.pout",
+  "what": "不说话撅嘴补的お没有随说话淡出：边说边撅嘴的嘴和改前不一样",
+  "tests": [
+   "tests/pout-still-same.test.ts"
+  ]
+ },
+ {
+  "id": "PS-4-cut-ignores-speech",
+  "part": "unbound",
+  "file": "src/unbound/intent-layer.ts",
+  "find": "const cut = onU && round !== null ? (1 - fit.uScale) * still * poutPart",
+  "replace": "const cut = onU && round !== null ? (1 - fit.uScale) * poutPart",
+  "what": "撅嘴的う缩回去没有随说话淡出：边说边撅嘴的数字变了",
+  "tests": [
+   "tests/pout-still-same.test.ts"
+  ]
+ },
+ {
+  "id": "PS-5-lips-no-opener-gap",
+  "part": "unbound",
+  "file": "src/unbound/mouth.ts",
+  "find": "open: this.gap.fullGap * (hasO ? this.gap.openness.o : 1)",
+  "replace": "open: 0",
+  "what": "没有量出补口的お 能把嘴唇撑开多少：不说话撅嘴补不上口",
+  "tests": [
+   "tests/pout-still.test.ts"
+  ]
+ },
+ {
+  "id": "PS-6-fit-reads-every-expression",
+  "part": "unbound",
+  "file": "src/unbound/intent-layer.ts",
+  "find": "if (!round || !lips ||",
+  "replace": "if (!lips ||",
+  "what": "撅嘴按嘴唇封顶不只认撅嘴自己的名字：别的表情也被改了（逐位不变的检查）",
+  "tests": [
+   "tests/pout-still-same.test.ts"
+  ]
+ },
+ {
+  "id": "PS-7-kiss-is-no-pout",
+  "part": "unbound",
+  "file": "src/unbound/intent-layer.ts",
+  "find": " || (this.namedSprings.get(CLOSE_MARK)?.value ?? 0) > 1e-4) return NO_POUT_FIT;",
+  "replace": ") return NO_POUT_FIT;",
+  "what": "亲亲的撅嘴也被当成撅嘴按嘴唇缩回去：亲的时候嘴不够撅（亲亲抱抱的检查）",
+  "tests": [
+   "tests/i185-kiss-hug-gene.test.ts"
+  ]
+ },
+ {
+  "id": "EF-2-full-screen-follows",
+  "part": "unbound",
+  "file": "src/unbound/emoji.ts",
+  "find": "    if (this.told && this.drawn) return;",
+  "replace": "    if (false) return;",
+  "what": "全屏的表情出来后还跟着她挪",
+  "tests": [
+   "tests/single-emoji-both-places.test.ts"
   ]
  }
 ]

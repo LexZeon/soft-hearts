@@ -28,6 +28,8 @@ export interface ClaudeLaunchOptions {
   cwd: string;
   shell: false;
   windowsHide: true;
+  /** For a `.cmd` started through `cmd.exe /d /s /c <line>` (a harness's start): without it Windows re-quotes the line and cmd.exe cannot find the path. */
+  windowsVerbatimArguments?: boolean;
   stdio: ['pipe', 'pipe', 'pipe'];
   env: NodeJS.ProcessEnv;
 }
@@ -62,8 +64,20 @@ export type ClaudeLaunchHook = (file: string, args: readonly string[], options: 
 let shared: OffMainClaudeLauncher | null = null;
 const launcher = () => (shared ??= new OffMainClaudeLauncher());
 
+/**
+ * Where a harness puts a refusal-only guard (I-246, 2026-11-28): every off-main start asks it first and it may only throw. The smoke's
+ * interposer installs it so that nothing reaches a real agent through the worker either (a block may start helper programs off main
+ * without the hook); it can never start, replace or change a launch. Without one, nothing is asked.
+ */
+export const CLAUDE_LAUNCH_GUARD = '__softHeartsLaunchGuard';
+type ClaudeLaunchGuard = (file: string, args: readonly string[]) => void;
+
 /** Starts it from the worker thread. */
-export const launchClaudeOffMain: ClaudeLaunch = (file, args, options) => launcher().launch(file, args, options);
+export const launchClaudeOffMain: ClaudeLaunch = (file, args, options) => {
+  const guard = (globalThis as Record<string, unknown>)[CLAUDE_LAUNCH_GUARD];
+  if (typeof guard === 'function') (guard as ClaudeLaunchGuard)(file, args);
+  return launcher().launch(file, args, options);
+};
 
 /** The app's way to start Claude Code: a harness's hook if one is installed, otherwise the off-main launch. */
 export const launchClaude: ClaudeLaunch = (file, args, options) => {

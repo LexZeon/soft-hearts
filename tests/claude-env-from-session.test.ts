@@ -1,6 +1,7 @@
 // A parent Claude Code session's plumbing never reaches her processes (docs/claude/2026-11-25-claude-env-from-session.md): the
 // environment rule, the one journal row (names only), every Claude Code spawn going through claudeEnvironment, and discovery
 // refusing the Claude desktop app's own copy with a plain message. No real Claude Code is started.
+import { SLOT_AGENTS } from '../shared/foundation/edition.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
@@ -21,6 +22,8 @@ import { claudeNextStep } from '../scripts/setup-platform.mjs';
 import { manualClock } from './helpers/manual-clock';
 import { expression } from './helpers/chat-world';
 import { wiringCallArguments } from './helpers/wiring-source';
+import { skipUnlessClaudeCode } from './helpers/edition-skips';
+import { editionBlockAgent } from './helpers/edition-block-files';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const SECRET = 'sk-ant-secret-value-never-logged';
@@ -131,12 +134,18 @@ test('the wiring journals the reported names as one claude-env-dropped row for t
  * must be added here or to OTHER_PROCESSES (the scan below fails until it is).
  */
 const CLAUDE_SPAWNS: { file: string; name: string; env: RegExp; spawns?: false }[] = [
-  { file: 'electron/brain/claude.ts', name: 'one-shot chat and helpers (streamClaude)', env: /launchClaude\(binary, \[\.\.\.leadingArgs, \.\.\.args\], \{[^}]*env: claudeEnvironment\(\),/ },
-  { file: 'electron/brain/claude-process.ts', name: 'long-lived chat, spare, voice', env: /\(options\.spawn \?\? launchClaude\)\([^;]*env: claudeEnvironment\(\),/ },
+  // I-246 shared pieces, item 6: the chat slot's own plain variables go on top (chat-slot/launch.ts withLaunchEnvironment; none for Claude Code).
+  { file: 'electron/brain/claude.ts', name: 'one-shot chat and helpers (streamClaude)', env: /launchClaude\(binary, \[\.\.\.leadingArgs, \.\.\.args\], \{[^}]*env: withLaunchEnvironment\(claudeEnvironment\(\), launch\?\.env\),/ },
+  { file: 'electron/brain/claude-process.ts', name: 'long-lived chat, spare, voice', env: /\(options\.spawn \?\? launchClaude\)\([^;]*env: withLaunchEnvironment\(claudeEnvironment\(\), options\.launchEnv\),/ },
   { file: 'electron/safety/assistant/service.ts', name: 'Claude assistant', env: /spawn\(binary, args, \{[^}]*env: this\.options\.env\?\.\(\) \?\? assistantEnvironment\(\) \}\)/ },
   { file: 'electron/safety/assistant/process.ts', name: 'assistantEnvironment (the env the assistant spawn above uses)', spawns: false, env: /return \{ \.\.\.claudeEnvironment\(source\), CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1' \};/ },
   { file: 'electron/safety/claude-tasks/service.ts', name: 'task executor', env: /spawn\(binary, args, \{[^}]*env: \(this\.options\.environment \?\? claudeEnvironment\)\(\),/ },
-  { file: 'electron/safety/agent-channel/electron-wiring.ts', name: 'claude mcp add/list, claude --version', env: /spawnClaudeRunner\(found\.path, claudeEnvironment\(\),/ },
+  // I-246 shared pieces, item 2: the channel slot's agent's environment (electron/brain/agent-program/: claudeEnvironment for Claude Code,
+  // tests/agent-program.test.ts checks the table gives it).
+  { file: 'electron/safety/agent-channel/electron-wiring.ts', name: 'claude mcp add/list, claude --version', spawns: false, env: /agentRunner\(found\.path, agentEnvironment\(agent\.id\),/ },
+  { file: 'electron/brain/agent-program/index.ts', name: 'the Claude Code entry of the agent-program table', spawns: false, env: /environment: source => claudeEnvironment\(source\),/ },
+  // Takes its env from the caller above (a script goes through cmd.exe with the same env).
+  { file: 'electron/safety/agent-channel/agent-runner.ts', name: 'the runner for any agent program', env: /\['\/d', '\/s', '\/c', line\],\s+\{ env, shell: false/ },
   // Takes its env from the caller above; a spawn of its own with another env would fail the call check below.
   { file: 'electron/safety/agent-channel/claude-code-link.ts', name: 'the mcp runner itself', env: /spawn\(executable, \[\.\.\.prefix, \.\.\.args\], \{ env, shell: false/ },
 ];
@@ -150,6 +159,16 @@ const OTHER_PROCESSES = [
   'electron/senses/voiceprint/electron-wiring.ts', 'electron/senses/voiceprint/worker.ts', 'electron/wiring/startup-wait-wiring.ts',
 ];
 
+/** What counts as starting a process in a source file (the scan below). */
+const PROCESS_STARTS = /from ['"](?:node:)?child_process['"]|\butilityProcess\b|\blaunchClaude\)?\(|\blaunchClaudeOffMain\(|spawnClaudeRunner\(/;
+
+test('the scan sees every way the app starts a process, the launch thread included', () => {
+  for (const line of ["import { spawn } from 'node:child_process';", 'const child = launchClaude(binary, args, options);', 'utilityProcess.fork(file)',
+    "const agy = launchClaudeOffMain(command, agyArguments(spec), { env: agyEnvironment() });", 'spawnClaudeRunner(path, env)'])
+    assert.match(line, PROCESS_STARTS, line);
+  assert.doesNotMatch('const pass = await claudeStartGate.enter();', PROCESS_STARTS);
+});
+
 async function sourceFiles(directory: string): Promise<string[]> {
   const out: string[] = [];
   for (const entry of await readdir(path.join(ROOT, directory), { withFileTypes: true })) {
@@ -161,17 +180,23 @@ async function sourceFiles(directory: string): Promise<string[]> {
 }
 
 test('every file under electron/ that starts a process is listed, and every Claude Code spawn takes its env from claudeEnvironment', async () => {
-  const starts = /from ['"](?:node:)?child_process['"]|\butilityProcess\b|\blaunchClaude\)?\(|spawnClaudeRunner\(/;
+  // I-246 shared pieces, item 10 (gem's gap 6): an edition's block that starts its program through the brain's launch thread
+  // (launchClaudeOffMain, claude-launch/) is a process start too, and must be listed like any other.
+  const starts = PROCESS_STARTS;
   const found: string[] = [];
   for (const file of await sourceFiles('electron')) {
     if (file.startsWith('electron/brain/claude-launch/')) continue; // the launcher: env comes from its callers, checked here
     const text = await readFile(path.join(ROOT, file), 'utf8');
+    // I-246 fifth batch: an edition's own block (electron/brain/chat-slot/<agent>/, an agent its edition file names, never Claude Code's)
+    // starts its own program, not Claude Code: accepted by its folder, its environment held by its own tests (tests/helpers/edition-block-files.ts).
+    // Everything else is listed below, and every Claude Code start passes claudeEnvironment.
+    if (editionBlockAgent(file) !== null) continue;
     if (starts.test(text)) found.push(file);
     // Every launchClaude call and every spawnClaudeRunner call outside its definition passes the helper's env.
     const launches = (text.match(/\blaunchClaude\)?\(/g) ?? []).length;
-    if (launches) assert.ok((text.match(/env: claudeEnvironment\(\)/g) ?? []).length >= launches, `${file}: a launchClaude call without env: claudeEnvironment()`);
+    if (launches) assert.ok((text.match(/env: (?:withLaunchEnvironment\()?claudeEnvironment\(\)/g) ?? []).length >= launches, `${file}: a launchClaude call without env: claudeEnvironment()`);
     for (const call of text.matchAll(/spawnClaudeRunner\(([^,()]+), ([^,]+),/g))
-      if (call[1] !== 'executable: string') assert.equal(call[2], 'claudeEnvironment()', `${file}: spawnClaudeRunner with another env`);
+      if (call[1] !== 'executable: string' && file !== 'electron/safety/agent-channel/agent-runner.ts') assert.equal(call[2], 'claudeEnvironment()', `${file}: spawnClaudeRunner with another env`);
   }
   const listed = [...CLAUDE_SPAWNS.filter(spawn => spawn.spawns !== false).map(spawn => spawn.file), ...OTHER_PROCESSES];
   assert.deepEqual([...new Set(found)].sort(), [...new Set(listed)].sort(), 'a file that starts a process must be listed in CLAUDE_SPAWNS or OTHER_PROCESSES');
@@ -220,7 +245,7 @@ test('a path inside the desktop app\'s versioned claude-code folder is the bundl
     '/home/a/.local/share/claude/versions/2.1.330', 'C:\\tools\\claude.exe', '/opt/homebrew/bin/claude']) assert.ok(!isDesktopBundledClaude(file), file);
 });
 
-test('discovery never returns the bundled copy: CLAUDE_PATH to it, PATH to it, or it being the only one gives desktop-bundled', async () => {
+test('discovery never returns the bundled copy: CLAUDE_PATH to it, PATH to it, or it being the only one gives desktop-bundled', { skip: skipUnlessClaudeCode('chat') }, async () => {
   const env = { USERPROFILE: 'C:\\Users\\a', APPDATA: 'C:\\Users\\a\\AppData\\Roaming' };
   const io = fakeIo([BUNDLED]);
   assert.deepEqual(await discoverClaude({ platform: 'win32', env: { ...env, CLAUDE_PATH: BUNDLED }, io }), { status: 'desktop-bundled', path: null });
@@ -233,7 +258,7 @@ test('discovery never returns the bundled copy: CLAUDE_PATH to it, PATH to it, o
   assert.deepEqual(await discoverClaude({ platform: 'win32', env: { ...env, PATH: '' }, io: fakeIo([]) }), { status: 'missing', path: null });
 });
 
-test('the app\'s message and the 连接 notice say plainly: install the official Claude Code and sign in once', () => {
+test('the app\'s message and the 连接 notice say plainly: install the official Claude Code and sign in once', { skip: skipUnlessClaudeCode('chat') }, () => {
   assert.match(CLAUDE_DESKTOP_BUNDLED_MESSAGE, /桌面应用自带/);
   assert.match(CLAUDE_DESKTOP_BUNDLED_MESSAGE, /官方 Claude Code（https:\/\/code\.claude\.com\/docs\/en\/setup）/);
   assert.match(CLAUDE_DESKTOP_BUNDLED_MESSAGE, /运行一次 claude 完成登录/);

@@ -3,7 +3,7 @@ import { ENGLISH_SETTINGS_UI_COPY } from '../shared/foundation/ui-copy.settings.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { SingleEmojiControls, type SingleEmojiControlPorts } from '../src/stage/SingleEmojiControls';
-import { DEFAULT_EMOJI_SETTINGS, readEmojiSettings, type EmojiId, type EmojiSettings } from '../shared/stage/single-emoji';
+import { DEFAULT_EMOJI_SETTINGS, readEmojiSettings, type EmojiId, type EmojiPreviewResult, type EmojiSettings } from '../shared/stage/single-emoji';
 
 class Element {
   children: Element[] = []; parent: Element | null = null;
@@ -41,7 +41,7 @@ function deferred<T>() {
 }
 async function flush() { for (let i = 0; i < 4; i++) await new Promise(resolve => setImmediate(resolve)); }
 const settings = (enabled: boolean, selected: EmojiId[] = ['smile', 'heart']): EmojiSettings =>
-  ({ version: 1, enabled, source: 'system', selected });
+  ({ version: 2, enabled, source: 'system', selected, density: 'sometimes', playfulOnly: true });
 function fixture(overrides: Partial<SingleEmojiControlPorts> = {}) {
   const previous = Object.getOwnPropertyDescriptor(globalThis, 'document');
   Object.defineProperty(globalThis, 'document', { configurable: true,
@@ -51,7 +51,7 @@ function fixture(overrides: Partial<SingleEmojiControlPorts> = {}) {
   const ports: SingleEmojiControlPorts = {
     async get() { return readEmojiSettings(DEFAULT_EMOJI_SETTINGS); },
     async save(value) { saves.push(structuredClone(value)); return value; },
-    async preview(id) { previews.push(id); return false; },
+    async preview(id) { previews.push(id); return 'missed' as const; },
     changed(callback) { listener = callback; return () => { listener = undefined; unsubscribed = true; }; },
     ...overrides,
   };
@@ -71,7 +71,7 @@ test('actual controls explicitly save complete state, adopt returned state and r
   const f = fixture({
     async get() { return settings(false, ['smile', 'heart']); },
     async save(value) { saved.push(structuredClone(value)); return settings(true, ['heart']); },
-    async preview(id) { previews.push(id); return false; },
+    async preview(id) { previews.push(id); return 'missed' as const; },
   });
   try {
     await flush();
@@ -86,7 +86,7 @@ test('actual controls explicitly save complete state, adopt returned state and r
     assert.equal(control(f.root, 'save').disabled, true);
     click(f.root, 'preview'); await flush();
     assert.deepEqual(previews, ['heart']); assert.equal(saved.length, 1, 'preview never saves');
-    assert.match(control(f.root, 'status').textContent, /这次没有显示/);
+    assert.match(control(f.root, 'status').textContent, /这次没有显示出来，再点一次试试/);
     assert.ok(all(f.root).some(node => node.textContent.includes('角色贴图与系统表情共用安全位置和显示开关。')));
     assert.ok(all(f.root).some(node => node.textContent.includes('没有当前角色贴图时，使用电脑系统 emoji')));
     assert.equal(all(f.root).some(node => node.tagName === 'button' && /生成|发送/.test(node.textContent)), false,
@@ -140,7 +140,7 @@ test('failed save retains edits and newer edits during a save remain an explicit
 });
 
 test('last catalog item cannot be deselected and disposal ignores late results', async () => {
-  const preview = deferred<boolean>(), read = deferred<EmojiSettings>();
+  const preview = deferred<EmojiPreviewResult>(), read = deferred<EmojiSettings>();
   const f = fixture({ get: () => read.promise, preview: () => preview.promise });
   try {
     f.emit(settings(true, ['heart']));
@@ -150,17 +150,17 @@ test('last catalog item cannot be deselected and disposal ignores late results',
     assert.match(control(f.root, 'status').textContent, /至少保留一个/);
     click(f.root, 'preview');
     f.ui.dispose(); assert.equal(f.unsubscribed, true); assert.equal(f.root.children.length, 0);
-    preview.resolve(true); read.resolve(settings(false)); await flush();
+    preview.resolve('shown'); read.resolve(settings(false)); await flush();
     assert.equal(f.root.children.length, 0);
   } finally { f.restore(); }
 });
 
 test('a late preview result cannot replace the status of newer unsaved edits', async () => {
-  const preview = deferred<boolean>();
+  const preview = deferred<EmojiPreviewResult>();
   const f = fixture({ async get() { return settings(true); }, preview: () => preview.promise });
   try {
     await flush(); click(f.root, 'preview'); toggle(f.root, 'enabled', false);
-    preview.resolve(true); await flush();
+    preview.resolve('shown'); await flush();
     assert.equal(control(f.root, 'enabled').checked, false);
     assert.equal(control(f.root, 'save').disabled, false);
     assert.match(control(f.root, 'status').textContent, /未保存的修改/);
@@ -168,10 +168,26 @@ test('a late preview result cannot replace the status of newer unsaved edits', a
   } finally { f.restore(); }
 });
 
-test('English emoji controls translate fixed labels while catalog IDs and defaultoff remain intact', async () => {
+test('English emoji controls translate fixed labels while catalog IDs and the defaults (on, only when playful) remain intact', async () => {
  registerUiMessages({en:ENGLISH_SETTINGS_UI_COPY,'zh-CN':{}});setUiLanguage('en');const f=fixture();
  try {await flush();assert.equal(control(f.root,'save').textContent,'Save emoji settings');
- assert.equal(control(f.root,'enabled').checked,false);assert.ok(all(f.root).some(n=>n.textContent==='Smile'));
+ assert.equal(control(f.root,'enabled').checked,true);assert.equal(control(f.root,'playful-only').checked,true);assert.ok(all(f.root).some(n=>n.textContent==='Smile'));assert.ok(all(f.root).some(n=>n.textContent==='Nearly every line'));
  assert.ok(choice(f.root,'smile'));assert.deepEqual(f.saves,[]);assert.deepEqual(f.previews,[]);
  } finally {f.restore();setUiLanguage('zh-CN');}
+});
+
+test('I-266: how often and only when playful are drafts like the rest: shown as saved, saved together, never alone', async () => {
+  const f = fixture();
+  try {
+    f.emit({ ...settings(true), density: 'rare', playfulOnly: false }); await flush();
+    const density = control(f.root, 'density'), playful = control(f.root, 'playful-only');
+    assert.deepEqual([density.value, playful.checked, density.disabled], ['rare', false, false]);
+    density.value = 'nearly-always'; density.onchange?.();
+    playful.checked = true; playful.onchange?.();
+    assert.equal(control(f.root, 'preview').disabled, true, 'not saved yet'); assert.equal(f.saves.length, 0);
+    control(f.root, 'save').onclick?.(); await flush();
+    assert.deepEqual(f.saves.map(one => [one.density, one.playfulOnly, one.enabled]), [['nearly-always', true, true]]);
+    density.value = 'always'; density.onchange?.();
+    assert.equal(control(f.root, 'save').disabled, true, 'nothing but the four');
+  } finally { f.restore(); }
 });

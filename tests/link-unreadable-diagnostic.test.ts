@@ -9,8 +9,11 @@ import { linkClaudeCode, unreadableFacts, type ClaudeRun } from '../electron/saf
 import { AgentChannelHost } from '../electron/safety/agent-channel/host';
 import { buildJournalEntry } from '../shared/memory/journal';
 
-const NAME = 'soft-hearts-next', PROFILE = 'C:\\Users\\me\\AppData\\Roaming\\soft-hearts-claude';
-const launch = (version: string) => ({ command: `C:\\Apps\\${version}\\soft hearts next.exe`, args: [`C:\\Apps\\${version}\\soft-hearts-mcp.mjs`, '--profile', PROFILE], env: {} });
+import { EDITION } from '../shared/foundation/edition.mjs';
+/** I-246 step 4: the product's names come from the edition file (scripts/dev/edition-literals.mjs). */
+const PRODUCT = EDITION.product;
+const NAME = `${PRODUCT.channelServers.stable}`, PROFILE = `C:\\Users\\me\\AppData\\Roaming\\${PRODUCT.profileFolders.stable}`;
+const launch = (version: string) => ({ command: `C:\\Apps\\${version}\\${PRODUCT.name}.exe`, args: [`C:\\Apps\\${version}\\soft-hearts-mcp.mjs`, '--profile', PROFILE], env: {} });
 const text = (l: { command: string; args: string[] }) => [l.command, ...l.args].join(' ');
 const HEADER = 'Checking MCP server health…';
 const ROW = (l = launch('1')) => `${NAME}: ${text(l)} - ✔ Connected`;
@@ -18,7 +21,7 @@ const ROW = (l = launch('1')) => `${NAME}: ${text(l)} - ✔ Connected`;
 test('each category comes out of a synthetic list', () => {
   assert.deepEqual(unreadableFacts(`${HEADER}\n\n${ROW()}\n${ROW()}\n`, NAME, false), { why: 'repeated-same', rows: 2, headerRepeated: false });
   // the same row again, differing only in case and slash direction
-  assert.equal(unreadableFacts(`${HEADER}\n${ROW()}\n${HEADER}\n${ROW().replace(/\\/g, '/').toUpperCase().replace('SOFT-HEARTS-NEXT:', `${NAME}:`)}`, NAME, false).why, 'repeated-same');
+  assert.equal(unreadableFacts(`${HEADER}\n${ROW()}\n${HEADER}\n${ROW().replace(/\\/g, '/').toUpperCase().replace(`${NAME.toUpperCase()}:`, `${NAME}:`)}`, NAME, false).why, 'repeated-same');
   assert.equal(unreadableFacts(`${HEADER}\n${HEADER}\n${ROW()}\n${ROW()}`, NAME, false).headerRepeated, true);
   assert.deepEqual(unreadableFacts(`${ROW(launch('1'))}\n${ROW(launch('2'))}\n${ROW(launch('3'))}`, NAME, false), { why: 'repeated-different', rows: 3, headerRepeated: false });
   assert.deepEqual(unreadableFacts(`${HEADER}\n${NAME}: ${text(launch('1'))}\n`, NAME, false), { why: 'no-status', rows: 1, headerRepeated: false });

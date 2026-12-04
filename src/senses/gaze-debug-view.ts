@@ -127,9 +127,9 @@ export class GazeDot {
 }
 
 const STYLE_LABEL = 'position:fixed;left:0;top:0;z-index:2147483000;pointer-events:none;white-space:pre;font:11px/1.35 ui-monospace,Consolas,monospace;'
-  + 'color:#f4f7ff;background:rgba(20,26,40,0.72);border:1px solid rgba(160,190,255,0.5);border-radius:6px;padding:4px 7px;max-width:360px;';
+  + 'color:var(--sh-text);background:var(--sh-overlay);border:1px solid var(--sh-line-strong);border-radius:6px;padding:4px 7px;max-width:360px;';
 const STYLE_DOT = 'position:fixed;left:0;top:0;z-index:2147483000;pointer-events:none;width:12px;height:12px;margin:-6px 0 0 -6px;border-radius:50%;'
-  + 'background:rgba(255,120,170,0.85);border:2px solid #fff;box-shadow:0 0 0 1px rgba(0,0,0,0.45);';
+  + 'background:var(--sh-accent);border:2px solid var(--sh-surface);box-shadow:0 0 0 1px var(--sh-text);';
 const MARGIN = 8;
 
 type Doc = Pick<Document, 'createElement'> & { body: Pick<HTMLElement, 'append'> };

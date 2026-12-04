@@ -8,9 +8,9 @@
 // (tests/fixtures/wiring-golden.json order.saveSettings, order.sync). The settings part's own steps are the exported functions below.
 // No module-level side effects: nothing here runs before electron/main.ts has set the profile folder (app.setPath('userData')).
 import { createHash, randomUUID } from 'node:crypto';
-import { app, screen, type BrowserWindow } from 'electron';
+import { app, dialog, safeStorage, screen, type BrowserWindow } from 'electron';
 import path from 'node:path';
-import { setUiLanguage } from '../../shared/foundation/ui-language';
+import { setShortcutPlatform, setUiLanguage, t } from '../../shared/foundation/ui-language';
 import { DEFAULT_SETTINGS } from '../../shared/settings';
 import { compileCharacterPersona } from '../../shared/cards';
 import type { AppSettings } from '../../shared/contracts';
@@ -18,15 +18,18 @@ import type { MediaOwner } from '../../shared/foundation/runtime-state';
 import type { CompanionCommandAction } from '../../shared/settings';
 import { sameFramingCamera } from '../../shared/stage';
 import { classifyCompanionCommand, CompanionCommandHost, formatCompanionCommandReceipt, preserveStaleAssetClears, publicSettings, validateAssetBaseline,
-  validateSettings, UiLanguageStore, applyFirstLanguageHint, noteClickThrough, type ClickThroughJournal, type CommandCommitResult, type SettingsStore } from '../settings';
+  validateSettingsSave, UiLanguageStore, applyFirstLanguageHint, noteClickThrough, type ClickThroughJournal, type CommandCommitResult, type SettingsStore, tellUnreadableSettings } from '../settings';
 import type { UserProfileManagement } from '../memory';
-import type { CompanionService } from '../brain';
+import { createChatAgentKey, registerAgentKeyHandlers, type CompanionService } from '../brain';
 import { applyPetTopmost, fittedPetScale, PetFramingHost, petViewSettings } from '../stage';
 import type { CharacterCard } from '../../shared/cards';
 import { memoryProviderScope } from '../foundation/memory-provider-scope';
 import type { PartIpc } from './ipc-wiring';
 import { stepAs, type PartHandle } from './parts-wiring';
 import { broadcast, windows } from './shell-wiring';
+import { showTheme } from './theme-wiring';
+import { setHeadRhythmChannel } from '../foundation/head-rhythm';
+import { currentChannel } from './channel-gates-wiring';
 import { wireChatModelFallback } from './chat-model-fallback-wiring';
 import type { SensesProvides } from './senses-wiring';
 import type { VoiceProvides } from './voice-wiring';
@@ -43,7 +46,7 @@ export interface SettingsNeeds {
   readonly pet: BrowserWindow | null;
   readonly characterCards: { getActive(): CharacterCard };
   /** 声音: the reply being read aloud (electron/voice/completed-reply-speech.ts CompletedReplySpeech), for 「别读了」. */
-  readonly completedReplySpeech: { captureReadout(scope: string): object | null; identity(): { readonly id: string } | null };
+  readonly completedReplySpeech: { captureReadout(scope: string): object | null; cancelTarget(id?: string): { readonly id: string } | null };
   speechScope(): string;
   cancelCompletedReply(id?: string, by?: 'stop'): boolean;
   /** Unbound: her companion window hidden only because she is out. */
@@ -93,9 +96,15 @@ export let uiLanguage: UiLanguageStore;
 
 /** Ready-chain step (设置): the interface language, right after the settings load and before the cards (an English interface starts with English Gene). */
 export async function startUiLanguage(store: SettingsStore): Promise<void> {
+  showTheme(store.current); // I-264 「外观」: before any window exists, so every one opens in the chosen theme
+  setHeadRhythmChannel(currentChannel()); // I-269 「待着时头动得多少」: what nothing chosen means in this install
   uiLanguage = new UiLanguageStore(path.join(store.directory, 'ui-language-settings.json'), app.getLocale());
   await applyFirstLanguageHint(app.getAppPath(), store.directory, uiLanguage); // I-219: a first-install language choice becomes the saved preference, once
   setUiLanguage((await uiLanguage.load()).language);
+  setShortcutPlatform(process.platform); // I-272: ⌃⌥ in the copy on macOS; nothing changes elsewhere
+  // L-02 #2: a settings.json this run could not read was set aside or left alone (electron/settings/unreadable-settings.ts): say so once.
+  tellUnreadableSettings(store, t, notice => { void dialog.showMessageBox({ type: 'warning', title: `soft hearts · ${notice.title}`,
+    message: notice.title, detail: notice.detail, buttons: [t('知道了')], noLink: true }).catch(() => {}); });
 }
 
 /** One step of saving the whole settings form, before it is written: it may change the form or stop what the change ends. */
@@ -259,7 +268,7 @@ export function wireSettings(needs: SettingsNeeds): PartHandle<SettingsProvides>
     const live = completedReplySpeech.captureReadout(speechScope());
     if (live !== identity) return 'unknown';
     if (!live) return 'no-current';
-    const current = completedReplySpeech.identity();
+    const current = completedReplySpeech.cancelTarget(); // L-03: also her last sentence still sounding
     if (!current) return 'unknown';
     return cancelCompletedReply(current.id, 'stop') ? 'stopped' : 'unknown';
   }
@@ -387,6 +396,7 @@ export function wireSettings(needs: SettingsNeeds): PartHandle<SettingsProvides>
       companionReadoutVolumeRevision++;
     companionReadoutVolumeObserved = s.voice.volume;
     companionCommands?.refresh();
+    showTheme(s); // I-264 「外观」: every open window follows at once
     for (const step of syncSteps) step(s, exclude); // each part's reaction, in the order electron/main.ts gave (wireSettingsSync)
   }
   function fitSettingsScale(settings: AppSettings): AppSettings {
@@ -412,6 +422,9 @@ export function wireSettings(needs: SettingsNeeds): PartHandle<SettingsProvides>
       const { host, scopedHost } = ipc;
       // What the handlers read: each is set before the ready chain registers (registerIPC) and not replaced later.
       const { store, pet, mutate, activateUserProfile } = needs;
+      // I-246 shared pieces (item 7): the chat agent's API key (electron/brain/agent-key/): encrypted in the profile with safeStorage, the
+      // page only learns stored / wanted; a packaged app never reads the environment. The Claude edition wants none (its panel never shows).
+      registerAgentKeyHandlers(host, createChatAgentKey({ directory: store.directory, secret: safeStorage, packaged: app.isPackaged }));
       wireChatModelFallback({ store: () => needs.store, mutate, published: settings => broadcastSettings(settings), log: line => console.info(line) }); // I-222: the implied Opus refused
       companionBreathObserved = store.current.pet.breath;
       companionCommandObservedTop = store.current.pet.alwaysOnTop;
@@ -453,7 +466,7 @@ export function wireSettings(needs: SettingsNeeds): PartHandle<SettingsProvides>
       host("getSettings", () => publicSettings(store.current), false);
       host("saveSettings", (value, baseline) =>
         mutate(async () => {
-          const next = validateSettings(value, store.current);
+          const next = validateSettingsSave(value, store.current); // L-04: a malformed field keeps the stored value, before any step runs
           for (const step of savePrepare) step(next, baseline, store); // before the save is written, in order (wireSaveSettings)
           try {
             const before = store.current;

@@ -1,12 +1,15 @@
 import { _electron as electron } from 'playwright';
-import { CONTROL_ROOTS, navigateControlPage } from './lib/control-navigation.mjs';
+import { CONTROL_ROOTS, navigateControlPage, openChatPanel } from './lib/control-navigation.mjs';
+import { openControl, readControl } from './lib/ui-drive.mjs'; // I-264: a section is opened by the control's id, never clicked while hidden
 import { SMOKE_CLAUDE_MODEL_ALIASES, SMOKE_POSE } from './lib/smoke-expectations.mjs';
 import { SMOKE_CLAUDE_MODEL, createSmokeIsolation, installRendererBoundary, inspectRendererBoundary, rejectExternalSmokeFlags } from './lib/smoke-isolation.mjs';
-import { FAKE_CLAUDE_REPLY } from './lib/fake-claude.mjs';
-import { APP_QUIT_CAP_MS, CLEANUP_BUDGET_MS, IDENTITY_CAP_MS, SLOW_TEARDOWN_MS, askQuitWithMarker, endedTracker, playwrightCollector, processRunning, quitOwnedApp } from './lib/smoke-quit.mjs';
+// I-246: this edition's chat stand-in (the fake Claude Code on the Claude edition).
+import { smokeChatStandIn } from './lib/smoke-stand-in.mjs';
+import { chatShapeChecks, firstTurnFailures, followUpFailures, launchFailures, newConversationFailures } from './lib/smoke-chat-shape.mjs';
+const standIn = await smokeChatStandIn();
+import { APP_QUIT_CAP_MS, CLEANUP_BUDGET_MS, IDENTITY_CAP_MS, SLOW_TEARDOWN_MS, askQuitWithMarker, endedTracker, playwrightCollector, processListed, processRunning, quitOwnedApp } from './lib/smoke-quit.mjs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { existsSync, writeFileSync } from 'node:fs';
-import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import assert from 'node:assert/strict';
@@ -19,17 +22,13 @@ const source = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const output = path.join(source, '.local', 'smoke', new Date().toISOString().replace(/[:.]/g, '-'));
 await mkdir(output, { recursive: true });
 const received = [], errors = [], checks = [];
-const reply = FAKE_CLAUDE_REPLY.join('');
+const reply = standIn.reply.join('');
 let instance, isolation, page, pet, report, primary, activeSettled = false, activeStopped = false, phase = 'setup';
 const ownedResources = { version: 1, stage: 'not-created', root: null, profile: null, executable: null, proof: null, sdkProcessPid: null, mainPid: null };
 const saveOwnedResources = stage => { ownedResources.stage = stage; writeFileSync(path.join(output, 'owned-resources.json'), JSON.stringify(ownedResources, null, 2) + '\n'); };
 const cleanup = { sdkCloseResolved: false, actualMainExited: false, fakeClaudeExited: false, profileRemoved: false };
 const activeEnd = performance.now() + 180000;
 const pause = milliseconds => new Promise(resolve => setTimeout(resolve, milliseconds));
-// Still in the system's process list. On Windows this also sees a process stuck while ending, which
-// `process.kill(pid, 0)` already reports as gone (its exit code is set) — the 2026-11-03 pose exit hang.
-const processListed = pid => process.platform !== 'win32' ? (() => { try { process.kill(pid, 0); return true; } catch { return false; } })()
-  : execFileSync('tasklist', ['/FI', `PID eq ${pid}`, '/NH', '/FO', 'CSV'], { encoding: 'utf8', windowsHide: true }).includes(`"${pid}"`);
 let poseWorkerExit = null;
 const remember = error => { primary ??= { phase, failure: error?.stack ?? String(error) }; process.exitCode = 1; };
 const step = () => assert.ok(!activeStopped && performance.now() < activeEnd, 'Smoke active deadline expired.');
@@ -160,7 +159,7 @@ async function checkPoseHost() {
 }
 async function run() {
   isolation = await createSmokeIsolation({ source, executable: process.env.MMD_TEST_EXE, proofFile: process.env.MMD_TEST_PREPARED,
-    proofSha256: process.env.MMD_TEST_PREPARED_SHA256 });
+    proofSha256: process.env.MMD_TEST_PREPARED_SHA256, standIn });
   Object.assign(ownedResources, { root: isolation.root, profile: isolation.profile, executable: isolation.executable,
     proof: { sourceHash: isolation.proof.sourceHash, asarSha256: isolation.proof.asarSha256, executableSha256: isolation.proof.executableSha256, inputCount: isolation.proof.inputs.length } });
   saveOwnedResources('isolation-created');
@@ -181,7 +180,7 @@ async function run() {
     pet = instance.windows().find(window => /index\.html(?:\?|$)/.test(window.url()) && new URL(window.url()).searchParams.has('pet')); return page && pet; }, 'two owned windows');
   for (const window of [page, pet]) {
     window.on('pageerror', error => { remember(error); errors.push(error.message); });
-    await window.waitForSelector('#chat-input');
+    await openChatPanel(window); // I-264: the control window opens on the home page
     // The host-owned continuation status (aria-live); the call's own "通话中" mark (I-091) is another status in the same slot.
     await window.locator('#voice-action-slot > [role="status"][aria-live="polite"]').waitFor({ state: 'attached' });
     assert.equal(await window.locator('#voice-action-slot button[data-voice-action]').count(), 0,
@@ -201,7 +200,7 @@ async function run() {
     phase = 'optional-model'; step();
     await setDeveloperMode(true);
     await instance.evaluate(({ dialog }, selected) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [selected] }); }, process.env.MMD_TEST_MODEL);
-    await navigateControlPage(page, 'appearance'); await page.locator('#import-model').click();
+    await openControl(page, 'import-model'); await page.locator('#import-model').click();
     await page.waitForFunction(() => document.querySelector('#stage-status')?.textContent === '模型已就绪', null, { timeout: 45000 });
     await page.locator('#frame-portrait').click(); await pause(800);
     await page.screenshot({ path: path.join(output, 'model-preview.png') });
@@ -218,7 +217,7 @@ async function run() {
     await setDeveloperMode(false);
   }
   phase = 'claude-connection'; step();
-  await navigateControlPage(page, 'providers');
+  await openControl(page, 'provider-model');
   await poll(async () => await page.locator('#provider-model').inputValue() === SMOKE_CLAUDE_MODEL
     && (await page.evaluate(() => window.desktop.getSettings())).provider.kind === 'claude', 'synthetic Claude connection loaded');
   assert.deepEqual(await page.evaluate(async () => window.desktop.listModels((await window.desktop.getSettings()).provider)), [...SMOKE_CLAUDE_MODEL_ALIASES], 'Claude-only model aliases, no network discovery.');
@@ -226,25 +225,21 @@ async function run() {
   const first = await send('你好');
   await page.waitForFunction(() => document.querySelector('#chat-state')?.textContent === '回复完成');
   assert.match(await page.locator('.message.assistant').last().textContent(), /你好，桌面伙伴已连接/);
-  assert.ok(first.turn.opening && first.turn.historyLength === 0, 'A new conversation opens its Claude Code session with an empty history window.');
+  assert.deepEqual(firstTurnFailures(standIn.process, first.turn), []); // I-246: by the stand-in's process shape (scripts/lib/smoke-chat-shape.mjs)
   const waiting = await send('WAIT');
   await page.waitForFunction(id => window.__smokeEvents.stream.some(event => event.id === id && event.kind === 'chat' && event.type === 'status' && event.text === '正在连接模型…'), waiting.id);
   await page.waitForFunction(() => document.querySelector('#chat-state')?.textContent === '正在回复…');
-  assert.equal(waiting.turn.spawn, first.turn.spawn, 'The next message must reuse the conversation\'s persistent Claude Code process.');
-  assert.ok(!waiting.turn.opening && waiting.turn.historyLength === 0, 'A follow-up turn sends only what the session has not seen.');
+  assert.deepEqual(followUpFailures(standIn.process, first.turn, waiting.turn), []);
   await page.locator('#new-chat').click();
   // Interrupt control request, closed stdin or an ended process: any of them stops the held turn.
   await poll(() => { const spawn = isolation.fakeClaude().spawns.find(value => value.index === waiting.turn.spawn);
     return latest(waiting).interrupted || spawn.stdinEnded || isolation.fakeClaudeGone(spawn.pid); }, 'actual pending Claude Code turn cancelled');
   assert.equal(await page.locator('.message').count(), 0);
   const next = await send('新的对话'); await page.waitForFunction(() => document.querySelector('#chat-state')?.textContent === '回复完成');
-  assert.notEqual(next.turn.spawn, first.turn.spawn, 'A new conversation must not continue the old Claude Code process.');
   // I-134 long chat is on in every channel since 2026-11-25 (user: 发布版和稳定版最好都是默认我现在开发版的设置): 「新对话」 clears the
   // window and starts a fresh process, but she still reads today's chat from the local records, so the opening carries it.
   const longChat = process.env.SOFT_HEARTS_LONG_CHAT !== '0';
-  assert.ok(next.turn.opening && (longChat ? next.turn.historyLength > 0 : next.turn.historyLength === 0), longChat
-    ? 'Long chat: the new session opens with today\'s chat from the local records (one conversation per character).'
-    : 'History cleared: the new session opens with an empty history window.');
+  assert.deepEqual(newConversationFailures(standIn.process, first.turn, next.turn, longChat), []);
   phase = 'fake-claude-receipts';
   await poll(() => [first, next].every(record => latest(record).replies === 1), 'actual fake Claude Code replies finished');
   for (const window of [page, pet]) {
@@ -285,7 +280,7 @@ async function run() {
     else assert.deepEqual(assistant.map(message => [message.content, message.status]), [[reply, 'complete']], 'Each completed reply is archived exactly once.');
   }
   checks.push('navigation roots', 'Claude-only connection and model aliases', 'Claude Code stream-json through the packaged launch path (fake CLI)', 'streamed body and exact accepted IDs',
-    'persistent session reused for the next message', 'new-chat cancels the pending turn', 'history cleared; new conversation opens a fresh process', 'archived once per turn');
+    chatShapeChecks(standIn.process)[0], 'new-chat cancels the pending turn', chatShapeChecks(standIn.process)[1], 'archived once per turn');
   phase = 'UI-and-denials'; step();
   assert.equal(await page.evaluate(async () => { try { await navigator.mediaDevices.getUserMedia({ video: true }); return false; } catch { return true; } }), true);
   assert.equal(await pet.evaluate(async () => { try { await window.desktop.saveSettings(await window.desktop.getSettings()); return false; } catch { return true; } }), true, 'pet cannot change privileged settings');
@@ -294,7 +289,8 @@ async function run() {
   phase = 'pose-host'; step();
   await checkPoseHost();
   checks.push('pose host up in the packaged app (owned empty LOCALAPPDATA)', 'packaged pose worker starts and answers', 'refused camera click explained in the pet and asked again in the control window');
-  await navigateControlPage(page, 'privacy');
+  await openControl(page, 'pet-visible', { tab: 'privacy' }); // no-pet-ok: an existing element id or the script variable of the companion window
+  assert.equal((await readControl(page, 'pet-visible')).visible, true, 'the pet window switch is in the visible section'); // no-pet-ok: an existing element id or the script variable of the companion window
   const petVisible = () => instance.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find(win => /index\.html(?:\?|$)/.test(win.webContents.getURL()) && new URL(win.webContents.getURL()).searchParams.has('pet'))?.isVisible());
   await page.locator('#pet-visible').uncheck(); await poll(async () => await petVisible() === false, 'pet hidden');
   await page.locator('#pet-visible').check(); await poll(async () => await petVisible() === true, 'pet shown');
@@ -315,19 +311,14 @@ async function run() {
   // (electron/initiative/inner-loop/warm-line.ts), which may start at any moment while the app is idle. They are told apart by their system
   // prompt once each fake process said hello (2026-11-07: a warm judge started before this check made the old single count 5).
   assert.deepEqual(boundary.claude.denied, []);
-  for (const spawn of boundary.claude.spawned) {
-    assert.equal(spawn.model, SMOKE_CLAUDE_MODEL);
-    assert.deepEqual(spawn.findings, { electronRunAsNode: false, sessionVariables: 0, configDirMatches: true, noColor: true, noAutoUpdater: true, ownedTurnFolder: true, hidden: true },
-      'Claude Code must start hidden, in its empty turn folder, with the sanitized environment.');
-  }
-  await poll(() => { const spawns = isolation.fakeClaude().spawns; return spawns.length >= boundary.claude.spawned.length && spawns.every(spawn => spawn.start); }, 'every launched fake Claude Code started');
-  const fake = isolation.fakeClaude();
-  const judgeLaunches = fake.spawns.filter(spawn => spawn.start?.reactionJudge === true).length;
-  const chatLaunches = fake.spawns.length - judgeLaunches;
-  assert.ok(chatLaunches >= 2 && chatLaunches <= 4, `Unexpected number of Claude Code chat launches (${chatLaunches} chat, ${judgeLaunches} reaction judge).`);
-  assert.ok(judgeLaunches <= received.length + 2, `At most one reaction-judge launch per sent message, plus the warm judge and one rebuild (${judgeLaunches}).`);
-  for (const spawn of fake.spawns) assert.ok(spawn.start?.argvOk === true && spawn.start.model === SMOKE_CLAUDE_MODEL && spawn.cwdEmpty === true && spawn.unexpected === 0,
-    'The fake Claude Code saw the exact isolation flags, the selected model, an empty folder and only stream-json input.');
+  // Each counted launch: its fake's receipt, or ended before it ran (launchesAccountedFor).
+  let now, logs, launches;
+  await poll(async () => ({ now, logs, launches } = await isolation.receipts(instance)).launches.done, 'every launched fake Claude Code started (or never ran)');
+  assert.deepEqual(now.claude.denied, []);
+  // I-246: model, findings, counts and each fake's start, against this edition's stand-in (scripts/lib/smoke-chat-shape.mjs launchFailures;
+  // the Claude edition's: haiku, its findings, 2-4 chat launches, the old per-process checks).
+  const fake = { spawns: logs.spawns.filter(s => launches.started.includes(s.index)) };
+  assert.deepEqual(launchFailures(standIn, now.claude.spawned, fake.spawns, received.length), []);
   const protocol = await Promise.all([page, pet].map(window => window.evaluate(() => window.__smokeEvents)));
   for (const events of protocol) {
     assert.deepEqual(events.started.map(event => event.id), received.map(record => record.id));
@@ -354,6 +345,7 @@ async function run() {
     receipts: received.map(record => { const turn = turns.find(value => value.key === record.turn.key);
       return { prompt: record.prompt, acceptedId: record.id, fakeClaude: { spawn: turn.spawn, seq: turn.seq, opening: turn.opening, historyLength: turn.historyLength, replies: turn.replies, interrupted: turn.interrupted } }; }),
     fakeClaude: isolation.fakeClaude().spawns.map(({ index, cwdEmpty, start, stdinEnded, unexpected }) => ({ index, cwdEmpty, argvOk: start?.argvOk ?? false, model: start?.model ?? null, stdinEnded, unexpected })),
+    unrunLaunches: launches.endedBeforeStart,
     untestedExternal: ['desktop snapshots and real capture', 'real Claude Code CLI, login and model service', 'real Codex', 'speaker listening and physical input'],
     startupLimit: 'Filtered env, missing Codex locator, inert Claude Code placeholder with empty config folder, and synthetic settings precede launch. Fetch/browser/media hooks and the Claude Code interposer install at the first window, the Claude task refusal once the app registered its handlers; no blanket startup-zero or OS sandbox claim.' };
 }

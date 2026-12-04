@@ -11,15 +11,16 @@
  * their own clocks). The user's touch, pull and window moves come first. Hidden, or the model going away: everything stops at once.
  * Only the host port (host-ports.ts) reaches the host. The maintainer QA stand (a developer check of the old stage) is not here.
  */
-import { AnimationClip, type SkinnedMesh } from 'three';
-import { MMDLoader } from 'three/examples/jsm/loaders/MMDLoader.js';
+import type { AnimationClip, SkinnedMesh } from 'three';
 import { BehaviorBodyPlayer, BehaviorMotionPlayer, BodyMotionController, FACE_EXCLUSIVE_START_WAIT_S, FaceExclusive, bodyMotionTarget, faceTracksByName,
-  faceWriteTracks, resolveFaceMorphs, universalTarget, withKeyframeInterpolation, type BodyStageGates, type HerLifeStageGates, type StageModelProfile } from '../../stage';
+  faceWriteTracks, resolveFaceMorphs, universalTarget, type BodyStageGates, type HerLifeStageGates, type StageModelProfile } from '../../stage';
 import type { StageMotionRetarget } from '../../actions';
 import { smoothCapturedClip } from '../../senses';
-import { createVmdParser, type VmdDataTransform } from '../../foundation/vmd';
+import type { VmdDataTransform } from '../../foundation/vmd';
+import { loadLibraryClip, loadVmd } from './window-motion-load';
+import { puffPlan, puffShapes } from '../../stage';
 import { HER_ACTION_DETAILS, HER_ACTION_PART_NAMES, HER_ACTION_SPECS, canonicalVmdClipDuration, herActionMissing, isHerActionCue,
-  type BodyMotionResource, type ChatGestureCue, type HerActionCue, type HerActionMode, type HerActionSpec, type HerActionStatus,
+  type BodyMotionResource, type ChatGestureCue, type HerActionCue, type HerActionHow, type HerActionMode, type HerActionSpec, type HerActionStatus,
   type StandardBone } from '../../../shared/actions';
 import { calibratedWeight, profileBoneState, profileFingerCount, profileFingerNames } from '../../../shared/stage';
 import type { MoodView } from '../../../shared/mood';
@@ -31,6 +32,7 @@ import type { MotionBlocks } from './window-face-rig';
 import type { VisualPreviewPlan } from './window-previews';
 import type { BehaviorMotionResource } from '../../../shared/actions';
 import { MouthActions } from './window-mouth-actions';
+import { HerActionWait, actionTouchesShow, waitLimitMs } from './window-her-wait';
 import { closedMouthMayStart, closedMouthMustWait } from '../../../shared/behaviors/part-mix/closed-mouth';
 
 /** What the stage says about her and the user now (window-stage.ts motionEnv). */
@@ -86,17 +88,7 @@ export interface WindowMotionModel {
 export interface HerActionInfo { cueId: string; action: string; status: HerActionStatus; missing: string[]; detail: string }
 
 const UNFIT = '这个动作不适合当前模型';
-const loadVmd = (url: string): Promise<{ morphs?: { morphName: string; frameNum: number; weight: number }[] }> => {
-  const loader = new MMDLoader() as unknown as { parser: object; loadVMD(url: string, onLoad: (vmd: never) => void, onProgress?: unknown, onError?: (error: unknown) => void): void };
-  loader.parser = createVmdParser();
-  return new Promise((resolve, reject) => loader.loadVMD(url, resolve, undefined, reject));
-};
-/** A library VMD as a clip for this mesh, the stage's way (keyframe interpolation, the retarget); `frames` hears its source length. */
-export function loadLibraryClip(url: string, mesh: SkinnedMesh, transform: VmdDataTransform | undefined, frames?: (count: number) => void): Promise<AnimationClip> {
-  const loader = withKeyframeInterpolation(new MMDLoader());
-  loader.parser = createVmdParser(report => frames?.(report.durationFrames), transform);
-  return new Promise((resolve, reject) => loader.loadAnimation(url, mesh, value => resolve(value as AnimationClip), undefined, reject));
-}
+export { loadLibraryClip };
 
 export class WindowMotions {
   private model: WindowMotionModel | null = null;
@@ -117,6 +109,16 @@ export class WindowMotions {
   /** 哈欠捂嘴: the P1 yawn offered with the hand as one local cue on the same clock (window-reactions.ts reads it). */
   yawnCue: { id: string; at: number } | null = null;
   private disposed = false;
+  /**
+   * 2026-11-26: there is one her for the user. Her own decisions (a cue from the host: her action, her chat gesture) play only where she is
+   * (the small window or full-screen); the control window's preview sets this false and ignores them, so it never does what she did not
+   * (the host counts only the companion's answer). The user's own 试一下, the previews and the preview's idle life are not cues and stay.
+   */
+  hostCues = true;
+  /** 2026-11-26: her action that meets a show sharing its body part waits for it (window-her-wait.ts); one at most. */
+  private readonly wait = new HerActionWait();
+  /** The held action is void (stop, a cancelled or new reply, another character or conversation, the model gone, not on screen): never played late. */
+  dropWaitingAction(): void { this.wait.drop(this.now()); }
   /** I-175: a pout while she speaks talks through; a cheek puff waits for a pause (window-mouth-actions.ts). The stage sets `mouth.talkingFace`. */
   readonly mouth = new MouthActions();
 
@@ -127,6 +129,7 @@ export class WindowMotions {
 
   /** A new model (or none): the old one's clips stop at once (it is going away); this one gets its own players. */
   attach(model: WindowMotionModel | null): void {
+    this.dropWaitingAction();
     this.clips?.dispose(); this.model?.figure.setMotionLayer(null);
     this.face?.cut('model'); this.restoreFace(); this.mouth.cancel();
     this.clips = null; this.face = null; this.model = model;
@@ -171,11 +174,11 @@ export class WindowMotions {
   setMood(view: MoodView | null): void {
     const previous = this.view;
     const changed = !!previous && (!view || previous.characterId !== view.characterId || previous.token !== view.token);
-    if (changed) { this.actionGeneration++; this.clips?.yieldChat(); this.clips?.body?.cancel(); }
+    if (changed) { this.dropWaitingAction(); this.actionGeneration++; this.clips?.yieldChat(); this.clips?.body?.cancel(); }
     if (previous?.gesture && !view?.gesture) this.clips?.yieldChat();
     this.view = view;
     this.update();
-    if (view?.gesture) void this.playChatGesture(view.gesture, view.token);
+    if (view?.gesture && this.hostCues) void this.playChatGesture(view.gesture, view.token);
   }
 
   /** A gate changed between frames (typing, a window move, a touch, input focus): what must give way does, the plans are re-read. */
@@ -228,13 +231,13 @@ export class WindowMotions {
   }
 
   /** Who holds her for a body action now, in the note's words (empty: free). A higher owner wins; the action does not queue. */
-  actionBusy(mode: HerActionMode, env = this.env()): string {
+  actionBusy(mode: HerActionMode, env = this.env(), sharesShow = true): string {
     if (!env.shown) return HER_ACTION_DETAILS.hidden;
     if (env.pat || env.feeding || env.pinch || env.hover || env.pulled) return HER_ACTION_DETAILS.contact;
     if (env.behaviorBlocked || env.adjusting) return HER_ACTION_DETAILS.adjusting;
     if (env.rps) return HER_ACTION_DETAILS.game;
     if (mode === 'arms' ? env.blocks.chatGesture : env.blocks.head && (env.blocks.manualPose || env.blocks.manualGesture)) return HER_ACTION_DETAILS.manual;
-    if (env.showing) return HER_ACTION_DETAILS.preview;
+    if (env.showing && sharesShow) return HER_ACTION_DETAILS.preview; // 2026-11-26: only a show that moves the same part holds it (the show: head, upper body, face)
     if (this.clips?.action.active) return HER_ACTION_DETAILS.previous;
     return '';
   }
@@ -297,6 +300,7 @@ export class WindowMotions {
   /** Each frame, before her body's frame: the gates for what plays, and the face shape's writes taken off (it writes last). */
   frame(): void {
     this.restoreFace();
+    if (this.wait.pending) { const waiting = this.env(); this.wait.tick({ now: this.now(), showing: waiting.showing, shown: waiting.shown, asleep: waiting.asleep || waiting.view?.fatigue?.sleeping === true }); }
     const clips = this.clips;
     if (!clips) return;
     const env = this.env();
@@ -304,12 +308,13 @@ export class WindowMotions {
     if (clips.chat.getState().active && this.chatBlocked(env)) clips.yieldChat();
     const mode = clips.action.getState().mode ?? 'arms';
     clips.actionGate = { cut: false, yield: env.pat || env.feeding || env.pinch || env.hover || env.behaviorBlocked || env.adjusting || env.rps || env.give
-      || env.hands || (mode === 'arms' ? env.blocks.chatGesture : env.blocks.head && (env.blocks.manualPose || env.blocks.manualGesture)) || env.showing };
+      || env.hands || (mode === 'arms' ? env.blocks.chatGesture : env.blocks.head && (env.blocks.manualPose || env.blocks.manualGesture)) || (env.showing && mode !== 'arms') }; // an arms action and the show use different parts: both go on (the show's are head, upper body, face)
     this.update(env);
   }
 
   /** Nothing is drawn (hidden, minimised, no size): what plays stops at once and nothing resumes later (the old stage's notRendering). */
   notShown(): void {
+    this.dropWaitingAction();
     const clips = this.clips;
     if (clips && (clips.moving || clips.behavior?.getState().active)) clips.stopAll();
     if (this.faceActive) this.face?.cut('hidden');
@@ -331,6 +336,7 @@ export class WindowMotions {
       if (cancel.mouth === 'speech') this.mouth.speechTakes(face.getState().mouth?.id ?? null, this.now()); // I-175: a pout carries on as the expression
     }
     face.frame(delta, { key: this.scopeKey(), cancel }, mesh.morphTargetInfluences, this.faceLayers);
+    this.model?.figure.setPuffAction(face.virtual('puff'), face.virtual('pout')); // the cheek-puff action's shape (a model with none of its own) and a pout action's strength: the soft layer reads them, next frame
     if (this.faceLayers.length) this.model?.standardFace?.present(); // I-164: a VRM shows what the face shape wrote this frame
   }
   /**
@@ -350,6 +356,8 @@ export class WindowMotions {
 
   /** I-175: a cancelled reply, a new reply or a new conversation: the closed-mouth shapes still waiting never play. */
   dropWaitingMouth(): void { this.mouth.cancel(); }
+  /** The reply's speech beats let go (shared/behaviors/speech-beats/interface.ts SpeechBeatRelease): a cancelled or new reply voids what waited for the mouth or for a show. */
+  speechBeatsReleased(reason: 'ended' | 'cancelled' | 'new' | 'line'): void { if (reason === 'cancelled' || reason === 'new') { this.dropWaitingMouth(); this.dropWaitingAction(); } }
 
   /** The face shape's writes put back (before anything else writes her face this frame). */
   private restoreFace(): void {
@@ -391,6 +399,8 @@ export class WindowMotions {
   }
 
   // ---- row 31: her actions -------------------------------------------------------------------------------------------------------
+  /** The host's cue (desk:her-action): only where she is; the preview ignores it without a word (the host takes the companion's answer only). */
+  async playHostAction(value: unknown): Promise<void> { if (this.hostCues) await this.playHerAction(value); }
   /**
    * 她的动作 (T-211): one cue from the host, played once on this model. A missing part, a motion the fit check hides here, a moment a higher
    * owner holds her: she says so (reportHerAction) and does not queue it.
@@ -401,12 +411,30 @@ export class WindowMotions {
     if (this.actionIds.has(cue.id)) return;
     this.actionIds.add(cue.id);
     if (this.actionIds.size > 64) this.actionIds.delete(this.actionIds.values().next().value!);
-    const spec = HER_ACTION_SPECS[cue.action];
+    await this.runHerAction(cue, HER_ACTION_SPECS[cue.action], this.now(), 0);
+  }
+
+  /**
+   * One run of her action (the first, or the one after waiting `waited` ms for a show that shared its body part). `arrived`: when the cue came;
+   * the wait is counted from there. How it met a show goes back with her answer (shared/foundation/her-action-how.ts).
+   */
+  private async runHerAction(cue: HerActionCue, spec: HerActionSpec, arrived: number, waited: number): Promise<void> {
+    let how: { how: HerActionHow; waitedMs?: number } | undefined = waited > 0 ? { how: 'waited', waitedMs: waited } : undefined;
     const report = (status: HerActionStatus, missing: string[] = [], detail = '') => {
       this.info = { cueId: cue.id, action: cue.action, status, missing, detail };
-      void this.host.reportHerAction({ cueId: cue.id, status, missing, detail })?.catch?.(() => {});
+      const told = how && (status === 'played' || how.how === 'timeout' || how.how === 'dropped') ? how : undefined; // a wait ended by another reason is not "waited"
+      void this.host.reportHerAction({ cueId: cue.id, status, missing, detail, ...told })?.catch?.(() => {});
     };
-    if (spec.mode === 'face') { await this.playFaceAction(cue, spec, report); return; }
+    const touches = actionTouchesShow(spec);
+    /** A show holds her (and shares this part): the latest such action waits for it, the older one is answered; false: answer busy as before. */
+    const hold = (busy: string): boolean => {
+      const limitMs = waitLimitMs(cue, arrived);
+      if (busy !== HER_ACTION_DETAILS.preview || !touches || limitMs <= 0 || this.disposed) return false;
+      this.wait.hold({ cue, since: arrived, limitMs, resume: ms => { void this.runHerAction(cue, spec, arrived, ms); },
+        giveUp: (why, ms) => { how = { how: why, waitedMs: ms }; report('busy', [], HER_ACTION_DETAILS.preview); } }, this.now());
+      return true;
+    };
+    if (spec.mode === 'face') { await this.playFaceAction(cue, spec, report, hold); return; }
     const model = this.model, clips = this.clips, generation = ++this.actionGeneration, key = this.scopeKey();
     if (!model || !clips) { report('failed', [], HER_ACTION_DETAILS.noModel); return; }
     // X-321: a body action starts only in the character and conversation it arrived in.
@@ -415,8 +443,8 @@ export class WindowMotions {
     const has = (slot: StandardBone) => { const state = profileBoneState(profile, slot); return state === true ? !!model.profile?.bone(slot) : state; };
     const before = herActionMissing(spec, has, undefined, profileFingerCount(profile));
     if (before.length) { report('missing', before); return; }
-    const busy = this.actionBusy(spec.mode);
-    if (busy) { report('busy', [], busy); return; }
+    const busy = this.actionBusy(spec.mode, undefined, touches);
+    if (busy) { if (!hold(busy)) report('busy', [], busy); return; }
     try {
       const resource = await this.host.resolveHerAction(cue.id);
       if (stale()) return;
@@ -442,10 +470,11 @@ export class WindowMotions {
       for (const name of names) { const side = joints.get(/^\.bones\[(.+)\]\.quaternion$/.exec(name)?.[1] ?? ''); if (side) fingers[side]++; }
       const after = herActionMissing(spec, has, bound, fingers);
       if (after.length) { report('missing', after); return; }
-      const still = this.actionBusy(spec.mode);
-      if (still) { report('busy', [], still); return; }
+      const still = this.actionBusy(spec.mode, undefined, touches);
+      if (still) { if (!hold(still)) report('busy', [], still); return; }
       // One upper-body overlay at a time: a chat gesture in flight hands back first (R29d), then the action fades in over it.
       if (clips.chat.getState().active) clips.yieldChat();
+      if (!touches && this.env().showing) how = { how: 'with-show' }; // her hands and the show's face go on together, each on its own channel
       if (!clips.action.play({ id: cue.id, clip, mode: spec.mode, durationS: spec.durationFrames / 30, rate: spec.rate, strength: spec.strength })) {
         report('failed', [], HER_ACTION_DETAILS.noTracks); return;
       }
@@ -458,7 +487,7 @@ export class WindowMotions {
   }
 
   /** T-215: a face shape goes to the face exclusive (its own lease on the mouth or the eyelids), never the body clips. */
-  private async playFaceAction(cue: HerActionCue, spec: HerActionSpec, report: (status: HerActionStatus, missing?: string[], detail?: string) => void): Promise<void> {
+  private async playFaceAction(cue: HerActionCue, spec: HerActionSpec, report: (status: HerActionStatus, missing?: string[], detail?: string) => void, hold: (busy: string) => boolean): Promise<void> {
     const model = this.model, face = this.face, key = this.scopeKey(), faceSpec = spec.face!, scope = faceSpec.scope;
     if (!model || !face) { report('failed', [], HER_ACTION_DETAILS.noModel); return; }
     if (model.standard && !model.standardFace) { report('failed', [], HER_ACTION_DETAILS.noTracks); return; } // a VRM without its face view (I-164)
@@ -468,13 +497,15 @@ export class WindowMotions {
     const profile = model.profile?.profile ?? null, mesh = model.mesh;
     const resolved = resolveFaceMorphs(faceSpec, { names: mesh.morphTargetDictionary, count: mesh.morphTargetInfluences?.length ?? 0,
       slot: slot => profile ? profile.morphs[slot]?.index ?? -1 : null, displaces: index => face.displaced(index).length > 0 });
-    if (resolved.missing.length) { report('missing', resolved.missing); return; }
+    // No cheekPuff shape of its own: the soft layer swells the cheeks instead, when it is on here and found them (近似; the model's own shape is always first).
+    const plan = puffPlan(faceSpec, resolved.missing.length > 0, model.figure.softPuffReady), soft = plan.soft;
+    if (resolved.missing.length && !soft) { report('missing', resolved.missing); return; }
     const busy = this.faceBusy(scope);
     // I-175: while she speaks, a pout talks through (her face shows it, lip-sync opens on top); a closed-mouth shape loads and waits for a pause.
     // Read-aloud off, mid-sentence (T-258 C01): nobody holds the mouth, but a closed-mouth shape still waits for the sentence end.
     const speaking = this.mouthWaits(scope, busy, env) ? this.mouth.kind(cue.action) : null;
     if (speaking === 'talk-through') { this.talkThrough(cue.action, spec, report); return; }
-    if (busy && speaking !== 'closed') { report('busy', [], busy); return; }
+    if (busy && speaking !== 'closed') { if (!hold(busy)) report('busy', [], busy); return; }
     try {
       const resource = await this.host.resolveHerAction(cue.id);
       if (stale()) return;
@@ -488,22 +519,24 @@ export class WindowMotions {
       }
       const vmd = await pending;
       if (stale()) return;
-      const tracks = faceWriteTracks(resolved.writes, faceTracksByName(vmd.morphs ?? []));
-      if (!tracks.length) { report('failed', [], HER_ACTION_DETAILS.noTracks); return; }
+      const keys = faceTracksByName(vmd.morphs ?? []), tracks = faceWriteTracks(resolved.writes, keys);
+      // The clip's own key also tells the soft layer how far the swelling or the pout is: no morph to write, it reads the value (face exclusive virtual shapes).
+      const virtual = puffShapes(plan, faceSpec.morphs[0].track, keys);
+      if (!tracks.length && !virtual.length) { report('failed', [], HER_ACTION_DETAILS.noTracks); return; }
       const still = this.faceBusy(scope), kind = this.mouthWaits(scope, still, this.env()) ? this.mouth.kind(cue.action) : null;
       if (kind === 'talk-through') { this.talkThrough(cue.action, spec, report); return; }
       // A natural blink in progress: the lids' shape waits for it to open (at most the companion's wait).
       const delay = scope === 'eyelids' && this.env().blink > 0 ? 0.2 : 0;
       const scales = model.profile?.scales, duration = spec.durationFrames / 30;
-      const request = { id: cue.id, scope, key, duration, tracks, delay, calibrate: (index: number, value: number) => calibratedWeight(scales, index, value) };
+      const request = { id: cue.id, scope, key, duration, tracks, virtual, delay, calibrate: (index: number, value: number) => calibratedWeight(scales, index, value) };
       if (kind === 'closed') { // I-175: waits for the next pause or the end of the reading (window-mouth-actions.ts); dropped 3 s after, or with a cancelled reply
         this.mouth.queue.push({ request, face, played: () => this.mouth.granted(cue.id, cue.action, this.now() + duration * 1000) }, this.now() / 1000);
         report('played', [], HER_ACTION_DETAILS.queued); return;
       }
-      if (still) { report('busy', [], still); return; }
+      if (still) { if (!hold(still)) report('busy', [], still); return; }
       if (delay > FACE_EXCLUSIVE_START_WAIT_S) { report('busy', [], HER_ACTION_DETAILS.blinking); return; }
       const granted = face.request(request);
-      if (granted === true) { this.mouth.granted(cue.id, cue.action, this.now() + duration * 1000); report('played', [], resolved.approximations.length ? HER_ACTION_DETAILS.approximate : ''); }
+      if (granted === true) { this.mouth.granted(cue.id, cue.action, this.now() + duration * 1000); report('played', [], resolved.approximations.length || soft ? HER_ACTION_DETAILS.approximate : ''); }
       else report(granted === 'busy' ? 'busy' : 'failed', [], granted === 'busy' ? HER_ACTION_DETAILS.previousFace : HER_ACTION_DETAILS.noTracks);
     } catch {
       if (!stale()) report('failed', [], HER_ACTION_DETAILS.load);

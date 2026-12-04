@@ -32,6 +32,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   innerLoop: true,
   // 她主动找你说话: 适中 = today's rhythm.
   proactiveTalk: 'normal',
+  appearance: 'system', // I-264 外观
   // I-085 她自己看一眼: on; it only ever uses the camera the user turned on (「发图片」).
   selfLook: true,
   // 体验记录 (E2): off until the user turns it on.

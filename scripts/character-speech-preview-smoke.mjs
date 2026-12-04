@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
-import { navigateControlPage } from './lib/control-navigation.mjs';
+import { navigateControlPage, openChatPanel } from './lib/control-navigation.mjs';
 import { createClaudeFixture } from './lib/claude-smoke-fixture.mjs';
 import { lstat, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
@@ -74,6 +74,7 @@ async function launchTarget() {
   await instance.firstWindow();
   await poll(async () => {
     controls = instance.windows().find(page => /index\.html(?:\?|$)/u.test(page.url()) && !new URL(page.url()).searchParams.has('pet'));
+    await openChatPanel(controls); // I-264: the control window opens on the home page
     pet = instance.windows().find(page => /index\.html(?:\?|$)/u.test(page.url()) && new URL(page.url()).searchParams.has('pet'));
     return controls && pet && await controls.evaluate(() => !!window.desktop);
   }, 'the two trusted product windows');

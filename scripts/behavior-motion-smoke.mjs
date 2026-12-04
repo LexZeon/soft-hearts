@@ -1,5 +1,6 @@
 // Maintainer command: pnpm exec tsx scripts/behavior-motion-smoke.mjs
 // Run only on the coordinated immutable candidate; all state below is synthetic.
+import { closeElectron } from './lib/electron-cleanup.mjs';
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, realpath, writeFile } from 'node:fs/promises';
@@ -165,6 +166,6 @@ try {
   report = { status: 'failed', phase, error: String(error.stack ?? error), source, executable, asarSha256, harnessSha256, profile, checks, rows, captures, requests, errors, diagnostic };
   console.error(error);
 } finally {
-  try { if (app) await app.close(); } finally { const closed = await claude.close(); if (report) report.fakeClaude = closed; }
+  try { const shut = await closeElectron(app); if (!shut.closed) { process.exitCode = 1; console.error(`close: ${shut.error}`); } } finally { const closed = await claude.close(); if (report) report.fakeClaude = closed; }
   await writeFile(path.join(output, 'report.json'), JSON.stringify(report, null, 2));
 }

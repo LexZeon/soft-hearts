@@ -48,6 +48,12 @@ export interface HerFolderView {
   actions: HerFolderActionView[];
   usedBytes: number;
   limitBytes: number;
+  /** I-247: the current character's own folder and the switch that lets her ask for one (absent in an older view). */
+  own?: import('./her-own-folder').HerOwnFolderView;
+  /** Which folder she uses now (the list and the size above are of it): her own, the shared one, or none. */
+  using?: 'own' | 'shared' | null;
+  /** I-247 step 2: her own time (the quota, pause, scope and the list of what she made), shown on the page beside this one. */
+  ownTime?: import('./own-time').OwnTimeView;
 }
 
 /** Host → the window that owns her reply: a small note under it ("已放进她的文件夹：…" with a button), or its removal. */

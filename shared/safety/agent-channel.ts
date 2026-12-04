@@ -1,8 +1,23 @@
 // Agent internal channel: fixed, data-only catalog shared by the host, the MCP shim
 // (through the JSON file) and, later, the renderer's options card. Nothing here grants
 // authority: the host registry validates and enforces every call.
-import catalog from './agent-channel-catalog.json';
-import { ASSISTANT_NAME } from '../foundation/assistant-name';
+import writtenCatalog from './agent-channel-catalog.json';
+import { SLOT_AGENTS } from '../foundation/edition.mjs';
+import { swapAgentNames, writtenAgentNames } from '../foundation/edition-features.mjs';
+
+/**
+ * I-246 step 3: the catalog is written with the Claude edition's agent names (「由 Claude 操作」, "your Claude Code"); every text in it
+ * is shown in the channel slot's agent's names (the MCP shim does the same, scripts/soft-hearts-mcp.mjs). On this edition the file's
+ * own objects, untouched.
+ */
+export function inChannelAgentNames<T>(value: T, agent: { readonly name: string; readonly program: string } = SLOT_AGENTS.channel): T {
+  if (writtenAgentNames(agent)) return value;
+  const swap = (inner: unknown): unknown => typeof inner === 'string' ? swapAgentNames(inner, agent)
+    : Array.isArray(inner) ? inner.map(swap)
+    : inner && typeof inner === 'object' ? Object.fromEntries(Object.entries(inner).map(([key, item]) => [key, swap(item)])) : inner;
+  return swap(value) as T;
+}
+const catalog = inChannelAgentNames(writtenCatalog);
 
 /** `never` actions are not defined, listed or callable; the tier exists so a registry can refuse them explicitly. */
 export type AgentPolicyTier = 'read' | 'reversible' | 'confirm' | 'never';
@@ -11,7 +26,7 @@ export const AGENT_TIER_LABELS: Readonly<Record<AgentPolicyTier, string>> = Obje
   read: '只读', reversible: '可撤回，直接执行并提示',
   // I-025: with 三方互通 on these need the user's own words from the conversation (userWords), no dialog.
   // 敏感操作弹窗: the sensitive ones (privacy, spending, deleting, files) also open the dialog with the words.
-  confirm: `需要用户原话：三方互通打开时调用要带上 userWords（用户在对话里说的原话），没有就不执行；其中隐私、花钱（包括用你的 ${ASSISTANT_NAME} 用量）、删除、下载或载入文件的，带了原话 soft hearts 也会弹窗，由用户点；关掉三方互通时都在弹窗里确认`, never: '不开放',
+  confirm: `需要用户原话：三方互通打开时调用要带上 userWords（用户在对话里说的原话），没有就不执行；其中隐私、花钱（包括用你的 ${SLOT_AGENTS.channel.name} 用量）、删除、下载或载入文件的，带了原话 soft hearts 也会弹窗，由用户点；关掉三方互通时都在弹窗里确认`, never: '不开放',
 });
 
 /**
@@ -69,10 +84,18 @@ export type AgentSettingId = 'read_aloud' | 'readout_volume' | 'pet_visible' | '
   | 'self_look'
   // I-117 所在地区（求助信息用）: which region's help line the safety card shows first (direct; no privacy or quota).
   | 'crisis_region'
+  // I-264 外观: follow the system / light / dark (direct; nothing private).
+  | 'appearance'
+  // I-269 待着时头动得多少: off / low / mid / high (direct; nothing private, no quota).
+  | 'head_rhythm'
+  // (shared/stage/deform-page.ts SoftSettingId): the soft layer's master switch, overall feel and, per tool, its switch and amount (direct; nothing private, no quota).
+  | 'soft_layer' | 'soft_feel' | 'soft_grab' | 'soft_grab_amount' | 'soft_grab_rebound' | 'soft_puff' | 'soft_puff_amount' | 'soft_spot' | 'soft_spot_amount' | 'soft_spot_rebound' | 'soft_box' | 'soft_box_amount' | 'soft_box_breath'
   // 2026-11-23 全屏里她出来的位置: the place she starts at every time out in Unbound (default: set where she stands now; none: no default). Direct, nothing private.
   | 'unbound_default_place'
   // 2026-11-24 Drama 3 每月上限: spending, so every value needs the user's words AND the dialog (tier confirm).
-  | 'drama3_monthly_limit';
+  | 'drama3_monthly_limit'
+  // I-247 step 2 她自己的时间的额度: opening or raising it spends the user's Claude usage (words AND the dialog); smaller or off is direct.
+  | 'her_own_time_quota';
 export type AgentSettingValue = boolean | number | string;
 export interface AgentSettingChoice<V extends AgentSettingValue = AgentSettingValue> { value: V; label: string }
 /**
@@ -202,6 +225,11 @@ export interface AgentClaudeCodeLink {
   claudeVersion?: string;
   /** Diagnostic only, `unverified` only (shared/safety/claude-link-diag.ts): a category and small numbers, never list text. */
   unreadable?: import('./claude-link-diag').LinkUnreadableFacts;
+  /**
+   * I-246 step 3: 'install' when this edition's agent registered the channel at install time (electron/safety/agent-channel/link-slot.ts):
+   * the app only looks, so the panel offers no 「重新接上」. Absent on the Claude edition (the app registers by itself).
+   */
+  registers?: 'install';
 }
 /** What delete_memories can remove (the agent channel never deletes anything else). */
 export type AgentRecyclePart = 'chat' | 'profile';

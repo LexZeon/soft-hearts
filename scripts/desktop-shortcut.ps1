@@ -52,8 +52,8 @@ try {
     $shortcut.WorkingDirectory = $ProjectRoot
     $shortcut.WindowStyle = 7  # minimised: the cmd's console does not sit in front of her for the twenty seconds it stays open
     $shortcut.Description = $marker
-    # Icon: -IconPath if given, else the project's own assets\icons\soft-hearts.ico (a plain black placeholder until 0.2.1,
-    # scripts/make-placeholder-icon.mjs), else the prepared Electron program's icon. A missing file is never an error.
+    # Icon: -IconPath if given, else the project's own assets\icons\soft-hearts.ico (the app icon, I-253, drawn by
+    # scripts/make-app-icon.mjs), else the prepared Electron program's icon. A missing file is never an error.
     $iconCandidates = @($IconPath, (Join-Path $ProjectRoot 'assets\icons\soft-hearts.ico'), (Join-Path $ProjectRoot 'node_modules\electron\dist\electron.exe'))
     foreach ($candidate in $iconCandidates) {
         if ($candidate -and (Test-Path -LiteralPath $candidate -PathType Leaf)) { $shortcut.IconLocation = $candidate + ',0'; break }

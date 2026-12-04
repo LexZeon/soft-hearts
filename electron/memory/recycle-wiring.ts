@@ -7,7 +7,7 @@
 import type { MemoryScope } from '../../shared/memory/memory';
 import type { MemoryNoteState } from '../../shared/memory/memory-notes/interface';
 import type { MovingMemoryView } from '../../shared/memory/moving-memory';
-import type { RecycleBinView, RecycleEntryKind } from '../../shared/foundation/recycle-bin';
+import type { RecycleBinView, RecycleEntryKind, RecycleRestoreSaid } from '../../shared/foundation/recycle-bin';
 import type { ListenTogetherView } from '../../shared/senses/listen-together';
 import type { KeywordRecord } from '../../shared/memory/memory-keywords/keyword-index';
 import { relationshipFileName } from './relationship/store';
@@ -26,7 +26,7 @@ import type { RelationshipHost } from './relationship/host';
 import type { SpecialDayHost } from './special-day/host';
 import type { SemanticRecall } from './memory-semantic/recall';
 import { filesPort, removeFiles, type CharacterPort, type RecyclePort, type RecycleRegistry, type ScopePort } from './recycle/ports';
-import { recycleCharacter, restoreCharacterEntry, type CharacterRecycleOutcome, type CharacterRestoreOutcome } from './recycle/character';
+import { recycleCharacter, recycleRowLabels, restoreCharacterEntry, type CharacterRecycleOutcome, type CharacterRestoreOutcome } from './recycle/character';
 import type { RpsStore } from '../initiative/rps/store';
 import type { FeedRecognitionStore } from '../senses/feed-recognition/store';
 import type { SongMemoryHost } from '../senses/song-memory';
@@ -45,6 +45,7 @@ import type { UpcomingPort } from './upcoming/store';
 import type { ReviewPort } from './period-review/store';
 import type { TextMemorialHost } from './text-memorial-host';
 import { ITEM_RESTORERS, isItemKind, takeSongs, type ItemTake } from './recycle/items-wiring';
+import { nothingWent } from './recycle/safe-steps';
 import { ASSISTANT_NAME } from '../../shared/foundation/assistant-name';
 export { takeAmbientTranscript, takeAssistantChat, takeChatRecord, takeDiary, takeCardMilestone, takeObjectNote, takeHerNickname, takeListenRaw, takeNickname, takeOurThing, takePlans, takeProfileEntry, takeReview, takeSongs, takeTextMemorial, type ItemTake } from './recycle/items-wiring'; // I-144b: what main.ts wires around each single deletion
 
@@ -88,7 +89,7 @@ export interface RecycleStores {
   responses?: CharacterResponseStore | null;
   avatars?: Pick<CharacterAvatarStore, 'remove'> | null;
   /** I-144b: the stores single deletions take from (plans, look-backs, text memorials, the Claude assistant). */
-  upcomingStore?: Pick<UpcomingPort, 'itemsCopy' | 'restoreItems'> | null;
+  upcomingStore?: Pick<UpcomingPort, 'itemsCopy' | 'restoreItems' | 'recording'> | null;
   reviews?: Pick<ReviewPort, 'reviewCopy' | 'restoreReview'> | null;
   textMemorials?: Pick<TextMemorialHost, 'entryCopy' | 'restoreEntry'> | null;
   assistant?: { historyCopy(): Promise<unknown[]>; restoreHistory(messages: unknown): Promise<unknown[]> } | null;
@@ -259,7 +260,14 @@ export interface RecycleHostDeps {
 }
 
 const day = (ms: number) => { const date = new Date(ms); return `${date.getMonth() + 1}月${date.getDate()}日`; };
-const NOT_THERE = '回收站里没有这一项（可能已经找回或到期清理了）。';
+/** L-01 #4: what finding a chat or profile entry back told (restoreRecoverably through the agent bridge): the newer profile swapped into the bin, and what to say. */
+export function memoryPartTold(outcome: unknown): { replaced: RecycleSummaryView | null; said?: RecycleRestoreSaid[] } {
+  const value = outcome && typeof outcome === 'object' ? outcome as { replaced?: unknown; said?: unknown } : {};
+  const replaced = value.replaced && typeof value.replaced === 'object' ? value.replaced as RecycleSummaryView : null;
+  const said = Array.isArray(value.said) ? value.said.filter((code): code is RecycleRestoreSaid => code === 'people-newer-decision') : [];
+  return { replaced, ...(said.length ? { said } : {}) };
+}
+const NOT_THERE ='回收站里没有这一项（可能已经找回或到期清理了）。';
 
 export interface RecycleHost {
   view(): RecycleBinView;
@@ -270,11 +278,12 @@ export interface RecycleHost {
   deleteListenNote(id: unknown): Promise<ListenTogetherView>;
   /**
    * I-144b: one single deletion (or clear) through the bin. `take` copies what is about to go (null: nothing to keep; the deletion runs as
-   * before and reports its own error); the entry is written; then `remove` deletes as before. When `remove` fails (or `removed` says it did
-   * not remove anything), the entry is taken out again. While the bin is not ready nothing is deleted.
+   * before and reports its own error); the entry is written; then `remove` deletes as before. When `remove` fails having removed nothing (a
+   * fresh `take` copies exactly what the entry holds), or `removed` says it did not remove anything, the entry is taken out again; when it
+   * fails part-way, the entry stays (T-615 I2: it is the only copy of what did go). While the bin is not ready nothing is deleted.
    */
   recycled<T>(take: () => Promise<ItemTake | null> | ItemTake | null, remove: () => Promise<T> | T, removed?: (result: T) => boolean, entered?: (entry: RecycleSummaryView) => void): Promise<T>;
-  restore(entryId: unknown): Promise<{ restored: RecycleSummaryView; failed: string[]; replaced: RecycleSummaryView | null }>;
+  restore(entryId: unknown): Promise<{ restored: RecycleSummaryView; failed: string[]; replaced: RecycleSummaryView | null; said?: RecycleRestoreSaid[] }>;
   deleteForGood(entryId: unknown): Promise<void>;
   setDays(days: unknown): Promise<number>;
 }
@@ -316,8 +325,10 @@ export function createRecycleHost(deps: RecycleHostDeps): RecycleHost {
         if (!part || !note) throw new Error('这条笔记不存在或已经删除。');
         if (!stores.bin.ready) throw new Error('回收站还没准备好，这条笔记没有删，稍后再试。');
         const keyword = await stores.keywords?.entry(scope.characterId, note.recordId).catch(() => null) ?? null;
+        // L-01 #3: the merged names only this note wrote (the prune after it clears them); notes that cannot be told are not pruned either.
+        const peopleJoined = await notes.people?.joinedClearedWith(scope.characterId, [note.recordId]).catch(() => []) ?? [];
         const entry = await stores.bin.put({ characterId: scope.characterId, characterName: deps.characterName(scope.characterId), part: 'memory-note', count: 1,
-          label: `${day(note.segmentAt)}那段聊天的笔记` }, { kind: 'memory-note', providerScope: scope.providerScope, part, keyword });
+          label: `${day(note.segmentAt)}那段聊天的笔记` }, { kind: 'memory-note', providerScope: scope.providerScope, part, keyword, ...(peopleJoined.length ? { peopleJoined } : {}) });
         try { const state = await notes.deleteNote(recordId); told('memory-note', scope.characterId); return state; }
         catch (error) { await stores.bin.discard(entry.id).catch(() => {}); throw error; }
       });
@@ -365,7 +376,12 @@ export function createRecycleHost(deps: RecycleHostDeps): RecycleHost {
         ...(item.itemAt !== undefined ? { itemAt: item.itemAt } : {}) }, item.data);
       let result: T;
       try { result = await remove(); }
-      catch (error) { await stores.bin.discard(entry.id).catch(() => {}); throw error; }
+      catch (error) {
+        // T-615 I2: taken out again only when nothing went (a fresh copy is exactly the kept one); otherwise it is now the only copy of what did go.
+        if (await nothingWent(async () => (await take())?.data ?? null, item.data)) await stores.bin.discard(entry.id).catch(() => {});
+        else told(item.kind, item.characterId);
+        throw error;
+      }
       if (removed && !removed(result)) await stores.bin.discard(entry.id).catch(() => {});
       else { told(item.kind, item.characterId); try { entered?.(entry); } catch { /* status only */ } }
       return result;
@@ -376,13 +392,13 @@ export function createRecycleHost(deps: RecycleHostDeps): RecycleHost {
       const summary = typeof entryId === 'string' ? b.summaries().find(item => item.id === entryId.toLowerCase()) : undefined;
       if (!summary) throw new Error(NOT_THERE);
       if (summary.part === 'chat' || summary.part === 'profile') {
-        await deps.restoreMemoryPart(summary.id);
+        const outcome = await deps.restoreMemoryPart(summary.id);
         told(summary.part, summary.characterId);
-        return { restored: summary, failed: [], replaced: null };
+        return { restored: summary, failed: [], ...memoryPartTold(outcome) }; // L-01 #4: the newer profile it swapped into the bin reaches the window too
       }
       return deps.change(summary.part, summary.characterId, async () => {
         const stores = deps.stores();
-        let outcome: { restored: RecycleSummaryView; failed: string[]; replaced: RecycleSummaryView | null };
+        let outcome: { restored: RecycleSummaryView; failed: string[]; replaced: RecycleSummaryView | null; said?: RecycleRestoreSaid[] };
         if (summary.part === 'character') {
           const result: CharacterRestoreOutcome = await restoreCharacterEntry(summary.id, characterPorts());
           outcome = { restored: result.restored, failed: result.failed, replaced: result.replaced };
@@ -391,10 +407,11 @@ export function createRecycleHost(deps: RecycleHostDeps): RecycleHost {
           const value = data as Record<string, unknown> | null;
           if (!value || value.kind !== summary.part || !isItemKind(summary.part)) throw new Error('回收站里这一项的数据不完整，原文件已保留。');
           // I-144b: what was put there meanwhile goes into a new entry of the same owner first (the restorer says when).
-          const replaced = await ITEM_RESTORERS[summary.part](summary, value, { stores, keep: item => stores.bin.put({ characterId: item.characterId,
+          const said: RecycleRestoreSaid[] = [];
+          const replaced = await ITEM_RESTORERS[summary.part](summary, value, { stores, say: code => { if (!said.includes(code)) said.push(code); }, discard: id => stores.bin.discard(id), keep: item => stores.bin.put({ characterId: item.characterId,
             characterName: summary.characterName, part: item.kind, count: item.count, label: item.label, ...(item.itemAt !== undefined ? { itemAt: item.itemAt } : {}) }, item.data) });
           await stores.bin.remove(summary.id);
-          outcome = { restored: summary, failed: [], replaced };
+          outcome = { restored: summary, failed: [], replaced, ...(said.length ? { said } : {}) };
         }
         told(summary.part, summary.characterId);
         return outcome;
@@ -423,7 +440,7 @@ export function registerRecycleIpc(host: (method: string, operation: (...args: a
   host('getRecycleBin', () => recycle()?.view() ?? empty);
   host('restoreRecycleEntry', async (id: unknown) => {
     const outcome = await get().restore(id);
-    return { view: get().view(), failed: outcome.failed.length > 0, replaced: !!outcome.replaced };
+    return { view: get().view(), failed: outcome.failed.length > 0, replaced: !!outcome.replaced, failedNames: recycleRowLabels(outcome.failed), said: outcome.said ?? [] }; // 2026-11-26: the names (data map labels) of what did not come back, and what the restore has to tell
   });
   host('deleteRecycleEntryForGood', async (id: unknown) => { await get().deleteForGood(id); return get().view(); });
   host('setRecycleBinDays', async (days: unknown) => { await get().setDays(days); return get().view(); });

@@ -1,6 +1,7 @@
 import { uiText, uiTemplate, currentUiLanguage } from '../foundation/ui-language';
 import type { MemoryConfig, MemoryEdit, MemoryListQuery, MemoryPage, MemoryReadQuery, MemoryRecordPage } from '../../shared/memory/memory';
 import { MEMORY_CATEGORIES } from '../../shared/memory/memory';
+import { messageStatusLine } from '../../shared/memory/message-status';
 import type { MemoryNoteState } from '../../shared/memory/memory-notes/interface';
 import { RecentlyDeleted, recycleKeepNote, type RecycleApi } from '../foundation/recently-deleted';
 import { TRANSIENT_SWITCH_DELAY_MS, TRANSIENT_SWITCH_RETRIES, isTransientSwitch } from '../foundation/transient-switch';
@@ -9,7 +10,10 @@ interface MemoryPanelActions {
   list(query: MemoryListQuery): Promise<MemoryPage>;
   read(id: string, query?: MemoryReadQuery): Promise<MemoryRecordPage>;
   edit(id: string, patch: MemoryEdit): Promise<void>;
-  remove(id: string): Promise<void>;
+  /** `herWriting` (2026-11-26): she has a look-back, a diary day or a note that may still mention the chat: the panel then says so once, after the deletion is done. */
+  remove(id: string): Promise<{ herWriting?: boolean } | void>;
+  /** Opens the page of her diary and look-backs; the words "那里" in that sentence lead there. Absent: they are plain text. */
+  openHerWriting?(): void;
   /** I-021: this memory's note (read only) and deleting just the note. Without them the panel shows no note section. */
   note?(id: string): Promise<MemoryNoteState>;
   removeNote?(id: string): Promise<MemoryNoteState>;
@@ -20,6 +24,8 @@ interface MemoryPanelActions {
   configure(value: unknown): Promise<void>;
   error(message: string): void;
 }
+/** The state of one stored message as a plain " · state" tail; a state the table does not know adds nothing. */
+const statusSuffix = (status: string): string => { const line = messageStatusLine(status); return line ? ` · ${uiText(line)}` : ''; };
 const make = <K extends keyof HTMLElementTagNameMap>(tag: K, text?: string) => {
   const node = document.createElement(tag);
   if (text !== undefined) node.textContent = text;
@@ -43,6 +49,8 @@ export class MemoryPanel {
   /** I-021: the open memory's note section, and the status it shows (re-drawn only when that changes). */
   private noteBox: HTMLElement | null = null;
   private recentlyDeleted: RecentlyDeleted | null = null;
+  /** 2026-11-26: the one sentence after a deletion (her look-backs and diary may still mention it); hidden until then, cleared by the next thing the user does. */
+  private readonly residue = make('p');
   constructor(private readonly container: HTMLElement, private readonly actions: MemoryPanelActions) {
     container.classList.add('memory-panel');
     const title = make('h2', uiText('聊天记忆'));
@@ -67,18 +75,28 @@ export class MemoryPanel {
     save.onclick = () => void this.run(async () => { await this.actions.configure(JSON.parse(this.configEditor.value)); await this.loadConfig(); await this.refresh(); });
     tuning.append(make('p', uiText('仅调整整理、加权与召回额度，不删除原文。自动召回最多 3 段、3000 字符。')), this.configEditor, save);
     const recycleBox = make('div');
-    container.append(title, hint, tools, this.list, paging, recycleBox, this.detail, tuning);
+    this.residue.className = 'hint memory-residue'; this.residue.hidden = true;
+    container.append(title, hint, tools, this.list, paging, this.residue, recycleBox, this.detail, tuning);
     const { recycle, currentCharacterId } = actions;
     if (recycle && currentCharacterId) {
       this.recentlyDeleted = new RecentlyDeleted(recycleBox, { api: recycle, kinds: ['chat', 'profile', 'memory-note', 'chat-record'], characterId: currentCharacterId,
         onRestored: () => { this.selected = ''; this.noteBox = null; this.detail.replaceChildren(); void this.refresh(); }, onError: message => actions.error(message) });
     } else recycleBox.hidden = true;
   }
+  /** 「她写过的回顾和日记里可能还提到这段，可以去那里删。」 Nothing of hers is deleted or marked; "那里" opens her diary and look-backs when the page can. */
+  private tellHerWriting(show: boolean): void {
+    this.residue.replaceChildren(); this.residue.hidden = !show;
+    if (!show) return;
+    const where = this.actions.openHerWriting;
+    const link = make(where ? 'button' : 'span', uiText('那里'));
+    if (where) { link.className = 'link'; (link as HTMLButtonElement).type = 'button'; link.onclick = () => where(); }
+    this.residue.append(make('span', uiText('她写过的回顾和日记里可能还提到这段，可以去')), link, make('span', uiText('删。')));
+  }
   private async run(operation: () => Promise<void>): Promise<void> { try { await operation(); } catch (error) { this.actions.error(String(error)); } }
   async init(): Promise<void> { await this.loadConfig(); await this.refresh(); await this.recentlyDeleted?.init(); }
   private async loadConfig(): Promise<void> { this.configEditor.value = JSON.stringify(await this.actions.config(), null, 2); }
   reset(): void {
-    this.generation++; this.listGeneration++; this.offset = 0; this.selected = ''; this.query.value = ''; this.noteBox = null;
+    this.generation++; this.listGeneration++; this.offset = 0; this.selected = ''; this.query.value = ''; this.noteBox = null; this.tellHerWriting(false);
     this.tag.replaceChildren(new Option(uiText('全部标签'), '')); this.status.textContent = '';
     this.detail.replaceChildren(); this.list.replaceChildren();
     void this.refresh(); void this.recentlyDeleted?.refresh();
@@ -116,7 +134,7 @@ export class MemoryPanel {
     if (generation === this.listGeneration && this.selected && this.noteBox) void this.loadNote(this.selected, this.noteBox, this.generation);
   }
   private async open(id: string): Promise<void> {
-    this.selected = id;
+    this.selected = id; this.tellHerWriting(false);
     const generation = ++this.generation;
     await this.run(async () => {
       const record = await this.actions.read(id);
@@ -133,7 +151,12 @@ export class MemoryPanel {
       remove.onclick = () => {
         remove.textContent = uiText('确认删除这段原文');
         if (this.recentlyDeleted) { keep.textContent = recycleKeepNote(this.recentlyDeleted.days()); keep.hidden = false; }
-        remove.onclick = () => void this.run(async () => { await this.actions.remove(id); this.detail.replaceChildren(); this.selected = ''; this.noteBox = null; await this.refresh(); });
+        remove.onclick = () => void this.run(async () => {
+          const done = await this.actions.remove(id);
+          this.detail.replaceChildren(); this.selected = ''; this.noteBox = null;
+          this.tellHerWriting(!!done && done.herWriting === true); // after it is done, once: not another dialog
+          await this.refresh();
+        });
       };
       this.detail.append(title, tags, category, save, remove, keep);
       if (record.origin) this.detail.append(make('p', uiTemplate`伙伴主动发起 · ${record.origin.labels.join('、')} · 这是角色观察，不代表你作出的陈述或承诺。`));
@@ -202,7 +225,7 @@ export class MemoryPanel {
   private renderMessages(id: string, page: MemoryRecordPage, holder: HTMLElement, generation: number): void {
     for (const message of page.messages) {
       const box = make('article');
-      box.append(make('small', `${message.role === 'user' ? uiText('你') : uiText('伙伴')} · ${new Date(message.createdAt).toLocaleString(currentUiLanguage())} · ${message.status}`));
+      box.append(make('small', `${message.role === 'user' ? uiText('你') : uiText('伙伴')} · ${new Date(message.createdAt).toLocaleString(currentUiLanguage())}${statusSuffix(message.status)}`));
       const content = make('pre', message.content); content.className = 'memory-original'; box.append(content);
       if (message.nextTextOffset !== undefined) {
         const more = make('button', uiText('继续读取这条长消息')); more.type = 'button';

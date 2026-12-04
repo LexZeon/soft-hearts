@@ -1,12 +1,15 @@
 /** Unbound U1: what the companion shows now, as the Unbound window may see it (asset URLs only; AssetRef.path never leaves the host). */
 import { getMotionLayerAssets } from '../../shared/actions';
-import type { AppSettings } from '../../shared/foundation/settings';
+import type { AppSettings, HeadRhythmLevel } from '../../shared/foundation/settings';
+import { headRhythmOf } from '../foundation/head-rhythm';
 import type { ModelPhysicsSettings } from '../../shared/stage';
 import type { UnboundMotion } from '../../shared/unbound/scene';
 
-export interface UnboundSource { modelUrl: string | null; motion: UnboundMotion; breath: number; physics: ModelPhysicsSettings | null }
+export interface UnboundSource { modelUrl: string | null; motion: UnboundMotion; breath: number; physics: ModelPhysicsSettings | null;
+  /** I-269 「待着时头动得多少」, as in force; absent: off. */
+  headRhythm?: HeadRhythmLevel }
 
-export function unboundSource(settings: Pick<AppSettings, 'model' | 'motion' | 'motionLayers' | 'pet'>, physics: ModelPhysicsSettings | null | undefined): UnboundSource {
+export function unboundSource(settings: Pick<AppSettings, 'model' | 'motion' | 'motionLayers' | 'pet' | 'headRhythm'>, physics: ModelPhysicsSettings | null | undefined): UnboundSource {
   const layers = getMotionLayerAssets(settings);
   const breath = Number(settings.pet?.breath);
   return {
@@ -14,6 +17,7 @@ export function unboundSource(settings: Pick<AppSettings, 'model' | 'motion' | '
     motion: { pose: layers.pose?.url ?? null, gesture: layers.gesture?.url ?? null, expression: layers.expression?.url ?? null, legacy: !settings.motionLayers },
     breath: Number.isFinite(breath) ? Math.min(1, Math.max(0, breath)) : 0.5,
     physics: physics ?? null,
+    headRhythm: headRhythmOf(settings),
   };
 }
 

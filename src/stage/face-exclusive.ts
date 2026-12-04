@@ -75,6 +75,12 @@ export interface FaceRequest {
   /** The clip's length in seconds (its last key). */
   duration: number;
   tracks: readonly FaceTrackInput[];
+  /**
+   * Keys that write no morph: a clip's shape the model has no morph for, played by something else that only needs its value now
+   * (the soft layer's cheek puff, src/stage/deform/puff/). They take the scope, ease in and out and wait for speech exactly like a
+   * morph track, and `virtual(name)` says what the shape is this frame. A request may have only these.
+   */
+  virtual?: readonly { name: string; times: ArrayLike<number>; values: ArrayLike<number> }[];
   /** Seconds before the clip starts (a natural blink still closing). The lease holds the scope from the request on. */
   delay?: number;
   /** Per-model calibration of a clip value for a morph (the model profile's scales); identity by default. */
@@ -111,6 +117,8 @@ interface Lease {
   targets: number[]; own: Set<number>; base: Float64Array; keeps: Map<number, readonly KeepPart[]>; touched: Set<number>;
   /** Round 2: the clip's summed peak, and the first and last time it is reached (P = 1 between). */
   progress: { peak: number; first: number; last: number };
+  /** The shapes of the request that write no morph (FaceRequest.virtual), by name. */
+  virtual: Map<string, Track>;
 }
 
 /**
@@ -145,6 +153,7 @@ export class FaceExclusive {
   private ownedNow: number[] | null = null;
   private tail: number[] | null = null;
   private now = 0;
+  private virtualNow: Record<string, number> = {};
   private ended: FaceExclusiveState['ended'] = null;
 
   constructor(private readonly mesh: FaceMesh) {
@@ -217,20 +226,32 @@ export class FaceExclusive {
     if (this.busy(input.scope)) return 'busy';
     const count = this.mesh.morphTargetInfluences?.length ?? 0;
     const tracks: Track[] = [], targets: number[] = [];
-    for (const track of input.tracks) {
-      if (!track || !Number.isInteger(track.index) || track.index < 0 || track.index >= count) continue;
+    const keys = (track: { times: ArrayLike<number>; values: ArrayLike<number> }): KeyframeInterpolant | null => {
       const n = Math.min(track.times?.length ?? 0, track.values?.length ?? 0);
-      if (n < 1) continue;
+      if (n < 1) return null;
       const times = new Float32Array(n), values = new Float32Array(n);
-      let previous = -Infinity, valid = true;
+      let previous = -Infinity;
       for (let k = 0; k < n; k++) {
         const time = Number(track.times[k]), value = Number(track.values[k]);
-        if (!Number.isFinite(time) || !Number.isFinite(value) || time < previous || time < 0 || time > input.duration + 0.05) { valid = false; break; }
+        if (!Number.isFinite(time) || !Number.isFinite(value) || time < previous || time < 0 || time > input.duration + 0.05) return null;
         times[k] = previous = time; values[k] = value;
       }
-      if (!valid) continue;
-      tracks.push({ index: track.index, slot: -1, interpolant: new KeyframeInterpolant(times, values, 1, new Float64Array(1)) });
+      return new KeyframeInterpolant(times, values, 1, new Float64Array(1));
+    };
+    for (const track of input.tracks) {
+      if (!track || !Number.isInteger(track.index) || track.index < 0 || track.index >= count) continue;
+      const interpolant = keys(track);
+      if (!interpolant) continue;
+      tracks.push({ index: track.index, slot: -1, interpolant });
       targets.push(track.index);
+    }
+    // Virtual shapes (no morph to write): they share the lease's clock and ease and count in how far the clip has arrived, but are in no group.
+    const virtual = new Map<string, Track>();
+    for (const shape of Array.isArray(input.virtual) ? input.virtual : []) {
+      const interpolant = shape && typeof shape.name === 'string' && shape.name ? keys(shape) : null;
+      if (!interpolant) continue;
+      const track: Track = { index: -1, slot: -1, interpolant };
+      virtual.set(shape.name, track); tracks.push(track);
     }
     if (!tracks.length) return 'empty';
     this.ids.add(input.id);
@@ -244,7 +265,7 @@ export class FaceExclusive {
       calibrate: typeof input.calibrate === 'function' ? input.calibrate : (_index, value) => value,
       clock: 0, releaseAt: null, reason: null, weight: 0, rate: 0,
       targets: own, own: new Set(own), base: new Float64Array(group.length), keeps: new Map(), touched: new Set(group),
-      progress: progressOf(tracks, input.duration) };
+      progress: progressOf(tracks, input.duration), virtual };
     this.leases[input.scope] = lease;
     // What shows now most likely needs keeping: read its partners from the geometry before the shape shows anything.
     const shown = this.mesh.morphTargetInfluences ?? [];
@@ -268,7 +289,7 @@ export class FaceExclusive {
   /** Nothing on screen to hand back (hidden window, model going away): every request ends now. */
   cut(reason: string): void {
     for (const scope of SCOPES) { const lease = this.leases[scope]; if (lease) this.end(lease, 'cut', reason); }
-    this.tail = null; this.ownedNow = null;
+    this.tail = null; this.ownedNow = null; this.virtualNow = {};
   }
 
   /** Seconds until the eyelid request (with a release in progress) is over; 0 when there is none. */
@@ -285,6 +306,7 @@ export class FaceExclusive {
    */
   frame(delta: number, live: { key: string; cancel?: Partial<Record<FaceScope, string | null>> }, influences: number[] | undefined,
     layers: { index: number; value: number }[]): void {
+    this.virtualNow = {};
     const dt = Number.isFinite(delta) && delta > 0 ? Math.min(delta, 0.1) : 0;
     this.now += dt;
     const owned = this.tail ? new Set(this.tail) : null;
@@ -312,6 +334,10 @@ export class FaceExclusive {
       lease.weight = weight;
       const seen: Set<number> = (any ??= new Set());
       for (const index of lease.touched) seen.add(index);
+      if (weight > 0) for (const [name, track] of lease.virtual) { // a shape with no morph: its value now, the lease's ease times the clip's key (nothing is written)
+        const value = weight * clamp01((track.interpolant.evaluate(Math.min(Math.max(t, 0), lease.duration)) as unknown as ArrayLike<number>)[0]);
+        this.virtualNow[name] = Math.max(this.virtualNow[name] ?? 0, value);
+      }
       if (!influences || weight <= 0) continue;
       this.sample(lease, Math.min(Math.max(t, 0), lease.duration));
       for (let k = 0; k < lease.group.length; k++) {
@@ -336,6 +362,8 @@ export class FaceExclusive {
 
   /** The morphs this module wrote or is handing back this frame (the display guard follows them); null when idle. */
   owned(): readonly number[] | null { return this.ownedNow; }
+  /** A virtual shape's value this frame (0..1; FaceRequest.virtual): the lease's ease times the clip's key, 0 when nothing plays it. */
+  virtual(name: string): number { return this.virtualNow[name] ?? 0; }
 
   getState(): FaceExclusiveState {
     const view = (lease: Lease | undefined): FaceLeaseState | null => {
@@ -344,7 +372,7 @@ export class FaceExclusive {
       const phase: FaceLeaseState['phase'] = t <= 0 ? 'waiting' : lease.releaseAt !== null ? 'releasing' : t < lease.timing.enter ? 'entering'
         : t > lease.duration - lease.timing.exit ? 'exiting' : 'playing';
       return { id: lease.id, phase, weight: lease.weight, rate: lease.rate, elapsedMs: Math.max(0, t) * 1_000, durationMs: lease.duration * 1_000,
-        delayMs: lease.delay * 1_000, group: lease.group.length, targets: lease.tracks.map(track => track.index), reason: lease.reason };
+        delayMs: lease.delay * 1_000, group: lease.group.length, targets: lease.tracks.map(track => track.index).filter(index => index >= 0), reason: lease.reason };
     };
     return { mouth: view(this.leases.mouth), eyelids: view(this.leases.eyelids), ended: this.ended };
   }

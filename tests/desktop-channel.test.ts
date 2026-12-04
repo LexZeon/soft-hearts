@@ -6,6 +6,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { resolveInstalledDesktopChannel } from '../electron/desktop-channel';
 
+import { EDITION } from '../shared/foundation/edition.mjs';
+const windowsOnly = { skip: process.platform !== 'win32' && 'Windows only: managed desktop channels resolve Windows installs and profiles (docs/PORTING.md 4.1)' };
+/** I-246 step 4: the product's names come from the edition file (scripts/dev/edition-literals.mjs). */
+const PRODUCT = EDITION.product;
 const hash = (bytes: string | Buffer) => createHash('sha256').update(bytes).digest('hex');
 async function fixture() {
   const temporary = await mkdtemp(path.join(os.tmpdir(), 'soft-native-channel-'));
@@ -16,7 +20,7 @@ async function fixture() {
   const install = async (channel: 'stable' | 'development', versionId: string) => {
     const versionRoot = path.join(root, 'release', channel, versionId), bundle = path.join(versionRoot, 'win-arm64-unpacked');
     await mkdir(path.join(bundle, 'resources'), { recursive: true });
-    const executable = path.join(bundle, 'soft hearts next.exe'), asar = path.join(bundle, 'resources', 'app.asar');
+    const executable = path.join(bundle, `${PRODUCT.name}.exe`), asar = path.join(bundle, 'resources', 'app.asar');
     await writeFile(executable, 'synthetic executable bytes, never run'); await writeFile(asar, 'synthetic raw archive bytes');
     const manifest = { version: 1, entryKind: 'native-product-v1', channel, versionId, platform: 'win32', arch: 'arm64',
       executable: path.relative(root, executable).replaceAll('\\', '/'), exeSha256: hash(await readFile(executable)), asarSha256: hash(await readFile(asar)) };
@@ -30,7 +34,7 @@ async function fixture() {
   } };
 }
 
-test('installed channels select their own immutable version and distinct physical profiles before any app lock', async () => {
+test('installed channels select their own immutable version and distinct physical profiles before any app lock', windowsOnly, async () => {
   const f = await fixture();
   try {
     const stable = await f.install('stable', 'a'.repeat(64)), dev = await f.install('development', 'b'.repeat(64));
@@ -47,7 +51,7 @@ test('installed channels select their own immutable version and distinct physica
   } finally { await f.close(); }
 });
 
-test('missing or overlapping channel profiles and foreign explicit profiles fail closed', async () => {
+test('missing or overlapping channel profiles and foreign explicit profiles fail closed', windowsOnly, async () => {
   const f = await fixture();
   try {
     const dev = await f.install('development', 'b'.repeat(64));
@@ -60,7 +64,7 @@ test('missing or overlapping channel profiles and foreign explicit profiles fail
   } finally { await f.close(); }
 });
 
-test('the channel is bound to its exact executable, raw archive and matching supplied markers', async () => {
+test('the channel is bound to its exact executable, raw archive and matching supplied markers', windowsOnly, async () => {
   const f = await fixture();
   try {
     const stable = await f.install('stable', 'a'.repeat(64)); let rawReads = 0;
@@ -75,7 +79,7 @@ test('the channel is bound to its exact executable, raw archive and matching sup
   } finally { await f.close(); }
 });
 
-test('a foreign manifest target and an explicit wrong channel cannot redirect product startup', async () => {
+test('a foreign manifest target and an explicit wrong channel cannot redirect product startup', windowsOnly, async () => {
   const f = await fixture();
   try {
     const stable = await f.install('stable', 'a'.repeat(64));
@@ -85,7 +89,7 @@ test('a foreign manifest target and an explicit wrong channel cannot redirect pr
   } finally { await f.close(); }
 });
 
-test('a managed install of the Codex executable name or a profile reference to the Codex profile is refused', async () => {
+test('a managed install of the Codex executable name or a profile reference to the Codex profile is refused', windowsOnly, async () => {
   const f = await fixture();
   try {
     const stable = await f.install('stable', 'a'.repeat(64));
@@ -102,14 +106,14 @@ test('a managed install of the Codex executable name or a profile reference to t
 });
 
 test('unmanaged portable launches preserve the original path; requested managed channels require a managed product', () => {
-  const input = { executable: path.resolve('portable/soft hearts next.exe'), packaged: true, platform: 'win32', defaultProfile: path.resolve('default') };
+  const input = { executable: path.resolve(`portable/${PRODUCT.name}.exe`), packaged: true, platform: 'win32', defaultProfile: path.resolve('default') };
   assert.equal(resolveInstalledDesktopChannel(input), null);
   assert.throws(() => resolveInstalledDesktopChannel({ ...input, requestedChannel: 'stable' }), /outside an immutable/);
   assert.equal(resolveInstalledDesktopChannel({ ...input, platform: 'darwin' }), null);
   assert.throws(() => resolveInstalledDesktopChannel({ ...input, packaged: false, requestedChannel: 'development' }), /installed Windows/);
 });
 
-test('a development install creates its own missing empty profile folder; stable still fails closed', async () => {
+test('a development install creates its own missing empty profile folder; stable still fails closed', windowsOnly, async () => {
   const f = await fixture();
   try {
     const dev = await f.install('development', 'b'.repeat(64)), stable = await f.install('stable', 'a'.repeat(64));
@@ -131,5 +135,32 @@ test('a development install creates its own missing empty profile folder; stable
     await rm(f.normal, { recursive: true });
     assert.throws(() => resolveInstalledDesktopChannel({ ...stable.input, requestedChannel: 'stable' }));
     assert.equal((await import('node:fs')).existsSync(f.normal), false);
+  } finally { await f.close(); }
+});
+
+// 2026-11-29 (I-260): the gem/open/deep development shortcuts exited at once on the owner's machine, because the stable
+// folder their deploy made existed only in the deploying shell's virtual AppData (ENOENT on %APPDATA%\soft-hearts-gem).
+test('a development install starts when the stable profile folder was never made, and still keeps the two apart', windowsOnly, async () => {
+  const f = await fixture();
+  try {
+    const { existsSync, symlinkSync } = await import('node:fs');
+    const dev = await f.install('development', 'b'.repeat(64));
+    await rm(f.normal, { recursive: true }); await rm(f.development, { recursive: true });
+    const b = resolveInstalledDesktopChannel(dev.input)!;
+    assert.equal(b.profile, f.development);
+    assert.equal(existsSync(f.normal), false, 'a development launch never makes the stable folder');
+    // The stable place is still checked: a missing stable folder planned inside the development one overlaps.
+    const inside = path.join(f.development, 'stable-later');
+    await writeFile(path.join(f.root, 'release', 'desktop-profile.json'), JSON.stringify({ version: 1, directory: inside }));
+    assert.throws(() => resolveInstalledDesktopChannel(dev.input), /overlap/);
+    assert.equal(existsSync(inside), false);
+    // ... and a linked parent cannot hide that overlap.
+    const link = path.join(path.dirname(f.development), 'linked-parent');
+    symlinkSync(f.development, link, 'junction');
+    await writeFile(path.join(f.root, 'release', 'desktop-profile.json'), JSON.stringify({ version: 1, directory: path.join(link, 'stable-later') }));
+    assert.throws(() => resolveInstalledDesktopChannel(dev.input), /overlap/);
+    // The reference file itself is still required.
+    await rm(path.join(f.root, 'release', 'desktop-profile.json'));
+    assert.throws(() => resolveInstalledDesktopChannel(dev.input));
   } finally { await f.close(); }
 });

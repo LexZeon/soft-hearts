@@ -4,7 +4,7 @@ import { DEFAULT_TTS_CONFIG } from "../../shared/voice";
 import { validateTtsConfig } from "../voice";
 import { memoryScopeModel, validateUserProfileExpected } from '../../shared/memory';
 import { validPauseTalkCut, validSendWaits } from '../../shared/brain';
-import { proactiveTalk } from '../../shared/foundation/settings'; // the settings vocabulary (wiring rewrite step 1; was shared/behaviors/inner-rhythm/knobs)
+import { appearancePreference, headRhythmLevel, proactiveTalk } from '../../shared/foundation/settings'; // the settings vocabulary (wiring rewrite step 1; was shared/behaviors/inner-rhythm/knobs)
 import { crisisRegionPreference } from '../../shared/safety';
 import type {
   AppSettings,
@@ -178,6 +178,11 @@ export function validateSettings(
     experienceJournal: s.experienceJournal === true,
     // I-117 所在地区（求助信息用）: one of the known regions; 'auto', unknown or absent is left out (= guessed from the time zone).
     ...(crisisRegionPreference(s.crisisRegion) !== 'auto' ? { crisisRegion: crisisRegionPreference(s.crisisRegion) } : {}),
+    // I-264 外观: an older file has none (follows the system); anything unknown follows the system too. Always written, so a choice made while
+    // a save is on its way is kept (src/settings/settings-merge.ts goes by the keys the host answers with).
+    appearance: appearancePreference(s.appearance),
+    // I-269 「待着时头动得多少」: one of the four; anything else is "not chosen" (the channel's default). A save first goes through savedHeadRhythm (save-form.ts).
+    ...(headRhythmLevel(s.headRhythm) ? { headRhythm: headRhythmLevel(s.headRhythm)! } : {}),
   };
 }
 export function validateAssetBaseline(value: unknown): AssetSaveBaseline {

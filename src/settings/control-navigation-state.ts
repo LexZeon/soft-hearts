@@ -1,3 +1,5 @@
+import { EDITION, editionHas, type Edition, type LackableFeature } from "../../shared/foundation/edition.mjs";
+
 export type ControlPage = "chat" | "characters" | "appearance" | "memory" | "providers" | "agent" | "assistant" | "privacy";
 
 export const CONTROL_PAGE_TITLES: Readonly<Record<ControlPage, string>> = {
@@ -27,8 +29,15 @@ export interface ControlNavigationLocation {
 const leaf = (page: ControlPage, id: string, label: string, target: string): ControlNavigationLeaf => ({ page, id, label, target });
 const group = (id: string, label: string, children: readonly ControlNavigationNode[], glyph?: string): ControlNavigationGroup => ({ id, label, children, glyph });
 
+/** I-246 step 3: the pages that are a feature an edition can lack (shared/foundation/edition-features.mjs LACKABLE). */
+export const PAGE_NEEDS: Readonly<Partial<Record<ControlPage, LackableFeature>>> = Object.freeze({ agent: 'tasks', assistant: 'assistant' });
+/** The navigation as this edition has it: a page it lacks has no entry (the same tree when it lacks nothing). */
+export function navigationFor(tree: readonly ControlNavigationGroup[], edition: Edition = EDITION): readonly ControlNavigationGroup[] {
+  return tree.filter(node => { const feature = PAGE_NEEDS[node.id as ControlPage]; return !feature || editionHas(feature, edition); });
+}
+
 /** All entries refer to existing controls or stable sections, never application actions. */
-export const CONTROL_NAVIGATION: readonly ControlNavigationGroup[] = [
+export const CONTROL_NAVIGATION: readonly ControlNavigationGroup[] = navigationFor([
   group("chat", CONTROL_PAGE_TITLES.chat, [
     group("chat-session", "会话", [
       leaf("chat", "chat-messages", "当前消息", "messages"),
@@ -70,6 +79,11 @@ export const CONTROL_NAVIGATION: readonly ControlNavigationGroup[] = [
       leaf("appearance", "physics-chest", "胸部弹性", "physics-chest-enabled"),
       leaf("appearance", "physics-quality", "物理质量", "physics-quality"),
     ]),
+    group("appearance-soft", "软软的", [
+      leaf("appearance", "soft-layer", "软软的（脸颊、身体的软）", "soft-layer-setting"),
+      leaf("appearance", "soft-touch", "碰了才软", "soft-touch-gate"),
+      leaf("appearance", "head-rhythm", "待着时头动得多少", "head-rhythm-setting"),
+    ]),
     group("appearance-camera", "镜头", [
       leaf("appearance", "camera-edit", "调整模式入口", "camera-edit"),
       leaf("appearance", "camera-values", "角度、距离与中心", "camera-section"),
@@ -96,6 +110,10 @@ export const CONTROL_NAVIGATION: readonly ControlNavigationGroup[] = [
     // I-050: the folder she keeps her own things in (her letters, notes, little gifts).
     group("memory-her-folder-group", "她的文件夹", [
       leaf("memory", "memory-her-folder", "开关、文件夹和她最近做的事", "her-folder"),
+    ]),
+    // I-247 step 2: her own time (the quota, pause, what she may make, the list of what she made and what it cost).
+    group("memory-her-own-time-group", "她自己的时间", [
+      leaf("memory", "memory-her-own-time", "额度、暂停、范围和她做了什么", "her-own-time"),
     ]),
     // I-139: the one thing that moved her most (shown only while the relaxed prompts are on).
     group("memory-moving-group", "最打动她的一件事", [
@@ -149,9 +167,10 @@ export const CONTROL_NAVIGATION: readonly ControlNavigationGroup[] = [
     leaf("privacy", "privacy-face-check", "认出是不是你（Beta）", "face-check"),
     leaf("privacy", "privacy-pose-sensing", "本机姿态感知组件", "pose-sensing"),
     leaf("privacy", "privacy-ui-language", "界面语言", "interface-language"),
+    leaf("privacy", "privacy-theme", "外观（深色 / 浅色）", "theme-setting"), // I-264 A 「外观」
     leaf("privacy", "privacy-agent-channel", "Claude 内部通道", "agent-channel"),
     leaf("privacy", "privacy-proactive-talk", "她主动找你说话", "proactive-talk-section"),
-    leaf("privacy", "privacy-channel-gates", "还在试用的功能（让她出来、碰了才软）", "channel-gates"),
+    leaf("privacy", "privacy-channel-gates", "还在试用的功能（让她出来、三人同框）", "channel-gates"),
     leaf("privacy", "privacy-feed", "喂食认图", "feed-recognition"),
     leaf("privacy", "privacy-crisis-region", "所在地区（求助信息用）", "crisis-region-section"),
     leaf("privacy", "privacy-user-activity", "知道你是不是在忙", "user-activity"),
@@ -161,7 +180,7 @@ export const CONTROL_NAVIGATION: readonly ControlNavigationGroup[] = [
     leaf("privacy", "privacy-data", "数据、恢复与退出入口", "privacy-data"),
     leaf("privacy", "privacy-developer", "开发者模式入口", "privacy-developer"),
   ], "shield"),
-];
+]);
 
 export function isNavigationGroup(node: ControlNavigationNode): node is ControlNavigationGroup {
   return "children" in node;

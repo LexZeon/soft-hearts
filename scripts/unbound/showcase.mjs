@@ -13,6 +13,7 @@ import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { clearBuildDir, markBuildDir } from '../lib/safe-build-dir.mjs';
 
 const arg = (name, fallback = null) => { const i = process.argv.indexOf(`--${name}`); return i >= 0 ? process.argv[i + 1] : fallback; };
 // --root: the repository (for the bundled Gene and Electron) when this file runs from a copy (showcase-live.cmd's folder).
@@ -46,11 +47,12 @@ function killTree(child) {
 async function build(dir) {
   const { build: viteBuild } = await import('vite');
   const { build: esbuild } = await import('esbuild');
-  rmSync(dir, { recursive: true, force: true });
+  clearBuildDir(dir, { repoRoot: root }); // --out-build . used to be deleted as it was; now refused unless it is empty or a build output
   await viteBuild({ configFile: false, root, base: './', logLevel: 'warn',
     build: { outDir: dir, emptyOutDir: true, target: 'chrome130', chunkSizeWarningLimit: 4000, rollupOptions: { input: { showcase: path.join(root, 'src/unbound/showcase/index.html') } } } });
   await esbuild({ entryPoints: { 'showcase-preload': path.join(root, 'scripts/unbound/showcase-preload.ts'), main: path.join(root, 'scripts/unbound/showcase-main.ts') },
     outdir: dir, outExtension: { '.js': '.cjs' }, bundle: true, platform: 'node', target: 'node22', format: 'cjs', external: ['electron'], logLevel: 'error' });
+  markBuildDir(dir);
   // The bundled Gene travels with the build (CC BY 4.0, assets/bundled), so the prebuilt folder runs on its own.
   return dir;
 }

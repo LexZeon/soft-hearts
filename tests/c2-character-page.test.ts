@@ -21,8 +21,10 @@ import { BUNDLED_CHARACTER_MODEL, defaultCharacterMoodTemplate, type CharacterCa
 import { characterTagline, type CharacterRosterEntry, type CharacterRosterView } from '../shared/cards/character-roster';
 import { uniqueCharacterName } from '../shared/cards/character-model';
 import { registerUiMessages, setUiLanguage } from '../shared/foundation/ui-language';
+import { editionHas } from '../shared/foundation/edition.mjs';
 import { ENGLISH_CHARACTER_UI_COPY } from '../shared/foundation/ui-copy.character.en';
 import { CharacterPage, lastChatText, type CharacterPageApi } from '../src/cards/CharacterPage';
+import { skipUnlessEditionHas } from './helpers/edition-skips';
 
 async function withDirectory(run: (directory: string) => Promise<void>): Promise<void> {
   const directory = await mkdtemp(path.join(os.tmpdir(), 'soft-character-page-'));
@@ -387,7 +389,7 @@ test('the page in English shows no Chinese fixed text (names stay as written)', 
   } finally { setUiLanguage('zh-CN'); }
 }));
 
-test('I-071 v2 第三步: each card offers 「转成英文版 / 中文版」 by its language; a click opens the Claude 助手 and asks it, nothing else', async () => withDom(async () => {
+test('I-071 v2 第三步: each card offers 「转成英文版 / 中文版」 by its language; a click opens the Claude 助手 and asks it, nothing else', { skip: skipUnlessEditionHas('assistant') }, async () => withDom(async () => {
   const f = pageFixture({ assistantConvertCharacter: async id => { f.calls.push(['convert', id]); return null as never; },
     openControls: async page => { f.calls.push(['open', page]); } });
   f.setView({ entries: [

@@ -64,18 +64,32 @@ export function locate(text, m) {
   return best;
 }
 
+/**
+ * Write the original bytes back and read them again to check. Throws (and the caller keeps the pending copy) when the write fails
+ * or what is on disk is not the original: a file held by a sync client once stayed in the mutated state with no copy left.
+ */
+export function restoreBytes(abs, original, io = fs) {
+  io.writeFileSync(abs, original);
+  const back = io.readFileSync(abs);
+  if (!Buffer.from(back).equals(Buffer.from(original))) throw new Error('written back, but the bytes read again are not the original');
+}
+
+const restoreFailure = (file, pendingFile, error) => new Error(`!! 没能把 ${file} 恢复成原样（${error?.message ?? error}）。它现在可能还停在被改坏的状态；原文副本留在 ${pendingFile}，下次运行会先恢复。也可以 git diff 看一眼、git checkout -- ${file} 手动还原。`);
+
 const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (error) { return error?.code === 'EPERM'; } };
 
 /**
  * Put back the original bytes of a mutation that was interrupted. Returns { restored: path }, { active: pid } when another live
  * process is in the middle of a mutation (its file must not be touched), or null when nothing is pending.
  */
-export function recoverPending(root) {
+export function recoverPending(root, io = fs) {
   const file = path.join(root, PENDING);
   let pending;
-  try { pending = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return null; }
+  try { pending = JSON.parse(io.readFileSync(file, 'utf8')); } catch { return null; }
   if (pending.pid && pending.pid !== process.pid && alive(pending.pid)) return { active: pending.pid };
-  try { fs.writeFileSync(path.join(root, pending.file), Buffer.from(pending.base64, 'base64')); } finally { fs.rmSync(file, { force: true }); }
+  // The copy is deleted only after the write-back is read again and matches; on a failure it stays for the next run.
+  try { restoreBytes(path.join(root, pending.file), Buffer.from(pending.base64, 'base64'), io); } catch (error) { throw restoreFailure(pending.file, PENDING, error); }
+  io.rmSync(file, { force: true });
   return { restored: pending.file };
 }
 
@@ -83,7 +97,7 @@ export function recoverPending(root) {
  * Apply one mutation: remember the original bytes (pending file), write the mutated text.
  * Returns { ok: true, restore() } or { ok: false, reason } (STALE).
  */
-export function applyMutation(root, m) {
+export function applyMutation(root, m, io = fs) {
   const abs = path.join(root, m.file);
   let original;
   try { original = fs.readFileSync(abs); } catch { return { ok: false, reason: `文件不存在：${m.file}` }; }
@@ -96,7 +110,13 @@ export function applyMutation(root, m) {
   fs.mkdirSync(path.dirname(pendingFile), { recursive: true });
   fs.writeFileSync(pendingFile, JSON.stringify({ pid: process.pid, file: norm(m.file), base64: original.toString('base64') }));
   fs.writeFileSync(abs, mutated, 'utf8');
-  return { ok: true, restore() { fs.writeFileSync(abs, original); fs.rmSync(pendingFile, { force: true }); } };
+  return {
+    ok: true,
+    restore() {
+      try { restoreBytes(abs, original, io); } catch (error) { throw restoreFailure(m.file, PENDING, error); }
+      io.rmSync(pendingFile, { force: true });
+    },
+  };
 }
 
 function runnerArgs(root, file) {
@@ -177,7 +197,10 @@ function parseArgs(argv) {
 
 export async function main(argv, root = ROOT) {
   const args = parseArgs(argv);
-  const pending = args.list ? null : recoverPending(root);
+  let pending = null;
+  if (!args.list) {
+    try { pending = recoverPending(root); } catch (error) { console.error(error.message); return 4; }
+  }
   if (pending?.active) { console.error(`另一个变异检查（pid ${pending.active}）正在改文件，等它跑完再用（--list 不受影响）`); return 3; }
   if (pending?.restored) console.log(`上次没跑完，已先把 ${pending.restored} 恢复成原样`);
   const parts = args.part ? args.part.split(',') : args.ids || args.check || args.list || args.all ? listFiles(root) : null;
@@ -211,7 +234,9 @@ export async function main(argv, root = ROOT) {
       bad.push(`STALE ${m.id}：${reason}`); console.log(`STALE    ${m.id}  ${reason}`);
       continue;
     }
-    const r = await runMutation(root, m, args.timeout);
+    let r;
+    // A failed restore stops the whole run at once: running more mutations on a file in an unknown state would only make it worse.
+    try { r = await runMutation(root, m, args.timeout); } catch (error) { console.error(error.message); return 4; }
     // knownGap: a gap found and written down on purpose (no test notices it yet). Still survived: listed, does not fail the run.
     // Caught now: the list is out of date, remove the field (fails the run so it does not stay forever).
     if (m.knownGap && r.status === 'SURVIVED') r.status = 'KNOWN';

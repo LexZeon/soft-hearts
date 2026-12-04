@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { navigateControlPage } from './lib/control-navigation.mjs';
+import { navigateControlPage, openChatPanel } from './lib/control-navigation.mjs';
 import { createClaudeFixture } from './lib/claude-smoke-fixture.mjs';
 import { lstat, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -400,6 +400,7 @@ try {
   const watched = new WeakSet(), watch = page => { if (watched.has(page)) return; watched.add(page); page.on('pageerror', error => errors.push(safe(error.message))); page.on('console', message => { if (message.type() === 'error' && !message.text().includes('ERR_ABORTED')) errors.push(safe(message.text())); }); };
   app.on('window', watch);
   await wait(async () => { for (const page of app.windows()) { watch(page); const url = new URL(page.url()); if (!url.pathname.endsWith('/index.html')) continue; if (url.searchParams.has('pet')) pet = page; else controls = page; } return !!controls && !!pet; }, 'both actual app renderers');
+  await openChatPanel(controls); // I-264: the control window opens on the home page
   for (const page of [controls, pet]) {
     page.setDefaultTimeout(20000); await page.waitForFunction(() => !!window.desktop?.getMood && !!document.querySelector('#stage canvas'));
     await page.evaluate(() => {

@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { BOARD_DEADLINE_GRACE_MS } from '../electron/brain/chat-slot/board';
 import assert from 'node:assert/strict';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
@@ -119,10 +120,19 @@ test('X2 persistent process: a busy server that answers is waited for, and a nor
   // 2.5 s of wall clock to start and answer its warm-up turn, which a loaded machine can miss before the busy turn even begins.
   const WINDOW = 2_500;
   const held: (() => void)[] = [];
+  // The board's own deadline (the window plus BOARD_DEADLINE_GRACE_MS) is held too and never fired: on a loaded machine its 3.5 s of wall
+  // clock ran out during the warm-up turn (a flake seen 2026-11-28 while two suites ran at once). This test is about the process's window.
+  const boardHeld: (() => void)[] = [];
   const timers = {
-    set: (callback: () => void, ms: number): unknown => { if (ms !== WINDOW) return setTimeout(callback, ms); held.push(callback); return { callback }; },
+    set: (callback: () => void, ms: number): unknown => {
+      if (ms === WINDOW + BOARD_DEADLINE_GRACE_MS) { boardHeld.push(callback); return { callback }; }
+      if (ms !== WINDOW) return setTimeout(callback, ms);
+      held.push(callback); return { callback };
+    },
     clear: (handle: unknown): void => {
-      if (handle && typeof handle === 'object' && 'callback' in handle) { const i = held.indexOf((handle as { callback: () => void }).callback); if (i >= 0) held.splice(i, 1); }
+      if (handle && typeof handle === 'object' && 'callback' in handle) {
+        for (const list of [held, boardHeld]) { const i = list.indexOf((handle as { callback: () => void }).callback); if (i >= 0) list.splice(i, 1); }
+      }
       else clearTimeout(handle as NodeJS.Timeout);
     },
   };

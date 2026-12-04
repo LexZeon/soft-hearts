@@ -17,13 +17,37 @@ import type { AgentChannelNotice, AgentChannelView } from '../shared/safety/agen
 import { FrameReader, clientProof, encodeFrame, nonce, serverProof } from '../scripts/agent-channel-wire.mjs';
 import { AppConnection, createMcpServer, readCredentials } from '../scripts/soft-hearts-mcp.mjs';
 
+import { EDITION } from '../shared/foundation/edition.mjs';
+import { skipUnlessClaudeEdition } from './helpers/edition-skips';
+/** I-246 step 4: the product's names come from the edition file (scripts/dev/edition-literals.mjs). */
+const PRODUCT = EDITION.product;
 const posix = process.platform !== 'win32';
 const shimPath = fileURLToPath(new URL('../scripts/soft-hearts-mcp.mjs', import.meta.url));
+
+/**
+ * Cleanups run last-registered-first. node:test runs t.after hooks first-registered-first, so the profile folder (made first) was
+ * removed while the host and the shim still used it: the ENOTEMPTY and the occasional long hang seen in full runs.
+ * Now the host is disposed and the shim has exited before the folder goes.
+ */
+const cleanups = new WeakMap<test.TestContext, Array<() => unknown>>();
+function cleanup(t: test.TestContext, run: () => unknown): void {
+  let list = cleanups.get(t);
+  if (!list) {
+    const own: Array<() => unknown> = list = [];
+    cleanups.set(t, own);
+    t.after(async () => {
+      let first: unknown = null;
+      for (const step of own.reverse()) { try { await step(); } catch (error) { first ??= error; } }
+      if (first) throw first;
+    });
+  }
+  list.push(run);
+}
 
 async function profile(t: test.TestContext): Promise<string> {
   // Short base: a Unix socket path must stay under ~100 bytes.
   const directory = await mkdtemp(path.join(posix ? '/tmp' : tmpdir(), 'sh-agent-'));
-  t.after(() => rm(directory, { recursive: true, force: true }));
+  cleanup(t, () => rm(directory, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 }));
   return directory;
 }
 
@@ -72,7 +96,7 @@ function rawClient(endpoint: string) {
   return { socket, frames, next, isClosed: () => closed, write: (value: string) => socket.write(value) };
 }
 
-test('with 三方互通 off, the channel is off by default: no token file, nothing listening, and the shim says how to turn it on', async t => {
+test('with 三方互通 off, the channel is off by default: no token file, nothing listening, and the shim says how to turn it on', { skip: skipUnlessClaudeEdition() }, async t => {
   const directory = await profile(t);
   const f = hostFixture(directory);
   const view = await f.host.init();
@@ -90,7 +114,7 @@ test('with 三方互通 off, the channel is off by default: no token file, nothi
 test('socket round trip: enable, authenticate, list, call each tier through the real shim connection, then disable', async t => {
   const directory = await profile(t);
   const f = hostFixture(directory, { allow: true });
-  t.after(() => f.host.dispose());
+  cleanup(t, () => f.host.dispose());
   const view = await f.host.setEnabled(true);
   assert.equal(view.enabled, true); assert.equal(view.listening, true); assert.ok(view.setup);
   const credentials = JSON.parse(await readFile(path.join(directory, AGENT_CREDENTIALS_FILE), 'utf8'));
@@ -99,10 +123,10 @@ test('socket round trip: enable, authenticate, list, call each tier through the 
     assert.equal((await stat(path.join(directory, AGENT_CREDENTIALS_FILE))).mode & 0o777, 0o600);
     assert.equal((await stat(path.dirname(credentials.endpoint))).mode & 0o777, 0o700);
     assert.equal((await stat(credentials.endpoint)).mode & 0o777, 0o600);
-  } else assert.match(credentials.endpoint, /^\\\\\.\\pipe\\soft-hearts-next-agent-[a-f0-9]{12}$/);
+  } else assert.match(credentials.endpoint, new RegExp(String.raw`^\\\\\.\\pipe\\${PRODUCT.packageName}-agent-[a-f0-9]{12}$`));
 
   const connection = new AppConnection({ profileDirectory: directory });
-  t.after(() => connection.close());
+  cleanup(t, () => connection.close());
   const listed = await connection.request({ t: 'list' });
   // The host adds its own two (I-014): undo_last_action and set_interconnect.
   assert.deepEqual(listed.result.tools.map((item: { name: string }) => item.name), ['get_status', 'show_pet', 'undo_last_action', 'voice_preview', 'set_interconnect'],
@@ -134,12 +158,12 @@ test('socket round trip: enable, authenticate, list, call each tier through the 
 test('the token is required: wrong proofs, skipped auth and a stale token are refused before any tool runs', async t => {
   const directory = await profile(t);
   const f = hostFixture(directory);
-  t.after(() => f.host.dispose());
+  cleanup(t, () => f.host.dispose());
   await f.host.setEnabled(true);
   const { endpoint, token } = JSON.parse(await readFile(path.join(directory, AGENT_CREDENTIALS_FILE), 'utf8'));
   const wrong = rawClient(endpoint);
   const hello = await wrong.next(1) as { t: string; app: string; nonce: string };
-  assert.equal(hello.t, 'hello'); assert.equal(hello.app, 'soft-hearts-next');
+  assert.equal(hello.t, 'hello'); assert.equal(hello.app, `${PRODUCT.channelServers.stable}`);
   const clientNonce = nonce();
   wrong.write(encodeFrame({ t: 'auth', nonce: clientNonce, proof: clientProof('0'.repeat(64), hello.nonce, clientNonce) }));
   assert.deepEqual(await wrong.next(2), { t: 'error', code: 'auth_failed' });
@@ -167,10 +191,10 @@ test('the shim refuses a server that cannot prove the token, before sending any 
   const impostor = new AgentChannelServer(endpoint, { token: () => 'f'.repeat(64), list: () => { requests.push('list'); return {}; },
     call: async () => { requests.push('call'); return { ok: true, result: null }; } });
   await impostor.start();
-  t.after(() => impostor.stop());
-  await writeFile(path.join(directory, AGENT_CREDENTIALS_FILE), JSON.stringify({ version: 1, edition: 'soft-hearts-next', endpoint, token: 'a'.repeat(64) }));
+  cleanup(t, () => impostor.stop());
+  await writeFile(path.join(directory, AGENT_CREDENTIALS_FILE), JSON.stringify({ version: 1, edition: `${PRODUCT.channelServers.stable}`, endpoint, token: 'a'.repeat(64) }));
   const connection = new AppConnection({ profileDirectory: directory, handshakeTimeoutMs: 1000 });
-  t.after(() => connection.close());
+  cleanup(t, () => connection.close());
   await assert.rejects(connection.request({ t: 'list' }), (error: any) => ['auth_failed', 'unavailable'].includes(error.code));
   assert.deepEqual(requests, []);
 });
@@ -178,7 +202,7 @@ test('the shim refuses a server that cannot prove the token, before sending any 
 test('limits: one request at a time per connection, a per-minute rate limit, and oversized frames close the connection', async t => {
   const directory = await profile(t);
   const f = hostFixture(directory, { limits: { ratePerMinute: 2 } });
-  t.after(() => f.host.dispose());
+  cleanup(t, () => f.host.dispose());
   await f.host.setEnabled(true);
   const { endpoint, token } = JSON.parse(await readFile(path.join(directory, AGENT_CREDENTIALS_FILE), 'utf8'));
   const client = rawClient(endpoint);
@@ -205,10 +229,10 @@ test('limits: one request at a time per connection, a per-minute rate limit, and
 test('a confirm request that nobody answers is denied after the timeout', async t => {
   const directory = await profile(t);
   const f = hostFixture(directory, { allow: 'never' });
-  t.after(() => f.host.dispose());
+  cleanup(t, () => f.host.dispose());
   await f.host.setEnabled(true);
   const connection = new AppConnection({ profileDirectory: directory });
-  t.after(() => connection.close());
+  cleanup(t, () => connection.close());
   const result = await connection.request({ t: 'call', tool: 'voice_preview', args: {} });
   assert.equal(result.error?.code, 'confirm_timeout');
   assert.deepEqual(f.log, []);
@@ -217,7 +241,7 @@ test('a confirm request that nobody answers is denied after the timeout', async 
 test('MCP JSON-RPC: handshake, catalog listing, argument errors and forwarded results', async () => {
   const responses: any[] = [], frames: unknown[] = [];
   const server = createMcpServer({
-    catalog: { server: { name: 'soft-hearts-next', title: 'x' }, tools: [
+    catalog: { server: { name: `${PRODUCT.channelServers.stable}`, title: 'x' }, tools: [
       { name: 'get_status', title: '读取状态', tier: 'read', description: 'd', inputSchema: { type: 'object', properties: {}, additionalProperties: false } },
       { name: 'voice_preview', title: '试听', tier: 'confirm', description: 'd', inputSchema: { type: 'object', properties: {}, additionalProperties: false } }] },
     connection: { request: async (frame: any) => { frames.push(frame); return frame.tool === 'get_status' ? { ok: true, result: { a: 1 } } : { ok: false, error: { code: 'denied_by_user', message: '用户拒绝了这个请求。' } }; } },
@@ -246,7 +270,12 @@ test('MCP JSON-RPC: handshake, catalog listing, argument errors and forwarded re
 
 function runShim(t: test.TestContext, directory: string) {
   const child = spawn(process.execPath, [shimPath, '--profile', directory], { stdio: ['pipe', 'pipe', 'pipe'] });
-  t.after(() => { if (child.exitCode === null) child.kill(); });
+  cleanup(t, async () => {
+    if (child.exitCode !== null || child.signalCode !== null) return;
+    const exited = new Promise(resolve => child.once('exit', resolve));
+    child.kill();
+    await Promise.race([exited, new Promise(resolve => setTimeout(resolve, 5_000))]);
+  });
   const lines: any[] = [], waiters: Array<() => void> = [];
   let buffer = '';
   child.stdout.setEncoding('utf8');
@@ -265,18 +294,18 @@ function runShim(t: test.TestContext, directory: string) {
   return { child, send };
 }
 
-test('the stdio shim end to end: clear errors when the channel is off or the app is not running, real calls when it is on', async t => {
+test('the stdio shim end to end: clear errors when the channel is off or the app is not running, real calls when it is on', { skip: skipUnlessClaudeEdition() }, async t => {
   const directory = await profile(t);
   const shim = runShim(t, directory);
   const init = await shim.send({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'test', version: '0' } } });
-  assert.equal(init.result.serverInfo.name, 'soft-hearts-next');
+  assert.equal(init.result.serverInfo.name, `${PRODUCT.channelServers.stable}`);
   const listed = await shim.send({ jsonrpc: '2.0', id: 2, method: 'tools/list' });
   assert.ok(listed.result.tools.some((item: any) => item.name === 'get_status'));
   const off = await shim.send({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'get_status', arguments: {} } });
   assert.equal(off.result.isError, true); assert.match(off.result.content[0].text, /channel_off.*允许 Claude 通过内部通道操作/s);
 
   const f = hostFixture(directory);
-  t.after(() => f.host.dispose());
+  cleanup(t, () => f.host.dispose());
   await f.host.setEnabled(true);
   const on = await shim.send({ jsonrpc: '2.0', id: 4, method: 'tools/call', params: { name: 'get_status', arguments: {} } });
   assert.equal(on.result.isError, undefined); assert.deepEqual(JSON.parse(on.result.content[0].text), { app: 'fake' });

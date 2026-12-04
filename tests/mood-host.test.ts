@@ -332,7 +332,8 @@ test('background save errors are visible, preserve the last good file, and a suc
     const blocked = file + '.tmp';
     await mkdir(blocked);
     host.event({ type: 'chat', id: 'unsaved', delta: { O: 10 } });
-    await new Promise(resolve => setTimeout(resolve, 1_150));
+    // The save is debounced by 1 s; wait for the failed write to be published (a fixed 1.15 s missed it once under the full suite, 2026-11-26).
+    for (const started = Date.now(); !host.get().storageError && Date.now() - started < 10_000;) await new Promise(resolve => setTimeout(resolve, 50));
     assert.match(host.get().storageError ?? '', /仅保留在内存/);
     assert.ok(updates.some(view => !!view.storageError));
     assert.equal(await readFile(file, 'utf8'), original);

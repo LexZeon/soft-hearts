@@ -23,7 +23,7 @@ export interface VoiceKeepHostPorts {
 }
 
 interface Saved { on: boolean; days: number }
-const NOT_HERE: VoiceKeepView = { available: false, on: false, days: VOICE_KEEP_DEFAULT_DAYS, sentences: 0, bytes: 0, capped: false, capBytes: VOICE_KEEP_SIZE_CAP_BYTES };
+export const NOT_HERE: VoiceKeepView = { available: false, on: false, days: VOICE_KEEP_DEFAULT_DAYS, sentences: 0, bytes: 0, capped: false, capBytes: VOICE_KEEP_SIZE_CAP_BYTES };
 
 export class VoiceKeepHost {
   readonly store: VoiceKeepStore;

@@ -7,7 +7,7 @@ import { INSTRUCTION_WORDS, dayAccount, durationWords, noticedSpeakChance, notic
 import { HISTORY_TIMING, UnboundHistory, usableCondensed, type HistoryPorts, type NoticedJournalRow } from '../electron/unbound/history-host';
 import { NEUTRAL_MOOD } from '../shared/unbound/director';
 import { callsHer, wakeFilter } from '../electron/senses/voiceprint/gate';
-import { namePlace, parseNameCall } from '../electron/senses/voiceprint/name-call';
+import { NAME_CALL_MAX_CHARS, nameCallPrompt, namePlace, parseNameCall } from '../electron/senses/voiceprint/name-call';
 import { buildJournalEntry } from '../shared/memory/journal';
 
 /** Words that would make a fact line an instruction (the brief's list and a few more, as tests/perception-off-no-screen.test.ts scans). */
@@ -146,4 +146,23 @@ test('her name: alone or at a clause start is a call; in the middle, a sure faci
   assert.equal(called, 0);
   assert.equal(await wakeFilter(ports, 'controls' as never, '小芙，在吗'), true);
   assert.equal(called, 1);
+});
+
+// 2026-11-26 sweep (a whole-repository review by another model family, lead #22; docs/claude/2026-11-26-sweep-safety-privacy.md): only
+// Chinese stops and !? split sentences, so a line with English full stops went to haiku whole, with whatever else was said in it.
+test('sweep #22: English full stops split sentences too, and what goes to haiku is that one sentence, bounded in length', async () => {
+  const asked: string[] = [];
+  const ports = { facingSure: () => false, askCalling: async (_name: string, sentence: string) => { asked.push(sentence); return false; } };
+  await callsHer(ports, 'My PIN is 4821. I spoke to Alice yesterday. Bye.', 'Alice');
+  assert.deepEqual(asked, ['I spoke to Alice yesterday'], 'the PIN sentence never goes');
+  assert.equal(namePlace('密码是4821.今天小芙特别乖.然后呢', '小芙')?.sentence, '今天小芙特别乖', 'a half-width stop after Chinese splits too');
+  assert.equal(namePlace('这个卖3.5元，小芙你看', '小芙')?.sentence, '这个卖3.5元，小芙你看', 'a decimal point is not a stop');
+  assert.equal(namePlace('Alice. Come here', 'Alice')?.place, 'alone');
+  assert.equal(namePlace('Hello; Alice, look', 'Alice')?.place, 'start');
+  // A very long sentence: only a bounded piece around her name goes.
+  const long = `${'今天上班的时候领导一直在说话'.repeat(10)}小芙${'后来我们又去吃了饭聊了很多别的事情'.repeat(10)}`;
+  await callsHer(ports, long, '小芙');
+  const sent = asked.at(-1)!;
+  assert.ok(sent.length <= NAME_CALL_MAX_CHARS && sent.includes('小芙'), `${sent.length} chars`);
+  assert.ok(nameCallPrompt('小芙', long).length <= NAME_CALL_MAX_CHARS + 40, 'the prompt itself is bounded too');
 });

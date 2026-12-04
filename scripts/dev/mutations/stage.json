@@ -226,8 +226,8 @@
   "id": "E3-cues-while-dragging",
   "part": "stage",
   "file": "electron/wiring/stage-wiring.ts",
-  "find": "&& !!store.current.model && !petWindowDrag?.active; }",
-  "replace": "&& !!store.current.model; }",
+  "find": " && !petWindowDrag?.active)); }",
+  "replace": ")); }",
   "what": "拖动她时也弹单 emoji",
   "tests": [
    "tests/stage-gates.test.ts"
@@ -237,7 +237,7 @@
   "id": "E4-hide-cue-kept",
   "part": "stage",
   "file": "electron/wiring/stage-wiring.ts",
-  "find": "      pet.on('hide', () => singleEmojiCues?.invalidate());\n",
+  "find": "      pet.on('hide', () => singleEmojiCues?.invalidate('hidden'));\n",
   "replace": "",
   "what": "桌宠藏起来时不作废单 emoji",
   "tests": [
@@ -981,8 +981,8 @@
   "id": "J1-follow-bound",
   "part": "stage",
   "file": "src/stage/jelly/follow-through.ts",
-  "find": "const angle = this.gain * max * Math.tanh(length / max);",
-  "replace": "const angle = this.gain * length;",
+  "find": "const angle = this.gain * s.share * max * Math.tanh(length / max);",
+  "replace": "const angle = this.gain * s.share * length;",
   "what": "全身果冻第 2 层：跟随晃动的旋转不再有上限（软限幅去掉，大动作时可以甩出很大的角度）",
   "tests": [
    "tests/jelly-follow.test.ts"
@@ -1057,8 +1057,8 @@
  {
   "id": "J10-soft-off-restores-hook",
   "part": "stage",
-  "file": "src/stage/jelly/soft-shader.ts",
-  "find": "      if (entry.ownHook) target.onBeforeCompile = entry.onBeforeCompile; else delete target.onBeforeCompile;\n",
+  "file": "src/stage/deform/material-hook.ts",
+  "find": "    if (chain.ownHook) target.onBeforeCompile = chain.hook; else delete target.onBeforeCompile;",
   "replace": "",
   "what": "全身果冻第 3 层：关掉后材质的着色器钩子不还原（关着也不再和今天一样）",
   "tests": [
@@ -1867,6 +1867,17 @@
   ]
  },
  {
+  "id": "L02-1-model-profile-flush",
+  "part": "stage",
+  "file": "electron/stage/model-profile-store.ts",
+  "find": "        await flushFile(temporary); // L-02\n",
+  "replace": "",
+  "what": "L-02 #1：模型档案改名前不落盘",
+  "tests": [
+   "tests/l02-power-cut-flush.test.ts"
+  ]
+ },
+ {
   "id": "checkup-kept-not-rewritten",
   "part": "stage",
   "file": "src/stage/model-profile-save.ts",
@@ -1908,6 +1919,3449 @@
   "what": "角色页「这个模型能做什么」读不到体检时一直显示\"正在读取\"，不说为什么",
   "tests": [
    "tests/i024-capability-ui.test.ts"
+  ]
+ },
+ {
+  "id": "I259-1-sense-no-dot",
+  "part": "stage",
+  "file": "src/stage/window-controls/registry.ts",
+  "find": "const SENSE = { sensing: true, dot: true, keepIcon: true, stateFrom: 'aria-pressed' } as const;",
+  "replace": "const SENSE = { sensing: true, dot: false, keepIcon: true, stateFrom: 'aria-pressed' } as const;",
+  "what": "小窗：碰感知的开关（摄像头、屏幕、麦克风、一起看、一起听）登记时不带“开着”的小点（I-161）",
+  "tests": [
+   "tests/i259-window-registry.test.ts"
+  ]
+ },
+ {
+  "id": "I259-2-sense-no-small-icon",
+  "part": "stage",
+  "file": "src/stage/window-controls/registry.ts",
+  "find": "const SENSE = { sensing: true, dot: true, keepIcon: true, stateFrom: 'aria-pressed' } as const;",
+  "replace": "const SENSE = { sensing: true, dot: true, keepIcon: false, stateFrom: 'aria-pressed' } as const;",
+  "what": "小窗：开着的感知平时不再留小图标（I-161）",
+  "tests": [
+   "tests/i259-window-registry.test.ts"
+  ]
+ },
+ {
+  "id": "I259-3-sense-state-unread",
+  "part": "stage",
+  "file": "src/stage/window-controls/registry.ts",
+  "find": "const SENSE = { sensing: true, dot: true, keepIcon: true, stateFrom: 'aria-pressed' } as const;",
+  "replace": "const SENSE = { sensing: true, dot: true, keepIcon: true } as const;",
+  "what": "小窗：碰感知的开关没登记“开着从哪读”",
+  "tests": [
+   "tests/i259-window-registry.test.ts"
+  ]
+ },
+ {
+  "id": "I259-4-strip-drops-inside-more",
+  "part": "stage",
+  "file": "src/stage/window-controls/senses-strip.ts",
+  "find": "SENSING_CONTROLS.filter(entry => entry.keepIcon && states[entry.id] === true)",
+  "replace": "SENSING_CONTROLS.filter(entry => entry.keepIcon && entry.zone === 'senses' && states[entry.id] === true)",
+  "what": "小窗：收进“更多”里的麦克风开着时，平时不再留小图标",
+  "tests": [
+   "tests/i259-window-sense-strip.test.ts",
+   "tests/i259-window-more-fold.test.ts"
+  ]
+ },
+ {
+  "id": "I259-5-more-no-live-dot",
+  "part": "stage",
+  "file": "src/stage/window-controls/senses-strip.ts",
+  "find": "return SENSING_CONTROLS.some(entry => entry.zone === 'more' && states[entry.id] === true);",
+  "replace": "return false;",
+  "what": "小窗：“更多”里有感知开着时，“更多”键不亮点",
+  "tests": [
+   "tests/i259-window-sense-strip.test.ts",
+   "tests/i259-window-more-fold.test.ts"
+  ]
+ },
+ {
+  "id": "I259-6-fold-keeps-panels",
+  "part": "stage",
+  "file": "src/stage/window-controls/fold-all.ts",
+  "find": "this.ports.closePanels(); this.ports.closeMore();",
+  "replace": "this.ports.closeMore();",
+  "what": "小窗：全部收起时，开着的面板（摄像头等）没一起收起",
+  "tests": [
+   "tests/i259-window-more-fold.test.ts"
+  ]
+ },
+ {
+  "id": "I259-7-click-her-passes-on",
+  "part": "stage",
+  "file": "src/stage/window-controls/fold-all.ts",
+  "find": "if (fold.clickedHer()) { event.stopImmediatePropagation(); event.preventDefault(); }",
+  "replace": "if (fold.clickedHer()) { /* the click goes on to her */ }",
+  "what": "小窗：收起后点她回来的那一下没被吞掉（变成碰她，违反 I-194）",
+  "tests": [
+   "tests/i259-window-more-fold.test.ts"
+  ]
+ },
+ {
+  "id": "I259-8-fold-leaves-dots",
+  "part": "stage",
+  "file": "src/stage/window-controls/window-controls.css",
+  "find": "body.ub-folded #ub-sense-dots, ",
+  "replace": "",
+  "what": "小窗：全部收起后感知的小图标没收起（用户说不留点）",
+  "tests": [
+   "tests/i259-window-more-fold.test.ts"
+  ]
+ },
+ {
+  "id": "I259-9-fold-leaves-more-panel",
+  "part": "stage",
+  "file": "src/stage/window-controls/window-controls.css",
+  "find": "body.ub-folded #ub-more-panel, ",
+  "replace": "",
+  "what": "小窗：全部收起后“更多”面板没收起",
+  "tests": [
+   "tests/i259-window-more-fold.test.ts"
+  ]
+ },
+ {
+  "id": "I259-10-esc-keeps-more",
+  "part": "stage",
+  "file": "src/stage/window-controls/more-menu.ts",
+  "find": "escape(): boolean { if (!this.openNow) return false; this.close(); return true; }",
+  "replace": "escape(): boolean { return false; }",
+  "what": "小窗：按 Esc 收不起“更多”面板",
+  "tests": [
+   "tests/i259-window-more-fold.test.ts"
+  ]
+ },
+ {
+  "id": "I259-11-dots-clickable",
+  "part": "stage",
+  "file": "src/stage/window-controls/window-controls.css",
+  "find": ".ub-sense-dots { position:absolute; top:9px; right:9px; z-index:27; display:flex; gap:3px; pointer-events:none; }",
+  "replace": ".ub-sense-dots { position:absolute; top:9px; right:9px; z-index:27; display:flex; gap:3px; pointer-events:auto; }",
+  "what": "小窗：平时的小图标能点到（点击穿透会被它挡住）",
+  "tests": [
+   "tests/i259-window-sense-strip.test.ts"
+  ]
+ },
+ {
+  "id": "I259-12-pill-unpainted",
+  "part": "stage",
+  "file": "src/stage/window-controls/window-controls.css",
+  "find": "background:var(--sh-overlay); box-shadow:var(--sh-shadow); backdrop-filter:blur(8px); opacity:var(--ub-fade); transition:opacity .18s; }",
+  "replace": "opacity:var(--ub-fade); transition:opacity .18s; }",
+  "what": "小窗：底栏的底不画出来，电话和说话框之间的缝成了会漏过去的洞（W1）",
+  "tests": [
+   "tests/i259-window-talk-bar.test.ts"
+  ]
+ },
+ {
+  "id": "I259-13-stop-needs-bar",
+  "part": "stage",
+  "file": "src/stage/window-controls/window-controls.css",
+  "find": "#stop-chat:not(.hidden) { opacity:1; pointer-events:auto;",
+  "replace": "#stop-chat:not(.hidden) { pointer-events:auto;",
+  "what": "小窗：她说话时停止键不自己出现（底栏没靠近时看不到）",
+  "tests": [
+   "tests/i259-window-talk-bar.test.ts"
+  ]
+ },
+ {
+  "id": "I259-14-english-lost",
+  "part": "stage",
+  "file": "src/stage/window-controls/texts.ts",
+  "find": "    '收起这排按钮': 'Hide these buttons',\n",
+  "replace": "",
+  "what": "小窗：新按钮（收起这排按钮）缺英文说明",
+  "tests": [
+   "tests/i259-window-registry.test.ts"
+  ]
+ },
+ {
+  "id": "I259-16-first-time-forgotten",
+  "part": "stage",
+  "file": "src/stage/window-controls/bottom-bar.ts",
+  "find": ": firstTime ? 'first' : 'base';",
+  "replace": ": 'base';",
+  "what": "小窗：第一次用时说话框里不写“在这里和她说话”",
+  "tests": [
+   "tests/i259-window-talk-bar.test.ts"
+  ]
+ },
+ {
+  "id": "I259-17-call-status-not-in-box",
+  "part": "stage",
+  "file": "src/stage/window-controls/bottom-bar.ts",
+  "find": "return phase === 'her' ? 'her' :",
+  "replace": "return phase === 'her' ? 'base' :",
+  "what": "小窗：她说话时，说话框占位里不显示通话状态",
+  "tests": [
+   "tests/i259-window-talk-bar.test.ts"
+  ]
+ },
+ {
+  "id": "I259-18-fold-list-forgets-panel",
+  "part": "stage",
+  "file": "src/stage/window-controls/fold-all.ts",
+  "find": "  '#ub-more-panel',\n",
+  "replace": "",
+  "what": "小窗：全部收起的名单漏了“更多”面板（改了名单没改样式，或反过来）",
+  "tests": [
+   "tests/i259-window-more-fold.test.ts"
+  ]
+ },
+ {
+  "id": "I259-20-esc-always-used",
+  "part": "stage",
+  "file": "src/stage/window-controls/panels.ts",
+  "find": "if (event.key !== 'Escape' || !shell.escape()) return false;",
+  "replace": "if (event.key !== 'Escape') return false; shell.escape();",
+  "what": "Esc 在没有面板开着时也被吃掉（别的东西收不到 Esc）",
+  "tests": [
+   "tests/i259-window-panels.test.ts"
+  ]
+ },
+ {
+  "id": "I259-21-two-panels-open",
+  "part": "stage",
+  "file": "src/stage/window-controls/panels.ts",
+  "find": "close: next.filter(key => key !== keep), fresh:",
+  "replace": "close: [], fresh:",
+  "what": "开新面板时不收旧面板（同时开着两个面板）",
+  "tests": [
+   "tests/i259-window-panels.test.ts"
+  ]
+ },
+ {
+  "id": "I259-22-camera-text-deleted",
+  "part": "stage",
+  "file": "src/stage/window-controls/panels.ts",
+  "find": "text.querySelector('small')?.classList.add('ub-long');",
+  "replace": "text.querySelector('small')?.remove();",
+  "what": "摄像头面板的长说明被删掉而不是折起来（隐私说明丢了）",
+  "tests": [
+   "tests/i259-window-panels.test.ts"
+  ]
+ },
+ {
+  "id": "I259-23-panel-too-tall",
+  "part": "stage",
+  "file": "src/stage/window-controls/window-panels.css",
+  "find": "width:auto; max-width:none; max-height:33.3vh; margin:0; box-sizing:border-box; overflow:auto; z-index:32;",
+  "replace": "width:auto; max-width:none; max-height:60vh; margin:0; box-sizing:border-box; overflow:auto; z-index:32;",
+  "what": "瘦身面板可以高过窗口的三分之一",
+  "tests": [
+   "tests/i259-window-panels.test.ts"
+  ]
+ },
+ {
+  "id": "I259-24-call-dot-twice",
+  "part": "stage",
+  "file": "src/stage/window-controls/window-controls.css",
+  "note1": "no-pet-ok: quotes the existing css class of the small window",
+  "find": "body.pet-mode .voice-call-dot { display:none !important; }",
+  "note2": "no-pet-ok: quotes the existing css class of the small window",
+  "replace": "body.pet-mode .voice-call-dot { display:block !important; }",
+  "what": "通话的绿点和右上的麦克风小图标同时显示（开着的感知出现两处）",
+  "tests": [
+   "tests/i259-window-one-place.test.ts"
+  ]
+ },
+ {
+  "id": "I259-25-narrow-folds-a-lit-sense",
+  "part": "stage",
+  "file": "src/stage/window-controls/narrow-fold.ts",
+  "find": "const order = [...keys].filter(key => !key.on).sort(",
+  "replace": "const order = [...keys].sort(",
+  "what": "窗口窄时开着的感知也被收进「更多」（开着的感知要永远看得见）",
+  "tests": [
+   "tests/i259-window-narrow.test.ts"
+  ]
+ },
+ {
+  "id": "I259-26-narrow-folds-important-first",
+  "part": "stage",
+  "file": "src/stage/window-controls/narrow-fold.ts",
+  "find": ".sort((a, b) => b.importance - a.importance);",
+  "replace": ".sort((a, b) => a.importance - b.importance);",
+  "what": "窗口窄时先收最重要的键（摄像头）而不是最不重要的",
+  "tests": [
+   "tests/i259-window-narrow.test.ts"
+  ]
+ },
+ {
+  "id": "I259-27-hint-fades-with-bar",
+  "part": "stage",
+  "file": "src/stage/window-controls/window-panels.css",
+  "find": "{ opacity:1 !important; pointer-events:auto !important; position:relative;",
+  "replace": "{ position:relative;",
+  "what": "通话提示又跟着说话栏一起淡出（看不见也点不到）",
+  "tests": [
+   "tests/i259-window-hint.test.ts"
+  ]
+ },
+ {
+  "id": "I259-28-icons-stay-over-strip",
+  "part": "stage",
+  "file": "src/stage/window-controls/window-controls.css",
+  "note1": "no-pet-ok: quotes the existing css class and element names of the small window",
+  "find": ".pet-toolbar.is-visible:not(.is-collapsed) ~ .ub-sense-dots { opacity:0; visibility:hidden; }",
+  "note2": "no-pet-ok: quotes the existing css class and element names of the small window",
+  "replace": ".pet-toolbar.is-visible:not(.is-collapsed) ~ .ub-sense-dots { opacity:1; }",
+  "what": "感知条出来时小图标不让开（开着的感知出现两处）",
+  "tests": [
+   "tests/i259-window-one-place.test.ts"
+  ]
+ },
+ {
+  "id": "I259-29-icons-hidden-when-strip-collapsed",
+  "part": "stage",
+  "file": "src/stage/window-controls/window-controls.css",
+  "note1": "no-pet-ok: quotes the existing css class and element names of the small window",
+  "find": ".pet-toolbar.is-collapsed ~ .ub-sense-dots { right:48px; }",
+  "note2": "no-pet-ok: quotes the existing css class and element names of the small window",
+  "replace": ".pet-toolbar.is-collapsed ~ .ub-sense-dots { opacity:0; }",
+  "what": "感知条折成「>」键时小图标也看不见（开着的感知哪里都看不到）",
+  "tests": [
+   "tests/i259-window-one-place.test.ts"
+  ]
+ },
+ {
+  "id": "I259-30-look-button-stray-row",
+  "part": "stage",
+  "file": "src/stage/window-controls/window-controls.css",
+  "note1": "no-pet-ok: quotes the existing css class and element names of the small window",
+  "find": ".pet-chat.ub-bar #pet-look-screen { grid-area:look; position:relative; margin:0 0 0 4px; }",
+  "note2": "no-pet-ok: quotes the existing css class and element names of the small window",
+  "replace": ".pet-chat.ub-bar #pet-look-screen { position:relative; margin:0 0 0 4px; }",
+  "what": "「给她看看屏幕」没有自己的格子，又掉进说话栏下面的一行把整条栏顶高",
+  "tests": [
+   "tests/i259-window-talk-bar.test.ts"
+  ]
+ },
+ {
+  "id": "I259-31-source-menu-covers-face",
+  "part": "stage",
+  "file": "src/stage/window-controls/window-panels.css",
+  "find": "top:auto !important; bottom:calc(var(--ub-panel-bottom) + var(--ub-hint-h, 0px)) !important;",
+  "replace": "bottom:calc(var(--ub-panel-bottom) + var(--ub-hint-h, 0px)) !important;",
+  "what": "选屏幕、窗口、麦克风的列表又挂在右上角盖住她的脸（它自己写的行内位置赢了）",
+  "tests": [
+   "tests/i259-window-panels.test.ts"
+  ]
+ },
+ {
+  "id": "I259-32-bar-never-folds",
+  "part": "stage",
+  "file": "src/stage/window-controls/narrow-fold.ts",
+  "find": "this.ports.after?.(); // round 3",
+  "replace": "// round 3",
+  "what": "窄窗口里说话栏不再折：「给她看看屏幕」等键占着地方，说话框被挤到没法写字",
+  "tests": [
+   "tests/i259-window-narrow-bar.test.ts"
+  ]
+ },
+ {
+  "id": "I259-33-talk-box-no-minimum",
+  "part": "stage",
+  "file": "src/stage/window-controls/window-panels.css",
+  "find": "grid-template-columns:auto minmax(76px, 1fr) auto auto auto;",
+  "replace": "grid-template-columns:auto minmax(0, 1fr) auto auto auto;",
+  "what": "说话框的最小宽度没了，别的键又能把它挤成一个字",
+  "tests": [
+   "tests/i259-window-narrow-bar.test.ts"
+  ]
+ },
+ {
+  "id": "I259-34-plan-ignores-minimum",
+  "part": "stage",
+  "file": "src/stage/window-controls/narrow-bar.ts",
+  "find": "if (talkWith(kept.length - folded.length, false) >= minTalk) break;",
+  "replace": "if (talkWith(kept.length - folded.length, false) >= 0) break;",
+  "what": "算说话栏时只要不超出就不折，说话框可以只剩几个像素",
+  "tests": [
+   "tests/i259-window-narrow-bar.test.ts"
+  ]
+ },
+ {
+  "id": "I259-35-fold-important-look-key-first",
+  "part": "stage",
+  "file": "src/stage/window-controls/narrow-bar.ts",
+  "find": "for (const key of [...kept].sort((a, b) => b.importance - a.importance)) {",
+  "replace": "for (const key of [...kept].sort((a, b) => a.importance - b.importance)) {",
+  "what": "说话栏先折更重要的「给她看看屏幕」，留下不常用的「让她看看我」",
+  "tests": [
+   "tests/i259-window-narrow-bar.test.ts"
+  ]
+ },
+ {
+  "id": "I259-36-phone-send-never-shrink",
+  "part": "stage",
+  "file": "src/stage/window-controls/narrow-bar.ts",
+  "find": "const compact = talkWith(left, false) < minTalk;",
+  "replace": "const compact = false;",
+  "what": "窗口窄到折完看看键还放不下时，电话和发送键不缩小，说话框被挤到不够宽",
+  "tests": [
+   "tests/i259-window-narrow-bar.test.ts"
+  ]
+ },
+ {
+  "id": "I259-37-folded-look-key-unlabeled",
+  "part": "stage",
+  "file": "src/stage/window-controls/narrow-bar.ts",
+  "find": "label.textContent = button.getAttribute('aria-label') || button.title; button.append(label);",
+  "replace": "label.textContent = ''; button.append(label);",
+  "what": "收进「更多」的看看键没有字，只剩一个认不出的图标",
+  "tests": [
+   "tests/i259-window-narrow-bar.test.ts"
+  ]
+ },
+ {
+  "id": "I259-38-level-and-hint-overlap",
+  "part": "stage",
+  "file": "src/stage/window-controls/window-panels.css",
+  "note1": "no-pet-ok: quotes the existing css class and element names of the small window",
+  "find": "body.pet-mode.ub-hint-busy .pet-chat.ub-bar>#pet-voice-state { display:none; }",
+  "note2": "no-pet-ok: quotes the existing css class and element names of the small window",
+  "replace": "body.pet-mode.ub-hint-busy .pet-chat.ub-bar>#pet-voice-state { display:block; }",
+  "what": "通话提示出现时音量那行不让位，两条叠在同一格里",
+  "tests": [
+   "tests/i259-window-hint-row.test.ts"
+  ]
+ },
+ {
+  "id": "I259-39-level-line-outranks-hint",
+  "part": "stage",
+  "file": "src/stage/window-controls/hint-above.ts",
+  "find": "return hintShown ? 'hint' : levelShown ? 'level' : null;",
+  "replace": "return levelShown ? 'level' : hintShown ? 'hint' : null;",
+  "what": "音量那行盖过了通话提示（要回答的问题被压住）",
+  "tests": [
+   "tests/i259-window-hint-row.test.ts"
+  ]
+ },
+ {
+  "id": "I259-40-tooltip-squeezed",
+  "part": "stage",
+  "file": "src/stage/window-controls/window-panels.css",
+  "note1": "no-pet-ok: quotes the existing css class and element names of the small window",
+  "find": "body.pet-mode .pet-tooltip { width:max-content;",
+  "note2": "no-pet-ok: quotes the existing css class and element names of the small window",
+  "replace": "body.pet-mode .pet-tooltip { width:auto;",
+  "what": "感知条的提示又被挤到贴着窗口边一字一行",
+  "tests": [
+   "tests/i259-window-narrow-bar.test.ts"
+  ]
+ },
+ {
+  "id": "I259-41-placeholder-cut-in-the-middle",
+  "part": "stage",
+  "file": "src/stage/window-controls/narrow-bar.ts",
+  "find": "return chain.find(text => textWidth(text, fontPx) <= room) ?? chain[chain.length - 1];",
+  "replace": "return chain[0];",
+  "what": "窄说话框里的提示词不换短的，被从中间截断",
+  "tests": [
+   "tests/i259-window-narrow-bar.test.ts"
+  ]
+ },
+ {
+  "id": "I264C-1-old-saved-off-wins",
+  "part": "stage",
+  "file": "src/wiring/window-controls-wiring.ts",
+  "find": "  const body = document.body;",
+  "replace": "  const body = document.body; if (windowUiStorage()?.getItem('soft-hearts.window-ui.v1')) return;",
+  "what": "小窗：页面存储里留着的老界面开关值又被读到，启动后窗口没装上新界面",
+  "tests": [
+   "tests/i259-window-switches.test.ts"
+  ]
+ },
+ {
+  "id": "I264A-7-sense-looks-like-selected",
+  "part": "stage",
+  "note1": "no-pet-ok: the file name of the existing stylesheet",
+  "file": "src/stage/pet.css",
+  "find": "[aria-pressed=\"true\"] { color:var(--sh-on-sense); background:var(--sh-sense); }",
+  "replace": "[aria-pressed=\"true\"] { color:var(--sh-on-accent); background:var(--sh-accent); }",
+  "what": "小窗：开着的感知和普通选中项一个颜色，看不出摄像头、麦克风、屏幕开着",
+  "tests": [
+   "tests/ui-theme.test.ts"
+  ]
+ },
+ {
+  "id": "I264A-8-strip-sense-looks-selected",
+  "part": "stage",
+  "file": "src/stage/window-controls/window-controls.css",
+  "find": ".ub-sense-bar>button[aria-pressed=\"true\"] { color:var(--sh-on-sense); background:var(--sh-sense); }",
+  "replace": ".ub-sense-bar>button[aria-pressed=\"true\"] { color:var(--sh-on-accent); background:var(--sh-accent); }",
+  "what": "小窗新界面：感知条里开着的感知变成强调色",
+  "tests": [
+   "tests/ui-theme.test.ts"
+  ]
+ },
+ {
+  "id": "EM1-rounding-loops",
+  "part": "stage",
+  "file": "electron/stage/single-emoji-window.ts",
+  "find": "const ROUNDING = 2;",
+  "replace": "const ROUNDING = 0;",
+  "what": "小窗贴着屏幕右边时，系统把位置取整，表情又永远显示不出来",
+  "tests": [
+   "tests/single-emoji-window.test.ts"
+  ]
+ },
+ {
+  "id": "EM2-anywhere-counts",
+  "part": "stage",
+  "file": "electron/stage/single-emoji-window.ts",
+  "find": "    if (!sameSpot(win.getBounds(), layout.bounds)) win.setBounds(layout.bounds);\n",
+  "replace": "",
+  "what": "表情窗口在别的位置时也照样显示",
+  "tests": [
+   "tests/single-emoji-window.test.ts"
+  ]
+ },
+ {
+  "id": "EM3-preview-says-shown-early",
+  "part": "stage",
+  "file": "electron/stage/single-emoji-window.ts",
+  "find": "    if (first) this.shown?.(cue.id, this.way);\n",
+  "replace": "",
+  "what": "真的显示了，预览却说没有显示",
+  "tests": [
+   "tests/single-emoji-window.test.ts"
+  ]
+ },
+ {
+  "id": "EM4-preview-waits-quiet",
+  "part": "stage",
+  "file": "electron/stage/single-emoji-cues.ts",
+  "find": "(!explicit && now - this.lastShownAt < (emojiDensity(settings.density)?.quietMs ?? Infinity))",
+  "replace": "(now - this.lastShownAt < (emojiDensity(settings.density)?.quietMs ?? Infinity))",
+  "what": "连着点两次预览，第二次又被拒绝",
+  "tests": [
+   "tests/single-emoji-both-places.test.ts"
+  ]
+ },
+ {
+  "id": "EM5-always-the-first",
+  "part": "stage",
+  "file": "electron/stage/single-emoji-cues.ts",
+  "find": "best && seen(best) <= seen(emoji) ? best : emoji",
+  "replace": "best ?? emoji",
+  "what": "同一种心情永远只出第一个表情",
+  "tests": [
+   "tests/single-emoji-both-places.test.ts"
+  ]
+ },
+ {
+  "id": "EM6-reply-lost",
+  "part": "stage",
+  "file": "electron/stage/single-emoji-cues.ts",
+  "find": "replyId: eventId.startsWith('reply-') ? eventId.slice('reply-'.length) : null",
+  "replace": "replyId: null",
+  "what": "多人同框时，别人的话的表情跑到第一位旁边",
+  "tests": [
+   "tests/single-emoji-both-places.test.ts"
+  ]
+ },
+ {
+  "id": "EM7-not-out",
+  "part": "stage",
+  "file": "electron/wiring/stage-wiring.ts",
+  "find": "        show: cue => out() ? emojiOut.show(cue) : singleEmojiWindow?.show(cue) ?? 'window',",
+  "replace": "        show: cue => singleEmojiWindow?.show(cue) ?? 'window',",
+  "what": "全屏里又一个表情都不显示",
+  "tests": [
+   "tests/stage-gates.test.ts"
+  ]
+ },
+ {
+  "id": "EM8-late-picture",
+  "part": "stage",
+  "file": "electron/stage/single-emoji-out.ts",
+  "find": "      if (this.cue !== cue) return; // taken back",
+  "replace": "      // taken back",
+  "what": "已经收回的表情，图片晚到了又冒出来",
+  "tests": [
+   "tests/single-emoji-both-places.test.ts"
+  ]
+ },
+ {
+  "id": "EM11-over-her-words",
+  "part": "stage",
+  "file": "shared/stage/emoji-place.ts",
+  "find": "const clear = (x: number, y: number, s: number) => !avoid.some(rect => meets({ x, y, width: s, height: s }, rect, CLEAR));",
+  "replace": "const clear = (x: number, y: number, s: number) => true;",
+  "what": "表情盖住她的气泡或输入的那句话",
+  "tests": [
+   "tests/single-emoji-both-places.test.ts"
+  ]
+ },
+ {
+  "id": "EM12-off-screen",
+  "part": "stage",
+  "file": "shared/stage/emoji-place.ts",
+  "find": "const inside = (x: number, y: number, s: number) => x >= area.x + EDGE && y >= area.y + EDGE && x + s <= area.x + area.width - EDGE && y + s <= area.y + area.height - EDGE;",
+  "replace": "const inside = (x: number, y: number, s: number) => true;",
+  "what": "表情跑到屏幕外面",
+  "tests": [
+   "tests/single-emoji-both-places.test.ts"
+  ]
+ },
+ {
+  "id": "EM16-one-size",
+  "part": "stage",
+  "file": "shared/stage/emoji-place.ts",
+  "find": "Math.round(head.r * EMOJI_SIZE.perRadius)));",
+  "replace": "80));",
+  "what": "表情不再按她的头缩放",
+  "tests": [
+   "tests/single-emoji-both-places.test.ts"
+  ]
+ },
+ {
+  "id": "EM17-over-her-head",
+  "part": "stage",
+  "file": "shared/stage/emoji-place.ts",
+  "find": "right = head.x + head.r + GAP",
+  "replace": "right = head.x",
+  "what": "表情盖在她脸上",
+  "tests": [
+   "tests/single-emoji-both-places.test.ts"
+  ]
+ },
+ {
+  "id": "EM18-lips-taken-for-head",
+  "part": "stage",
+  "file": "shared/stage/emoji-place.ts",
+  "find": "y: lips.y - height * 0.065",
+  "replace": "y: lips.y",
+  "what": "小窗把嘴的位置当成头的中间，表情偏低",
+  "tests": [
+   "tests/single-emoji-both-places.test.ts"
+  ]
+ },
+ {
+  "id": "EM19-beside-the-window-only",
+  "part": "stage",
+  "file": "electron/stage/single-emoji-layout.ts",
+  "find": "  const inSight = head ? placeEmoji(head, area, exclusions, kept?.slot, soft) : null;",
+  "replace": "  const inSight = null as ReturnType<typeof placeEmoji>;",
+  "what": "小窗的表情又回到窗口外面、离她的头很远",
+  "tests": [
+   "tests/single-emoji-both-places.test.ts"
+  ]
+ },
+ {
+  "id": "EM20-follows-every-breath",
+  "part": "stage",
+  "file": "electron/stage/single-emoji-layout.ts",
+  "find": "&& (spot.place.startsWith('over:') || !onHead(was, head)) && !exclusions.some(rect => overlaps(was, rect))) return kept;",
+  "replace": "&& false) return kept;",
+  "what": "小窗的表情跟着每次呼吸搬动（闪）",
+  "tests": [
+   "tests/single-emoji-window.test.ts"
+  ]
+ },
+ {
+  "id": "EM21-kept-over-her-head",
+  "part": "stage",
+  "file": "electron/stage/single-emoji-layout.ts",
+  "find": "&& (spot.place.startsWith('over:') || !onHead(was, head)) && !exclusions",
+  "replace": "&& !exclusions",
+  "what": "她的头转过来，表情还留在原处盖着她",
+  "tests": [
+   "tests/single-emoji-both-places.test.ts"
+  ]
+ },
+ {
+  "id": "EM22-tells-more-than-the-point",
+  "part": "stage",
+  "file": "src/stage/head-teller.ts",
+  "find": "const next: HeadPoint = { x, y, visible, ...(radius === undefined ? {} : { radius }) };",
+  "replace": "const next: HeadPoint = { ...point, x, y, visible, ...(radius === undefined ? {} : { radius }) };",
+  "what": "小窗往主机多发了头的位置以外的东西（主机会整条拒绝）",
+  "tests": [
+   "tests/single-emoji-both-places.test.ts"
+  ]
+ },
+ {
+  "id": "EM23-tells-every-frame",
+  "part": "stage",
+  "file": "src/stage/head-teller.ts",
+  "find": "if (at >= last.at && at - last.at < HEAD_TELL_MS) return;",
+  "replace": "",
+  "what": "小窗每次都往主机报头的位置",
+  "tests": [
+   "tests/single-emoji-both-places.test.ts"
+  ]
+ },
+ {
+  "id": "EM24-pops-in",
+  "part": "stage",
+  "file": "electron/stage/single-emoji-window.ts",
+  "find": "    this.phase('in'); // from nothing",
+  "replace": "    // from nothing",
+  "what": "小窗的表情不渐显（一直看不见）",
+  "tests": [
+   "tests/single-emoji-window.test.ts"
+  ]
+ },
+ {
+  "id": "EM25-pops-out",
+  "part": "stage",
+  "file": "electron/stage/single-emoji-window.ts",
+  "find": "if (this.cue === cue) this.phase('out');",
+  "replace": "",
+  "what": "小窗的表情不渐隐，直接消失",
+  "tests": [
+   "tests/single-emoji-window.test.ts"
+  ]
+ },
+ {
+  "id": "EM26-flashes-on-a-move",
+  "part": "stage",
+  "file": "electron/stage/single-emoji-window.ts",
+  "find": "{ win.setBounds(layout.bounds); return; }",
+  "replace": "{ win.hide(); }",
+  "what": "她一动，小窗的表情又藏一下再出来（闪）",
+  "tests": [
+   "tests/single-emoji-window.test.ts"
+  ]
+ },
+ {
+  "id": "EM50-hidden-before-shown",
+  "part": "stage",
+  "file": "electron/stage/single-emoji-window.ts",
+  "find": "      if (this.window?.isVisible()) this.window.hide();\n",
+  "replace": "      this.window?.hide();\n",
+  "what": "第一个表情的小窗在显示之前就被藏了一次，从此再也不画，表情永远不出来（11-30 的真因）",
+  "tests": [
+   "tests/single-emoji-window.test.ts"
+  ]
+ },
+ {
+  "id": "EM51-never-opened",
+  "part": "stage",
+  "file": "electron/stage/single-emoji-window.ts",
+  "find": "    this.after(EMOJI_OPEN_MS, cue, () => this.open());\n",
+  "replace": "",
+  "what": "藏着的小窗不画时（显卡重置以后）一直等，表情不出来",
+  "tests": [
+   "tests/single-emoji-window.test.ts"
+  ]
+ },
+ {
+  "id": "EM52-never-rebuilt",
+  "part": "stage",
+  "file": "electron/stage/single-emoji-window.ts",
+  "find": "    if (firstDrawing && this.way !== 'rebuilt') this.after(EMOJI_REBUILD_MS, cue, () => this.rebuild());\n",
+  "replace": "",
+  "what": "打开了也不画的小窗不重建",
+  "tests": [
+   "tests/single-emoji-window.test.ts"
+  ]
+ },
+ {
+  "id": "EM53-broken-window-kept",
+  "part": "stage",
+  "file": "electron/stage/single-emoji-window.ts",
+  "find": "{ if (this.ready || this.now() - this.loadingSince < EMOJI_LOAD_MS) return; this.retireWindow(); }",
+  "replace": "return;",
+  "what": "表情的小窗坏了以后一直用坏的，到重启为止都不出来",
+  "tests": [
+   "tests/single-emoji-window.test.ts"
+  ]
+ },
+ {
+  "id": "EM54-waits-for-the-picture",
+  "part": "stage",
+  "file": "electron/stage/single-emoji-cues.ts",
+  "find": "    const timer = setTimeout(() => resolve(null), milliseconds);\n",
+  "replace": "    const timer = undefined;\n",
+  "what": "贴图没来就一直等，表情不出来",
+  "tests": [
+   "tests/single-emoji-window.test.ts",
+   "tests/emoji-journal.test.ts"
+  ]
+ },
+ {
+  "id": "EM55-time-from-wanting",
+  "part": "stage",
+  "file": "electron/stage/single-emoji-window.ts",
+  "find": " cue.expiresAt = this.now() + EMOJI_SHOW_MS; } // its time",
+  "replace": " } // its time",
+  "what": "小窗：显示时间从想发的时候算，等得久就一闪而过",
+  "tests": [
+   "tests/single-emoji-window.test.ts"
+  ]
+ },
+ {
+  "id": "EM56-cue-time-from-wanting",
+  "part": "stage",
+  "file": "electron/stage/single-emoji-cues.ts",
+  "find": "    this.endAfter(EMOJI_SHOW_MS);\n",
+  "replace": "",
+  "what": "显示时间从想发的时候算，等得久就一闪而过",
+  "tests": [
+   "tests/emoji-journal.test.ts"
+  ]
+ },
+ {
+  "id": "EM57-drawn-again-each-move",
+  "part": "stage",
+  "file": "electron/stage/single-emoji-window.ts",
+  "find": "    if (this.sentCueId === cue.id && !this.paintedToken) { this.window?.setBounds(layout.bounds); return; }\n",
+  "replace": "",
+  "what": "她一动就重新画一遍，画到过期都不出来",
+  "tests": [
+   "tests/single-emoji-window.test.ts"
+  ]
+ },
+ {
+  "id": "EM58-restore-hides-first",
+  "part": "stage",
+  "file": "electron/stage/single-emoji-window.ts",
+  "find": " && !child.isDestroyed() && child.isVisible()) child.hide(); });",
+  "replace": " && !child.isDestroyed()) child.hide(); });",
+  "what": "还没显示过就因为她最小化又回来被藏一次，从此不画",
+  "tests": [
+   "tests/single-emoji-window.test.ts"
+  ]
+ },
+ {
+  "id": "EM59-second-easing",
+  "part": "stage",
+  "file": "electron/stage/single-emoji-window.ts",
+  "find": "    if (!follows && this.shownCueId === cue.id && cue.expiresAt - this.now() < LAST_MOVE_MS) { this.phase('out'); return; }\n",
+  "replace": "",
+  "what": "快到时间了又换个地方闪一下",
+  "tests": [
+   "tests/single-emoji-window.test.ts"
+  ]
+ },
+ {
+  "id": "EM60-no-row-for-a-miss",
+  "part": "stage",
+  "file": "electron/stage/single-emoji-cues.ts",
+  "find": "      this.tell({ emoji: one.cue.catalogId, by: one.by, where: one.where, outcome: 'missed', why, way: null, ms: this.now() - one.at });\n",
+  "replace": "",
+  "what": "没显示的表情又没有记录",
+  "tests": [
+   "tests/emoji-journal.test.ts"
+  ]
+ },
+ {
+  "id": "EM61-row-takes-any-reason",
+  "part": "stage",
+  "file": "shared/stage/emoji-journal.ts",
+  "find": "has(EMOJI_MISSES, v.why) ?",
+  "replace": "typeof v.why === 'string' ?",
+  "what": "体验记录的原因不再是封闭的词，能写进别的文字",
+  "tests": [
+   "tests/emoji-journal.test.ts"
+  ]
+ },
+ {
+  "id": "EM62-a-miss-holds-back",
+  "part": "stage",
+  "file": "electron/stage/single-emoji-cues.ts",
+  "find": "      this.lastShownAt = one.quietBefore; // it never came",
+  "replace": "      // it never came",
+  "what": "没显示出来的也算发过，挡住下一个",
+  "tests": [
+   "tests/emoji-journal.test.ts"
+  ]
+ },
+ {
+  "id": "EM63-opened-is-hidden-again",
+  "part": "stage",
+  "file": "electron/stage/single-emoji-window.ts",
+  "find": " && this.openedToken !== this.renderToken)) win.hide(); });",
+  "replace": ")) win.hide(); });",
+  "what": "空着打开的小窗又被自己藏回去，画不出来",
+  "tests": [
+   "tests/single-emoji-window.test.ts"
+  ]
+ },
+ {
+  "id": "EM64-late-says-nothing",
+  "part": "stage",
+  "file": "electron/brain/speak-only/judge-host.ts",
+  "find": " else if (playful === true) this.dropEmoji(emoji); }",
+  "replace": " }",
+  "what": "等 haiku 点头时来了新的话，没发的表情没有记录",
+  "tests": [
+   "tests/emoji-journal.test.ts"
+  ]
+ },
+ {
+  "id": "EM65-stopped-says-nothing",
+  "part": "stage",
+  "file": "electron/brain/speak-only/tail-extras.ts",
+  "find": "  else if (emoji) ports.emoji?.dropEmoji?.(emoji);",
+  "replace": "  //",
+  "what": "回复停了，她想发的表情没有记录",
+  "tests": [
+   "tests/emoji-journal.test.ts"
+  ]
+ },
+ {
+  "id": "EM66-picture-breaks-the-page",
+  "part": "stage",
+  "file": "src/unbound/emoji.ts",
+  "find": "if (this.current === emoji) this.glyph(emoji); };",
+  "replace": "if (this.current === emoji) this.drop(); };",
+  "what": "全屏：贴图读不出来时什么都不出",
+  "tests": [
+   "tests/single-emoji-both-places.test.ts"
+  ]
+ },
+ {
+  "id": "EM67-touched-away-says-nothing",
+  "part": "stage",
+  "file": "electron/brain/speak-only/judgment.ts",
+  "find": "    else if (emoji) judge.dropEmoji?.(emoji);\n",
+  "replace": "",
+  "what": "haiku 记账的那一轮：来晚了的表情没有记录",
+  "tests": [
+   "tests/i265-emoji-by-haiku.test.ts"
+  ]
+ },
+ {
+  "id": "EM30-gives-up",
+  "part": "stage",
+  "file": "shared/stage/emoji-place.ts",
+  "find": "  return find(head, area, size, clear, soft, spot);",
+  "replace": "  return null;",
+  "what": "头边的老位置都被占了，又说没有地方、不显示",
+  "tests": [
+   "tests/single-emoji-both-places.test.ts"
+  ]
+ },
+ {
+  "id": "EM31-found-over-her-head",
+  "part": "stage",
+  "file": "shared/stage/emoji-place.ts",
+  "find": "if (over || bare >= 0) {",
+  "replace": "if (true) {",
+  "what": "找地方时不看她的头，盖在她脸上",
+  "tests": [
+   "tests/single-emoji-both-places.test.ts"
+  ]
+ },
+ {
+  "id": "EM32-far-away",
+  "part": "stage",
+  "file": "shared/stage/emoji-place.ts",
+  "find": "Math.max(0, bare) / full * COST.away",
+  "replace": "0 * full",
+  "what": "找地方时不管远近，跑到屏幕另一头",
+  "tests": [
+   "tests/single-emoji-both-places.test.ts"
+  ]
+ },
+ {
+  "id": "EM33-as-small-as-it-gets",
+  "part": "stage",
+  "file": "shared/stage/emoji-place.ts",
+  "find": "const smaller = COST.smaller * (1 - s / full);",
+  "replace": "const smaller = 0 * full;",
+  "what": "找地方时不管大小，只要位置",
+  "tests": [
+   "tests/single-emoji-both-places.test.ts"
+  ]
+ },
+ {
+  "id": "EM34-face-alone",
+  "part": "stage",
+  "file": "shared/stage/emoji-place.ts",
+  "find": "for (const over of [false, true]) {",
+  "replace": "for (const over of [false]) {",
+  "what": "脸占满屏幕时又不显示",
+  "tests": [
+   "tests/single-emoji-both-places.test.ts"
+  ]
+ },
+ {
+  "id": "EM35-off-her",
+  "part": "stage",
+  "file": "shared/stage/emoji-place.ts",
+  "find": "head.r * 2) return null;",
+  "replace": "Infinity) return null;",
+  "what": "她不在屏幕上，表情还冒在屏幕边",
+  "tests": [
+   "tests/single-emoji-both-places.test.ts"
+  ]
+ },
+ {
+  "id": "EM36-jumps",
+  "part": "stage",
+  "file": "shared/stage/emoji-place.ts",
+  "find": "if (inside(x, y, s) && clear(x, y, s) && (keep.",
+  "replace": "if (false && (keep.",
+  "what": "位置没被占也换地方（跳）",
+  "tests": [
+   "tests/single-emoji-both-places.test.ts"
+  ]
+ },
+ {
+  "id": "EM37-slides-over-her",
+  "part": "stage",
+  "file": "shared/stage/emoji-place.ts",
+  "find": "(keep.startsWith('over:') || distance(head, x, y, s) >= head.r)",
+  "replace": "true",
+  "what": "贴着屏幕边滑到她脸上",
+  "tests": [
+   "tests/single-emoji-both-places.test.ts"
+  ]
+ },
+ {
+  "id": "EM38-over-the-controls",
+  "part": "stage",
+  "file": "shared/stage/emoji-place.ts",
+  "find": " && !soft.some(rect => meets({ x, y, width: size, height: size }, rect, 0))",
+  "replace": "",
+  "what": "旁边有空的地方，表情还盖在控制窗口上",
+  "tests": [
+   "tests/single-emoji-both-places.test.ts"
+  ]
+ },
+ {
+  "id": "EM39-never-over-the-controls",
+  "part": "stage",
+  "file": "shared/stage/emoji-place.ts",
+  "find": "sum + COST.soft * (1 + part)",
+  "replace": "sum + 1e9 * part",
+  "what": "她在控制窗口前面时，表情跑到很远",
+  "tests": [
+   "tests/single-emoji-both-places.test.ts"
+  ]
+ },
+ {
+  "id": "EM40-found-place-forgotten",
+  "part": "stage",
+  "file": "shared/stage/emoji-place.ts",
+  "find": "const at = /^(?:found|over):(-?[\\d.]+),(-?[\\d.]+),([\\d.]+)$/.exec(place)",
+  "replace": "const at = /^x$/.exec(place)",
+  "what": "找到的位置不跟着她的头走",
+  "tests": [
+   "tests/single-emoji-both-places.test.ts"
+  ]
+ },
+ {
+  "id": "EM41-window-fills-the-screen",
+  "part": "stage",
+  "file": "electron/stage/single-emoji-layout.ts",
+  "find": "    head = topOfWindow(owner, area);",
+  "replace": "    return null;",
+  "what": "小窗占满屏幕、头在画面外时不显示",
+  "tests": [
+   "tests/single-emoji-both-places.test.ts"
+  ]
+ },
+ {
+  "id": "EM42-controls-not-told",
+  "part": "stage",
+  "file": "electron/stage/single-emoji-layout.ts",
+  "find": "const inSight = head ? placeEmoji(head, area, exclusions, kept?.slot, soft) : null;",
+  "replace": "const inSight = head ? placeEmoji(head, area, exclusions, kept?.slot) : null;",
+  "what": "小窗的表情不知道控制窗口在哪",
+  "tests": [
+   "tests/single-emoji-both-places.test.ts"
+  ]
+ },
+ {
+  "id": "I266-17-quiet-fixed",
+  "part": "stage",
+  "file": "electron/stage/single-emoji-cues.ts",
+  "find": "(emojiDensity(settings.density)?.quietMs ?? Infinity)",
+  "replace": "8_000",
+  "what": "两个之间隔多久不跟档位走",
+  "tests": [
+   "tests/i266-emoji-density.test.ts"
+  ]
+ },
+ {
+  "id": "I266-18-by-mood-name",
+  "part": "stage",
+  "file": "electron/stage/single-emoji-cues.ts",
+  "find": "const entry = playfulOnly ? null : EMOJI_CATALOG",
+  "replace": "const entry = EMOJI_CATALOG",
+  "what": "只在玩闹时发开着，按心情名字也发",
+  "tests": [
+   "tests/i266-emoji-density.test.ts"
+  ]
+ },
+ {
+  "id": "I266-19-off-by-default",
+  "part": "stage",
+  "file": "shared/stage/single-emoji.ts",
+  "find": "  enabled: true,\n  source: 'system',\n  selected: EMOJI_CATALOG",
+  "replace": "  enabled: false,\n  source: 'system',\n  selected: EMOJI_CATALOG",
+  "what": "发表情默认又关着",
+  "tests": [
+   "tests/single-emoji-settings.test.ts"
+  ]
+ },
+ {
+  "id": "I266-20-playful-off-by-default",
+  "part": "stage",
+  "file": "shared/stage/single-emoji.ts",
+  "find": "  playfulOnly: true,\n};",
+  "replace": "  playfulOnly: false,\n};",
+  "what": "只在玩闹时发默认又关着",
+  "tests": [
+   "tests/single-emoji-settings.test.ts"
+  ]
+ },
+ {
+  "id": "I266-21-old-choice-lost",
+  "part": "stage",
+  "file": "shared/stage/single-emoji.ts",
+  "find": "return { version: 2, enabled: record.enabled,",
+  "replace": "return { version: 2, enabled: record.version === 1 ? true : record.enabled,",
+  "what": "以前自己关掉的，更新后又开了",
+  "tests": [
+   "tests/i266-emoji-density.test.ts"
+  ]
+ },
+ {
+  "id": "I266-22-unreadable-is-on",
+  "part": "stage",
+  "file": "electron/stage/single-emoji-settings.ts",
+  "find": "{ ...readEmojiSettings(DEFAULT_EMOJI_SETTINGS), enabled: false }",
+  "replace": "readEmojiSettings(DEFAULT_EMOJI_SETTINGS)",
+  "what": "设置文件读不了时也发",
+  "tests": [
+   "tests/i266-emoji-density.test.ts"
+  ]
+ },
+ {
+  "id": "I266-23-her-sentence-told",
+  "part": "stage",
+  "file": "shared/stage/single-emoji.ts",
+  "find": "manner.playfulOnly && who === '她'",
+  "replace": "manner.playfulOnly",
+  "what": "她自己那句也加了\"只在玩闹时写\"（要由 haiku 判断）",
+  "tests": [
+   "tests/i266-emoji-density.test.ts"
+  ]
+ },
+ {
+  "id": "I266-24-page-forgets",
+  "part": "stage",
+  "file": "src/stage/SingleEmojiControls.ts",
+  "find": "this.draft.playfulOnly = this.playfulOnly.checked; this.edited();",
+  "replace": "this.edited();",
+  "what": "页面上勾的\"只在玩闹的时候发\"存不进去",
+  "tests": [
+   "tests/single-emoji-controls.test.ts"
+  ]
+ },
+ {
+  "id": "I266-25-page-forgets-density",
+  "part": "stage",
+  "file": "src/stage/SingleEmojiControls.ts",
+  "find": "this.draft.density = picked.id; this.edited();",
+  "replace": "this.edited();",
+  "what": "页面上选的\"发得多少\"存不进去",
+  "tests": [
+   "tests/single-emoji-controls.test.ts"
+  ]
+ },
+ {
+  "id": "DP-1-face-skin-on-physics",
+  "part": "stage",
+  "file": "src/stage/deform/parts/face.ts",
+  "find": "(1 - smoothstep(0.05, 0.3, phys[g]))",
+  "replace": "1",
+  "what": "软层认脸：挂着物理骨的一层（侧发盖在脸颊上）也算脸皮，被捏时会跟着脸颊一起鼓起来",
+  "tests": [
+   "tests/deform-parts.test.ts"
+  ]
+ },
+ {
+  "id": "DP-2-face-skin-not-head",
+  "part": "stage",
+  "file": "src/stage/deform/parts/landmarks.ts",
+  "find": "if (head / count < 0.5) continue;",
+  "replace": "",
+  "what": "软层认脸：主要挂在脖子上的一层（领子）也算脸皮",
+  "tests": [
+   "tests/deform-parts.test.ts"
+  ]
+ },
+ {
+  "id": "DP-3-cheek-at-eyes",
+  "part": "stage",
+  "file": "src/stage/deform/parts/face.ts",
+  "find": "softstep(0.04, 0.54, dl)",
+  "replace": "1",
+  "what": "脸颊的权重在眼睛、眼线、睫毛上也不为 0（捏脸颊会把眼睛带歪）",
+  "tests": [
+   "tests/deform-parts.test.ts",
+   "tests/deform-parts-real.test.ts"
+  ]
+ },
+ {
+  "id": "DP-4-cheek-above-eye",
+  "part": "stage",
+  "file": "src/stage/deform/parts/face.ts",
+  "find": "(1 - softstep(-0.62, -0.05, ry))",
+  "replace": "1",
+  "what": "脸颊的权重越过下眼睑，到了眼睛上方和太阳穴",
+  "tests": [
+   "tests/deform-parts.test.ts",
+   "tests/deform-parts-real.test.ts"
+  ]
+ },
+ {
+  "id": "DP-5-cheek-nose-bridge",
+  "part": "stage",
+  "file": "src/stage/deform/parts/face.ts",
+  "find": "softstep(0.16, 0.66, l)",
+  "replace": "1",
+  "what": "脸颊的权重在鼻梁和嘴中线上也有（牙和舌头被单独带动）",
+  "tests": [
+   "tests/deform-parts.test.ts",
+   "tests/deform-parts-real.test.ts"
+  ]
+ },
+ {
+  "id": "DP-6-cheek-back-of-head",
+  "part": "stage",
+  "file": "src/stage/deform/parts/face.ts",
+  "find": "softstep(frontLo, frontHi, z)",
+  "replace": "1",
+  "what": "脸颊的权重跑到脸的侧面和后脑勺",
+  "tests": [
+   "tests/deform-parts.test.ts",
+   "tests/deform-parts-real.test.ts"
+  ]
+ },
+ {
+  "id": "DP-7-cheek-chin-free",
+  "part": "stage",
+  "file": "src/stage/deform/parts/face.ts",
+  "find": "softstep(0.02, 1.0, t)",
+  "replace": "1",
+  "what": "脸颊的权重在下巴底端不归零（下巴被拉动）",
+  "tests": [
+   "tests/deform-parts.test.ts",
+   "tests/deform-parts-real.test.ts"
+  ]
+ },
+ {
+  "id": "DP-8-weld-off",
+  "part": "stage",
+  "file": "src/stage/deform/parts/prep.ts",
+  "find": "let id = table.get(key);",
+  "replace": "let id: number | undefined = undefined;",
+  "what": "同一个位置的重复点（接缝、红晕层）不再合并，各算各的，权重会不一样（脸皮上裂缝）",
+  "tests": [
+   "tests/deform-parts.test.ts"
+  ]
+ },
+ {
+  "id": "DP-9-hair-name-unread",
+  "part": "stage",
+  "file": "src/stage/deform/parts/roles.ts",
+  "find": "if (HAIR.test(text) && !(role & ROLE_FACE_DETAIL)) role |= ROLE_HAIR;",
+  "replace": "",
+  "what": "材质名里的“头发”不再认，静止的头发认不出来",
+  "tests": [
+   "tests/deform-parts.test.ts"
+  ]
+ },
+ {
+  "id": "DP-10-loose-includes-physics",
+  "part": "stage",
+  "file": "src/stage/deform/parts/loose.ts",
+  "find": "free[g] = 1 - smoothstep(0.1, 0.5, phys[g]);",
+  "replace": "free[g] = 1;",
+  "what": "物理骨已经在晃的头发、裙摆也被当作没有物理骨的（软层和物理叠加，晃两遍）",
+  "tests": [
+   "tests/deform-parts.test.ts"
+  ]
+ },
+ {
+  "id": "DP-11-spot-past-radius",
+  "part": "stage",
+  "file": "src/stage/deform/parts/spot.ts",
+  "find": "< r2) queue.push(h);",
+  "replace": "< 4 * r2) queue.push(h);",
+  "what": "抓一小块时，范围比半径大，权重跑到半径外",
+  "tests": [
+   "tests/deform-parts.test.ts"
+  ]
+ },
+ {
+  "id": "DP-12-weld-too-wide",
+  "part": "stage",
+  "file": "src/stage/deform/parts/prep.ts",
+  "find": "eps = height * 2e-5",
+  "replace": "eps = height * 2e-1",
+  "what": "合并重复点的距离太大，不同的层被当成同一个位置（抓袖子会带动后面的身体）",
+  "tests": [
+   "tests/deform-parts.test.ts"
+  ]
+ },
+ {
+  "id": "DP-13-eyes-one-side",
+  "part": "stage",
+  "file": "src/stage/deform/parts/eyes.ts",
+  "find": "if (parts.length < 2) return none(",
+  "replace": "if (parts.length < 1) return none(",
+  "what": "只认出一边眼睛的高光也算找到了（一边眼睛有亮点晃，一边没有）",
+  "tests": [
+   "tests/deform-parts.test.ts"
+  ]
+ },
+ {
+  "id": "DP-14-torso-belly",
+  "part": "stage",
+  "file": "src/stage/deform/parts/torso.ts",
+  "find": "smoothstep(waistY + 0.05 * height, waistY + 0.45 * height, y)",
+  "replace": "1",
+  "what": "呼吸的权重不往肚子渐变到 0（肚子也跟着起伏）",
+  "tests": [
+   "tests/deform-parts.test.ts"
+  ]
+ },
+ {
+  "id": "DP-15-torso-neck",
+  "part": "stage",
+  "file": "src/stage/deform/parts/torso.ts",
+  "find": "smoothstep(0.12, 0.55, toNeck)",
+  "replace": "1",
+  "what": "呼吸的权重不往脖子渐变到 0（脖子根被带动，出现台阶）",
+  "tests": [
+   "tests/deform-parts.test.ts"
+  ]
+ },
+ {
+  "id": "DP-16-head-physics-hair",
+  "part": "stage",
+  "file": "src/stage/deform/parts/face.ts",
+  "find": "const carried = prep.subtree(m.head);",
+  "replace": "const carried = prep.subtree(m.head, new Set(prep.source.bones.flatMap((b, i) => (b.physics ? [i] : []))));",
+  "what": "头带着的东西里漏了挂在物理骨上的头发（转头时头发不跟着头）",
+  "tests": [
+   "tests/deform-parts.test.ts"
+  ]
+ },
+ {
+  "id": "DP-17-hair-hang-zero",
+  "part": "stage",
+  "file": "src/stage/deform/parts/face.ts",
+  "find": "hang[g] = (1 - smoothstep(low, top, p3[1])) *",
+  "replace": "hang[g] = 0 *",
+  "what": "头发垂下来多少恒为 0（发梢和发根一样跟头走，没有惯性）",
+  "tests": [
+   "tests/deform-parts.test.ts"
+  ]
+ },
+ {
+  "id": "DP-18-vrm-bind-matrix",
+  "part": "stage",
+  "file": "src/stage/deform/parts/source.ts",
+  "find": "new Matrix4().copy(mesh.bindMatrix).invert()",
+  "replace": "mesh.bindMatrixInverse",
+  "what": "读 VRM 的骨头位置用了“当前的世界逆矩阵”（贴在骨头上的网格会量错），脖子和头骨位置不对",
+  "tests": [
+   "tests/deform-parts.test.ts"
+  ]
+ },
+ {
+  "id": "DP-19-morph-relative",
+  "part": "stage",
+  "file": "src/stage/deform/parts/source.ts",
+  "find": "(relative ? 0 : position.getX(i))",
+  "replace": "position.getX(i)",
+  "what": "VRM 形状（相对偏移）被当成绝对位置读，眨眼和嘴形量成乱的，认不出眼睛和嘴",
+  "tests": [
+   "tests/deform-parts.test.ts"
+  ]
+ },
+ {
+  "id": "HR-talk-gate",
+  "part": "stage",
+  "file": "src/stage/head-rhythm.ts",
+  "find": "const free = on && input.busy === null && !this.talk.talking;",
+  "replace": "const free = on && input.busy === null;",
+  "what": "聊天时（含最后一次之后的一段）头的节奏不让开",
+  "tests": [
+   "tests/head-rhythm.test.ts"
+  ]
+ },
+ {
+  "id": "HR-busy-gate",
+  "part": "stage",
+  "file": "src/stage/head-rhythm.ts",
+  "find": "const free = on && input.busy === null && !this.talk.talking;",
+  "replace": "const free = on && !this.talk.talking;",
+  "what": "被摸、有意的动作、演表情时头的节奏不让开",
+  "tests": [
+   "tests/head-rhythm.test.ts"
+  ]
+ },
+ {
+  "id": "HR-talk-idle-trim",
+  "part": "stage",
+  "file": "src/stage/head-rhythm.ts",
+  "find": "const trim = on && !this.talk.talking ? 1 : 0;",
+  "replace": "const trim = on ? 1 : 0;",
+  "what": "聊天时待机的头也被多收一道（I-170 的数字变了）",
+  "tests": [
+   "tests/head-rhythm.test.ts"
+  ]
+ },
+ {
+  "id": "HR-off",
+  "part": "stage",
+  "file": "src/stage/head-rhythm.ts",
+  "find": "const on = input.level !== 'off' && input.busy !== 'off';",
+  "replace": "const on = input.busy !== 'off';",
+  "what": "设置关着还在动",
+  "tests": [
+   "tests/head-rhythm.test.ts"
+  ]
+ },
+ {
+  "id": "HR-alone",
+  "part": "stage",
+  "file": "src/stage/head-rhythm.ts",
+  "find": "this.quietS >= k.aloneS && !input.occupied",
+  "replace": "!input.occupied",
+  "what": "鼠标刚停就走神（不等 8 秒）",
+  "tests": [
+   "tests/head-rhythm.test.ts"
+  ]
+ },
+ {
+  "id": "HR-occupied",
+  "part": "stage",
+  "file": "src/stage/head-rhythm.ts",
+  "find": "this.quietS >= k.aloneS && !input.occupied",
+  "replace": "this.quietS >= k.aloneS",
+  "what": "她在看手里的事、跟着看视频时被拉去看别处",
+  "tests": [
+   "tests/head-rhythm.test.ts"
+  ]
+ },
+ {
+  "id": "HR-at-user",
+  "part": "stage",
+  "file": "src/stage/head-rhythm.ts",
+  "find": "input.busy !== null || this.atUser ? 0",
+  "replace": "input.busy !== null ? 0",
+  "what": "她在看你时还自己挑地方看",
+  "tests": [
+   "tests/head-rhythm.test.ts"
+  ]
+ },
+ {
+  "id": "HR-release",
+  "part": "stage",
+  "file": "src/stage/head-rhythm.ts",
+  "find": "if (was === 'own') { this.rest(k.yieldS); this.own.go(0, k.releaseS); }",
+  "replace": "if (was === 'own') { this.rest(k.yieldS); this.own.go(0, 3); }",
+  "what": "鼠标动了，自己看的地方过几秒才让",
+  "tests": [
+   "tests/head-rhythm.test.ts"
+  ]
+ },
+ {
+  "id": "HR-jump",
+  "part": "stage",
+  "file": "src/stage/head-rhythm.ts",
+  "find": "this.c = [p0, v0, a0 / 2, 10 * d - 6 * v0 - 1.5 * a0, -15 * d + 8 * v0 + 1.5 * a0, 6 * d - 3 * v0 - 0.5 * a0];",
+  "replace": "this.c = [p0, 0, 0, 10 * d, -15 * d, 6 * d];",
+  "what": "半路改主意时速度断掉（不从当前速度顺下来）",
+  "tests": [
+   "tests/head-rhythm.test.ts"
+  ]
+ },
+ {
+  "id": "HR-back",
+  "part": "stage",
+  "file": "src/stage/head-rhythm.ts",
+  "find": "!free || this.freeS < k.backS ?",
+  "replace": "!free ?",
+  "what": "别人刚放开就马上回来（不等 0.8 秒）",
+  "tests": [
+   "tests/head-rhythm.test.ts"
+  ]
+ },
+ {
+  "id": "HR-size",
+  "part": "stage",
+  "file": "src/stage/head-rhythm.ts",
+  "find": "const yaw = clamp(0.62 * look.yaw, -size.yaw * RAD, size.yaw * RAD),",
+  "replace": "const yaw = 0.62 * look.yaw * 2,",
+  "what": "头转得超过这一档的上限",
+  "tests": [
+   "tests/head-rhythm.test.ts"
+  ]
+ },
+ {
+  "id": "HR-tilt-room",
+  "part": "stage",
+  "file": "src/stage/head-rhythm.ts",
+  "find": "if (!input.tiltRoom || input.tiltRoom(want * part)) return want * part;",
+  "replace": "return want * part;",
+  "what": "眼睛补不回来还照样歪（看的点跑了）",
+  "tests": [
+   "tests/head-rhythm.test.ts"
+  ]
+ },
+ {
+  "id": "HR-target-turn",
+  "part": "stage",
+  "file": "src/stage/head-rhythm.ts",
+  "find": "this.move(0, 0, this.tilt(input, size.roll, 1), T, 0);",
+  "replace": "this.move(this.side * 0.1, 0, this.tilt(input, size.roll, 1), T, 0);",
+  "what": "看着鼠标或看着你时头也转",
+  "tests": [
+   "tests/head-rhythm.test.ts"
+  ]
+ },
+ {
+  "id": "HR-focus",
+  "part": "stage",
+  "file": "src/stage/head-rhythm.ts",
+  "find": "* (1 - 0.5 * clamp01(finite(input.userFocus)))",
+  "replace": "* 1",
+  "what": "用户专心做事时次数不减",
+  "tests": [
+   "tests/head-rhythm.test.ts"
+  ]
+ },
+ {
+  "id": "DF-1-shown-limit",
+  "part": "stage",
+  "file": "src/stage/deform/grab/grab-spring.ts",
+  "find": "u <= SHOWN_KNEE ? 1 : (SHOWN_KNEE",
+  "replace": "true ? 1 : (SHOWN_KNEE",
+  "what": "捏脸画出来的位移不再守上限（松手甩出去会超过）",
+  "tests": [
+   "tests/deform-spring.test.ts"
+  ]
+ },
+ {
+  "id": "DF-2-no-rubber",
+  "part": "stage",
+  "file": "src/stage/deform/grab/grab-spring.ts",
+  "find": "return limit > 0 && length > 0 ? limit * Math.tanh(length / (limit * RUBBER_REACH)) : 0;",
+  "replace": "return limit > 0 && length > 0 ? Math.min(limit, length) : 0;",
+  "what": "越拉越难拉变成直着拉到头",
+  "tests": [
+   "tests/deform-spring.test.ts"
+  ]
+ },
+ {
+  "id": "DF-3-inward",
+  "part": "stage",
+  "file": "src/stage/deform/grab/grab-spring.ts",
+  "find": "export const INWARD = 0.25;",
+  "replace": "export const INWARD = 1;",
+  "what": "往鼻子和脸里按不再压小",
+  "tests": [
+   "tests/deform-spring.test.ts"
+  ]
+ },
+ {
+  "id": "DF-4-frame-rate",
+  "part": "stage",
+  "file": "src/stage/deform/grab/grab-spring.ts",
+  "find": "const from = jump ? target[i] : this.target[i];",
+  "replace": "const from = target[i];",
+  "what": "弹簧的目标在一帧里不再是直线走（30/60/144 帧结果不同）",
+  "tests": [
+   "tests/deform-spring.test.ts"
+  ]
+ },
+ {
+  "id": "DF-5-never-back",
+  "part": "stage",
+  "file": "src/stage/deform/grab/pinch-tool.ts",
+  "find": "hold.spring.step(frame.dt, [0, 0, 0], this.knobs.release, hold.fresh);",
+  "replace": "",
+  "what": "松手不弹回",
+  "tests": [
+   "tests/deform-layer.test.ts"
+  ]
+ },
+ {
+  "id": "DF-6-ringing-hold-taken",
+  "part": "stage",
+  "file": "src/stage/deform/grab/pinch-tool.ts",
+  "find": "const free = this.holds.find(hold => !hold.held && hold.spring.size === 0 && Math.hypot(...hold.spring.v) === 0);",
+  "replace": "const free = this.holds[0];",
+  "what": "新的一按抢走还在弹的那一点（脸会跳）",
+  "tests": [
+   "tests/deform-layer.test.ts"
+  ]
+ },
+ {
+  "id": "DF-7-no-fold-off",
+  "part": "stage",
+  "file": "src/stage/deform/grab/no-fold.ts",
+  "find": "if (most <= KNEE) return 1;",
+  "replace": "if (most <= 1e9) return 1;",
+  "what": "皮肤折过来也照样画",
+  "tests": [
+   "tests/deform-rules.test.ts",
+   "tests/deform-real.test.ts"
+  ]
+ },
+ {
+  "id": "DF-8-weak-spot",
+  "part": "stage",
+  "file": "src/stage/deform/grab/field.ts",
+  "find": "return Math.min(1, MAX_BOOST * atSpot) * r * (1.5 - 0.5 * r * r);",
+  "replace": "return mask;",
+  "what": "抓住的那一点不再跟着手走满（按在脸颊中间几乎拉不动）",
+  "tests": [
+   "tests/deform-real.test.ts"
+  ]
+ },
+ {
+  "id": "DF-9-physics-not-left-alone",
+  "part": "stage",
+  "file": "src/stage/deform/owned.ts",
+  "find": "Math.max(0, 1 - 2 * owned)",
+  "replace": "1",
+  "what": "归物理管的点（头发、裙）也给捏",
+  "tests": [
+   "tests/deform-rules.test.ts"
+  ]
+ },
+ {
+  "id": "DF-10-default-on",
+  "part": "stage",
+  "file": "shared/stage/deform-settings.ts",
+  "find": "return { version: 1, enabled: false,",
+  "replace": "return { version: 1, enabled: true,",
+  "what": "软层默认打开",
+  "tests": [
+   "tests/deform-spring.test.ts",
+   "tests/deform-rules.test.ts"
+  ]
+ },
+ {
+  "id": "DF-11-truthy-is-on",
+  "part": "stage",
+  "file": "shared/stage/deform-tuning.ts",
+  "find": "return { enabled: own(input, 'enabled') === true, grab:",
+  "replace": "return { enabled: !!own(input, 'enabled'), grab:",
+  "what": "不是真的 true 也算打开",
+  "tests": [
+   "tests/deform-spring.test.ts"
+  ]
+ },
+ {
+  "id": "DF-12-unbounded-amount",
+  "part": "stage",
+  "file": "shared/stage/deform-tuning.ts",
+  "find": "amount: clamp(own(grab, 'amount'), b.amount, base.amount), reach:",
+  "replace": "amount: own(grab, 'amount') as number, reach:",
+  "what": "存的、传的幅度不限",
+  "tests": [
+   "tests/deform-spring.test.ts"
+  ]
+ },
+ {
+  "id": "DF-13-settings-unchecked",
+  "part": "stage",
+  "file": "electron/stage/deform-settings-store.ts",
+  "find": "const next = normalizeDeformSettings(snapshot, this.value);",
+  "replace": "const next = snapshot as DeformSettings;",
+  "what": "主机不校验就存软层设置",
+  "tests": [
+   "tests/deform-rules.test.ts"
+  ]
+ },
+ {
+  "id": "DF-14-other-version-read",
+  "part": "stage",
+  "file": "electron/stage/deform-settings-store.ts",
+  "find": "if ((raw as { version?: unknown } | null)?.version === 1) this.value = normalizeDeformSettings(raw);",
+  "replace": "this.value = normalizeDeformSettings({ ...(raw as object), version: 1 });",
+  "what": "别的版本的软层设置文件也照读",
+  "tests": [
+   "tests/deform-rules.test.ts"
+  ]
+ },
+ {
+  "id": "DF-15-off-makes-the-layer",
+  "part": "stage",
+  "file": "src/unbound/figure-soft.ts",
+  "find": "if (!deformOff(settings.deform)) this.look();",
+  "replace": "this.look();",
+  "what": "关着也找部位、建软层",
+  "tests": [
+   "tests/deform-figure.test.ts"
+  ]
+ },
+ {
+  "id": "DF-16-patch-stays",
+  "part": "stage",
+  "file": "src/stage/deform/soft-layer.ts",
+  "find": "if (showing) this.install(); else if (this.patch) this.release();",
+  "replace": "if (showing) this.install();",
+  "what": "弹完以后材质补丁和顶点数据不拿掉",
+  "tests": [
+   "tests/deform-layer.test.ts"
+  ]
+ },
+ {
+  "id": "DF-17-new-copies-missed",
+  "part": "stage",
+  "file": "src/stage/deform/soft-layer.ts",
+  "find": "    this.patch ??= new DeformMaterialPatch(this.tools, this.uniforms);\n",
+  "replace": "    if (this.patch) return;\n    this.patch = new DeformMaterialPatch(this.tools, this.uniforms);\n",
+  "what": "红晕、眼泪换上的脸皮副本不装变形（两层脸皮分开）",
+  "tests": [
+   "tests/deform-rules.test.ts"
+  ]
+ },
+ {
+  "id": "DF-18-outline-missed",
+  "part": "stage",
+  "file": "src/stage/deform/soft-layer.ts",
+  "find": "if (draws(i)) this.patch!.ensure(material);",
+  "replace": "if (draws(i) && i === 0) this.patch!.ensure(material);",
+  "what": "一个网格的第二个材质（VRM 描边）不跟着变形",
+  "tests": [
+   "tests/deform-layer.test.ts"
+  ]
+ },
+ {
+  "id": "DF-19-reset-ignored",
+  "part": "stage",
+  "file": "src/stage/deform/soft-layer.ts",
+  "find": "if (this.resets !== null && serial !== this.resets) this.cut(true);",
+  "replace": "",
+  "what": "守卫硬重置时不清零",
+  "tests": [
+   "tests/deform-layer.test.ts"
+  ]
+ },
+ {
+  "id": "DF-20-teleport-ignored",
+  "part": "stage",
+  "file": "src/stage/deform/soft-layer.ts",
+  "find": "this.point.distanceTo(this.last) > MAX_HEAD_WIDTHS_PER_SECOND * head.worldWidth * dt",
+  "replace": "false",
+  "what": "她瞬移时不清零（脸被甩出去）",
+  "tests": [
+   "tests/deform-layer.test.ts"
+  ]
+ },
+ {
+  "id": "DF-21-hide-keeps",
+  "part": "stage",
+  "file": "src/stage/deform/soft-layer.ts",
+  "find": "hide(): void { this.cut(true); this.showing",
+  "replace": "hide(): void { this.showing",
+  "what": "藏起来不清零",
+  "tests": [
+   "tests/deform-layer.test.ts"
+  ]
+ },
+ {
+  "id": "DF-22-off-snaps",
+  "part": "stage",
+  "file": "src/stage/deform/soft-layer.ts",
+  "find": "this.gain = Math.min(1, Math.max(0, this.gain + (on ? dt : -dt) / FADE_SECONDS));",
+  "replace": "this.gain = on ? 1 : 0;",
+  "what": "关开关时瞬间消失",
+  "tests": [
+   "tests/deform-layer.test.ts"
+  ]
+ },
+ {
+  "id": "DF-23-total-cap-off",
+  "part": "stage",
+  "file": "src/stage/deform/deform-shader.ts",
+  "find": "  if (shDeformLength > ${CAP_UNIFORM}.x) {",
+  "replace": "  if (false) {",
+  "what": "总上限去掉",
+  "tests": [
+   "tests/deform-hook.test.ts"
+  ]
+ },
+ {
+  "id": "DF-24-always-cap-off",
+  "part": "stage",
+  "file": "src/stage/deform/deform-shader.ts",
+  "find": "const limit = tier === 'always' ?",
+  "replace": "const limit = false ?",
+  "what": "自己动的工具没有自己的上限",
+  "tests": [
+   "tests/deform-rules.test.ts"
+  ]
+ },
+ {
+  "id": "DF-25-tools-before-jelly",
+  "part": "stage",
+  "file": "src/stage/deform/deform-shader.ts",
+  "find": "${base}\\n${JELLY_BODY}${moves}`)",
+  "replace": "${base}${moves}\\n${JELLY_BODY}`)",
+  "what": "果冻在总上限之后才加",
+  "tests": [
+   "tests/deform-hook.test.ts"
+  ]
+ },
+ {
+  "id": "DF-26-blush-slides",
+  "part": "stage",
+  "file": "src/stage/deform/deform-shader.ts",
+  "find": ".replace(PAINTED, '$1shDeformBase$2').replace(WORLDPOS",
+  "replace": ".replace(WORLDPOS",
+  "what": "红晕、眼泪不跟着皮肤走",
+  "tests": [
+   "tests/deform-hook.test.ts"
+  ]
+ },
+ {
+  "id": "DF-27-dead-wrapper-injects",
+  "part": "stage",
+  "file": "src/stage/deform/deform-shader.ts",
+  "find": "        if (!state.live) return;\n        const changed = injectDeform",
+  "replace": "        const changed = injectDeform",
+  "what": "拿掉以后被别人留着的钩子还在注入",
+  "tests": [
+   "tests/deform-hook.test.ts"
+  ]
+ },
+ {
+  "id": "DF-28-hook-not-put-back",
+  "part": "stage",
+  "file": "src/stage/deform/material-hook.ts",
+  "find": "else delete target.onBeforeCompile;",
+  "replace": "",
+  "what": "全关后材质的钩子没有放回原样",
+  "tests": [
+   "tests/deform-hook.test.ts",
+   "tests/deform-layer.test.ts"
+  ]
+ },
+ {
+  "id": "DF-29-stage-order",
+  "part": "stage",
+  "file": "src/stage/deform/material-hook.ts",
+  "find": "  chain.stages.sort((a, b) => a.order - b.order);\n",
+  "replace": "",
+  "what": "果冻和软层的先后看谁先装",
+  "tests": [
+   "tests/deform-hook.test.ts"
+  ]
+ },
+ {
+  "id": "DF-30-one-leaves-all",
+  "part": "stage",
+  "file": "src/stage/deform/material-hook.ts",
+  "find": "  chain.stages.splice(at, 1);",
+  "replace": "  chain.stages.length = 0;",
+  "what": "一层走了把另一层也带走",
+  "tests": [
+   "tests/deform-hook.test.ts"
+  ]
+ },
+ {
+  "id": "DF-31-jelly-kicks-held-cheek",
+  "part": "stage",
+  "file": "src/stage/jelly/soft-jelly.ts",
+  "find": "if (!s || !this.touch.enabled || this.yielded?.has(s.info.kind)) return -1;",
+  "replace": "if (!s || !this.touch.enabled) return -1;",
+  "what": "脸颊被抓着时果冻还踢同一处",
+  "tests": [
+   "tests/deform-rules.test.ts"
+  ]
+ },
+ {
+  "id": "DF-32-jelly-drives-held-cheek",
+  "part": "stage",
+  "file": "src/stage/jelly/soft-jelly.ts",
+  "find": "const enabled = on && !!knobs && knobs.enabled && !this.yielded?.has(s.info.kind);",
+  "replace": "const enabled = on && !!knobs && knobs.enabled;",
+  "what": "脸颊被抓着时果冻还跟着身体晃它",
+  "tests": [
+   "tests/deform-rules.test.ts"
+  ]
+ },
+ {
+  "id": "DF-33-spot-leaks",
+  "part": "stage",
+  "file": "src/mood/CheekPinch.ts",
+  "find": "this.report({ hover: false, pinching: true, side: region.side, x: 0, y: 0 });",
+  "replace": "this.report({ hover: false, pinching: true, side: region.side, x: 0.3, y: 0 });",
+  "what": "按下的那一刻报出不是零的位移",
+  "tests": [
+   "tests/cheek-pinch.test.ts"
+  ]
+ },
+ {
+  "id": "DF-34-try-when-off",
+  "part": "stage",
+  "file": "src/stage/deform/soft-layer.ts",
+  "find": "return !knobsOff(this.knobs) && (",
+  "replace": "return (",
+  "what": "关着也能「试一下」",
+  "tests": [
+   "tests/deform-rules.test.ts"
+  ]
+ },
+ {
+  "id": "DF-36-through-the-locks",
+  "part": "stage",
+  "file": "src/stage/deform/deform-shader.ts",
+  "find": ".replace(WORLDPOS, () => `${DEPTH}${WORLDPOS}`)",
+  "replace": "",
+  "what": "拉出来的脸颊穿到侧发前面",
+  "tests": [
+   "tests/deform-hook.test.ts"
+  ]
+ },
+ {
+  "id": "DF-37-edge-ring",
+  "part": "stage",
+  "file": "src/stage/deform/grab/field.ts",
+  "find": "return t * t * t * (t * (6 * t - 15) + 10); };",
+  "replace": "return t; };",
+  "what": "捏脸周围的权重边上有一圈看得见的边",
+  "tests": [
+   "tests/deform-rules.test.ts"
+  ]
+ },
+ {
+  "id": "DF-38-too-steep",
+  "part": "stage",
+  "file": "src/stage/deform/grab/field.ts",
+  "find": ", STEEPEST / Math.max(1e-9, steep)) : 1;",
+  "replace": ") : 1;",
+  "what": "抓在眼边、鼻边时权重陡得像台阶",
+  "tests": [
+   "tests/deform-real.test.ts"
+  ]
+ },
+ {
+  "id": "DF-39-through-the-mouth",
+  "part": "stage",
+  "file": "src/stage/deform/grab/field.ts",
+  "find": "const next = d + Math.hypot(at[0] - here[0], at[1] - here[1], at[2] - here[2]);",
+  "replace": "const next = straight(n);",
+  "what": "距离不沿脸面走（穿过嘴缝）",
+  "tests": [
+   "tests/deform-rules.test.ts"
+  ]
+ },
+ {
+  "id": "DF-40-amount-jumps",
+  "part": "stage",
+  "file": "src/stage/deform/grab/pinch-tool.ts",
+  "find": "hold.limit > 0 ? limit + (hold.limit - limit) * Math.exp(-LIMIT_EASE * Math.max(0, frame.dt)) : limit;",
+  "replace": "limit;",
+  "what": "捏着时换手感，脸一下子跳过去",
+  "tests": [
+   "tests/deform-layer.test.ts"
+  ]
+ },
+ {
+  "id": "DF-41-no-soft-center",
+  "part": "stage",
+  "file": "src/stage/deform/grab/pinch-tool.ts",
+  "find": "softCenter(this.source, mask, anchor, this.width)",
+  "replace": "anchor",
+  "what": "按在眼睛下面（平时捏的地方）几乎拉不动",
+  "tests": [
+   "tests/deform-real.test.ts"
+  ]
+ },
+ {
+  "id": "DF-35-vrm-before-pose",
+  "part": "stage",
+  "file": "src/unbound/model/standard-body.ts",
+  "find": "    softModelPosed(this.mesh);\n",
+  "replace": "",
+  "what": "VRM 的软层不在她摆好姿势之后算",
+  "tests": [
+   "tests/deform-figure.test.ts"
+  ]
+ },
+ {
+  "id": "DG-1-no-limit",
+  "part": "stage",
+  "file": "src/stage/deform/spot/spot-tool.ts",
+  "find": "const k = limit * Math.tanh(length / (share * limit)) / length;",
+  "replace": "const k = 1 / share;",
+  "what": "跟手的位移没有上限（拉多远就拉出去多远）",
+  "tests": [
+   "tests/deform-spot.test.ts"
+  ]
+ },
+ {
+  "id": "DG-2-shown-limit",
+  "part": "stage",
+  "file": "src/stage/deform/spot/spot-tool.ts",
+  "find": "const move = limited(raw, Math.max(0, hold.limit - Math.abs(gather) * hold.gather)),",
+  "replace": "const move = raw,",
+  "what": "画出来的位移不守上限（用力点一下再拉，会超过）",
+  "tests": [
+   "tests/deform-spot.test.ts"
+  ]
+ },
+ {
+  "id": "DG-3-bones-not-counted",
+  "part": "stage",
+  "file": "src/stage/deform/spot/spot-tool.ts",
+  "find": "const at = skinnedPoint(this.meshes[hold.at.mesh].mesh, hold.at, a);",
+  "replace": "const at = a.copy((hold as Hold & { first?: Vector3 }).first ??= skinnedPoint(this.meshes[hold.at.mesh].mesh, hold.at, a).clone());",
+  "what": "骨头已经走了的不扣（骨头跟上以后，软的那块还多拉一份：一处动两遍）",
+  "tests": [
+   "tests/deform-spot.test.ts"
+  ]
+ },
+ {
+  "id": "DG-4-physics-not-left-alone",
+  "part": "stage",
+  "file": "src/stage/deform/spot/place.ts",
+  "find": "values[g] = freeOfPhysics(physics[g]) * ",
+  "replace": "values[g] = ",
+  "what": "归物理管的头发、裙摆也给拉",
+  "tests": [
+   "tests/deform-spot.test.ts"
+  ]
+ },
+ {
+  "id": "DG-5-face-taken",
+  "part": "stage",
+  "file": "src/stage/deform/spot/place.ts",
+  "find": " * (1 - face) * ",
+  "replace": " * ",
+  "what": "脸也归拉身体管（眼睛眉毛和脸皮分开）",
+  "tests": [
+   "tests/deform-spot.test.ts"
+  ]
+ },
+ {
+  "id": "DG-6-foot-slides",
+  "part": "stage",
+  "file": "src/stage/deform/spot/place.ts",
+  "find": " * (1 - feet[g]);",
+  "replace": ";",
+  "what": "脚也给拉（站着的脚会滑）",
+  "tests": [
+   "tests/deform-spot.test.ts"
+  ]
+ },
+ {
+  "id": "DG-7-shoe-on-the-shin",
+  "part": "stage",
+  "file": "src/stage/deform/spot/place.ts",
+  "find": "const low = Number.isFinite(ankleY) ?",
+  "replace": "const low = false ?",
+  "what": "挂在小腿骨上的鞋筒也给拉",
+  "tests": [
+   "tests/deform-spot.test.ts"
+  ]
+ },
+ {
+  "id": "DG-8-crosses-layers",
+  "part": "stage",
+  "file": "src/stage/deform/spot/place.ts",
+  "find": "if (weights[v] > 0 && inPiece(prep.offset[m] + v)) {",
+  "replace": "if (weights[v] > 0) {",
+  "what": "拉衣服带动底下没连着的身体",
+  "tests": [
+   "tests/deform-spot.test.ts"
+  ]
+ },
+ {
+  "id": "DG-9-far-side-comes",
+  "part": "stage",
+  "file": "src/stage/deform/spot/place.ts",
+  "find": "weights[v] * quintic((cos - FAR_SIDE) / (1 - FAR_SIDE));",
+  "replace": "weights[v];",
+  "what": "袖子背面也一起走（手臂从背面露出来）",
+  "tests": [
+   "tests/deform-spot.test.ts"
+  ]
+ },
+ {
+  "id": "DG-10-ringing-hold-taken",
+  "part": "stage",
+  "file": "src/stage/deform/spot/spot-tool.ts",
+  "find": "!other.held && this.still(other)",
+  "replace": "!other.held",
+  "what": "新的一按抢走还在弹的那一块（会跳）",
+  "tests": [
+   "tests/deform-spot.test.ts"
+  ]
+ },
+ {
+  "id": "DG-11-cut-keeps",
+  "part": "stage",
+  "file": "src/stage/deform/spot/spot-tool.ts",
+  "find": "    for (const hold of this.holds) {\n      this.rest(hold);\n",
+  "replace": "    for (const hold of this.holds) {\n",
+  "what": "硬切、藏起来不清零",
+  "tests": [
+   "tests/deform-spot.test.ts"
+  ]
+ },
+ {
+  "id": "DG-12-cut-keeps-hold",
+  "part": "stage",
+  "file": "src/stage/deform/spot/spot-tool.ts",
+  "find": "if (drop && hold.held) { hold.held = false; hold.grip = null; }",
+  "replace": "",
+  "what": "藏起来以后还抓着，一露面就弹出去",
+  "tests": [
+   "tests/deform-spot.test.ts"
+  ]
+ },
+ {
+  "id": "DG-13-never-back",
+  "part": "stage",
+  "file": "src/stage/deform/spot/spot-tool.ts",
+  "find": "} else hold.spring.step(frame.dt, [0, 0, 0], this.knobs.release, hold.fresh);",
+  "replace": "}",
+  "what": "松手不弹回",
+  "tests": [
+   "tests/deform-spot.test.ts"
+  ]
+ },
+ {
+  "id": "DG-14-amount-jumps",
+  "part": "stage",
+  "file": "src/stage/deform/spot/spot-tool.ts",
+  "find": "hold.limit > 0 ? limit + (hold.limit - limit) * Math.exp(-LIMIT_EASE * Math.max(0, frame.dt)) : limit;",
+  "replace": "limit;",
+  "what": "拉着时改幅度，一下子跳过去",
+  "tests": [
+   "tests/deform-spot.test.ts"
+  ]
+ },
+ {
+  "id": "DG-15-jelly-kicks-too",
+  "part": "stage",
+  "file": "src/unbound/figure-soft.ts",
+  "find": "if (started && !this.pull) this.pulling",
+  "replace": "if (started) this.pulling",
+  "what": "软层接手的地方，碰了才软还踢同一处",
+  "tests": [
+   "tests/deform-spot-figure.test.ts"
+  ]
+ },
+ {
+  "id": "DG-16-pull-end-keeps",
+  "part": "stage",
+  "file": "src/unbound/figure-soft.ts",
+  "find": "this.pulling.soft.pullEnd(this.jelly); this.letGo(); }",
+  "replace": "this.pulling.soft.pullEnd(this.jelly); }",
+  "what": "身体那边松手了，软的那块还抓着",
+  "tests": [
+   "tests/deform-spot-figure.test.ts"
+  ]
+ },
+ {
+  "id": "DG-17-touch-switch-ignored",
+  "part": "stage",
+  "file": "src/unbound/figure-soft.ts",
+  "find": "settings.touchSoft?.enabled ? settings.touchSoft.strength : 0",
+  "replace": "settings.touchSoft?.strength ?? 1",
+  "what": "碰了才软关着，轻点还凹",
+  "tests": [
+   "tests/deform-spot-figure.test.ts"
+  ]
+ },
+ {
+  "id": "DG-18-default-on",
+  "part": "stage",
+  "file": "shared/stage/deform-settings.ts",
+  "find": "spot: { enabled: false, amount: SPOT_AMOUNT",
+  "replace": "spot: { enabled: true, amount: SPOT_AMOUNT",
+  "what": "拉身体默认打开",
+  "tests": [
+   "tests/deform-spot.test.ts"
+  ]
+ },
+ {
+  "id": "DG-19-truthy-is-on",
+  "part": "stage",
+  "file": "shared/stage/deform-tuning.ts",
+  "find": "spot: { enabled: own(spot, 'enabled') === true",
+  "replace": "spot: { enabled: !!own(spot, 'enabled')",
+  "what": "不是真的 true 也算打开",
+  "tests": [
+   "tests/deform-spot.test.ts"
+  ]
+ },
+ {
+  "id": "DG-20-unbounded-amount",
+  "part": "stage",
+  "file": "shared/stage/deform-tuning.ts",
+  "find": "amount: clamp(own(spot, 'amount'), s.amount, start.amount)",
+  "replace": "amount: own(spot, 'amount') as number",
+  "what": "存的、传的幅度不限",
+  "tests": [
+   "tests/deform-spot.test.ts"
+  ]
+ },
+ {
+  "id": "DG-21-window-gate",
+  "part": "stage",
+  "file": "src/unbound/window-mode/window-pull.ts",
+  "find": "this.issued.get(hit) !== figure || !this.ports.shown() || pullRefusal(this.gates(), hit.group)) return false;\n    return figure.softPress",
+  "replace": "false) return false;\n    return figure.softPress",
+  "what": "睡着、藏着、手被牵着，按她也给软的那块",
+  "tests": [
+   "tests/deform-spot-figure.test.ts"
+  ]
+ },
+ {
+  "id": "DG-22-through-the-cloth",
+  "part": "stage",
+  "file": "src/stage/deform/deform-shader.ts",
+  "find": "* shDeformBack + shDeformKeep;",
+  "replace": "* shDeformBack;",
+  "what": "按进去的衣服让底下的身体穿出来",
+  "tests": [
+   "tests/deform-spot.test.ts"
+  ]
+ },
+ {
+  "id": "DG-23-cloth-sinks",
+  "part": "stage",
+  "file": "src/stage/deform/deform-shader.ts",
+  "find": "own.filter(tool => tool.depth === 'behind')",
+  "replace": "own",
+  "what": "拉出来的衣服也往后退（底下的身体露出来）",
+  "tests": [
+   "tests/deform-spot.test.ts"
+  ]
+ },
+ {
+  "id": "DG-24-not-patched",
+  "part": "stage",
+  "file": "src/stage/deform/soft-layer.ts",
+  "find": "if (tool.local) entry.live[t] = materialsOf(",
+  "replace": "if (tool.local) void materialsOf(",
+  "what": "抓住了却没有材质跟着动",
+  "tests": [
+   "tests/deform-spot.test.ts"
+  ]
+ },
+ {
+  "id": "DG-25-cheeks-yield-to-a-sleeve",
+  "part": "stage",
+  "file": "src/stage/deform/soft-layer.ts",
+  "find": "[...this.shown].some(tool => tool.name === 'grab')",
+  "replace": "this.tools.some(tool => tool.name === 'grab')",
+  "what": "只拉着袖子，果冻的脸颊也停手",
+  "tests": [
+   "tests/deform-spot.test.ts"
+  ]
+ },
+ {
+  "id": "DG-26-all-programs-warmed",
+  "part": "stage",
+  "file": "src/stage/deform/soft-layer.ts",
+  "find": "this.tools.some((_, t) => this.asked(t) && entry.reach[t].some(Boolean))",
+  "replace": "this.tools.some((_, t) => entry.reach[t].some(Boolean))",
+  "what": "没打开的工具也预编译一遍它的材质",
+  "tests": [
+   "tests/deform-spot.test.ts"
+  ]
+ },
+ {
+  "id": "DG-27-window-hand",
+  "part": "stage",
+  "file": "src/unbound/window-mode/window-pull.ts",
+  "find": "if (Number.isFinite(x + y)) this.ports.figure()?.softHand?.(this.ports.view(), x, y);",
+  "replace": "",
+  "what": "小窗里手挪了，软的那块不知道",
+  "tests": [
+   "tests/deform-spot-figure.test.ts"
+  ]
+ },
+ {
+  "id": "DG-28-window-let-go",
+  "part": "stage",
+  "file": "src/unbound/window-mode/window-pull.ts",
+  "find": "softLetGo(): void { this.ports.figure()?.softLetGo?.(); }",
+  "replace": "softLetGo(): void {}",
+  "what": "小窗里轻点松手，软的那块还抓着",
+  "tests": [
+   "tests/deform-spot-figure.test.ts"
+  ]
+ },
+ {
+  "id": "DG-29-full-screen-press",
+  "part": "stage",
+  "file": "src/unbound/pull-input.ts",
+  "find": "this.softSpan = figure.softPress?.(this.ports.view(), x, y) === true ? figure.softSpanPx?.() ?? null : null;",
+  "replace": "this.softSpan = null;",
+  "what": "全屏里按她没有软的那块",
+  "tests": [
+   "tests/deform-spot-figure.test.ts"
+  ]
+ },
+ {
+  "id": "DG-30-full-screen-let-go",
+  "part": "stage",
+  "file": "src/unbound/pull-input.ts",
+  "find": "    figure?.softLetGo?.();\n",
+  "replace": "",
+  "what": "全屏里松手（或她不让拉），软的那块还抓着",
+  "tests": [
+   "tests/deform-spot-figure.test.ts"
+  ]
+ },
+ {
+  "id": "DG-31-gather-past-the-limit",
+  "part": "stage",
+  "file": "src/stage/deform/spot/spot-tool.ts",
+  "find": "Math.min(GATHER, GATHER_MOST * hold.limit / hold.gather)",
+  "replace": "GATHER * 4",
+  "what": "收拢不算在上限里",
+  "tests": [
+   "tests/deform-spot.test.ts"
+  ]
+ },
+ {
+  "id": "DG-32-inward",
+  "part": "stage",
+  "file": "src/stage/deform/spot/spot-tool.ts",
+  "find": "* (1 - INWARD);",
+  "replace": "* 0;",
+  "what": "往她身体里按不再压小",
+  "tests": [
+   "tests/deform-spot.test.ts"
+  ]
+ },
+ {
+  "id": "DG-33-press-when-off",
+  "part": "stage",
+  "file": "src/stage/deform/soft-layer.ts",
+  "find": "!knobsOff(this.knobs) && this.gain > 0 && this.tools.some(tool => tool.takePress",
+  "replace": "this.tools.some(tool => tool.takePress",
+  "what": "总开关关着也接手",
+  "tests": [
+   "tests/deform-spot.test.ts"
+  ]
+ },
+ {
+  "id": "DG-34-share-forgotten",
+  "part": "stage",
+  "file": "src/stage/deform/spot/spot-tool.ts",
+  "find": "limit * Math.tanh(length / (share * limit)) / length",
+  "replace": "limit * Math.tanh(length / limit) / length",
+  "what": "抓住的那一点只跟一部分（手和面连不上）",
+  "tests": [
+   "tests/deform-spot.test.ts"
+  ]
+ },
+ {
+  "id": "DG-35-press-never-back",
+  "part": "stage",
+  "file": "src/stage/deform/spot/spot-tool.ts",
+  "find": "[hold.press, hold.pressSpeed] = springTo(hold.press, hold.pressSpeed, 0, 0, this.knobs.release, frame.dt); }",
+  "replace": "hold.press += hold.pressSpeed * frame.dt; }",
+  "what": "轻点凹下去弹不回来",
+  "tests": [
+   "tests/deform-spot.test.ts"
+  ]
+ },
+ {
+  "id": "DG-36-folds",
+  "part": "stage",
+  "file": "src/stage/deform/spot/spot-tool.ts",
+  "find": "room = foldRoom(move, hold.grads);",
+  "replace": "room = 1;",
+  "what": "拉到底时衣服折过来也照样画",
+  "tests": [
+   "tests/deform-spot-real.test.ts"
+  ]
+ },
+ {
+  "id": "DU-1-own-shape-stacked",
+  "part": "stage",
+  "file": "src/stage/deform/puff/puff-drive.ts",
+  "find": "const base = Math.max(ownShape ? 0 : clamp01(input.action), pout);",
+  "replace": "const base = Math.max(clamp01(input.action), pout);",
+  "what": "模型自己有鼓腮形状时，软层还在鼓腮动作上再叠一层鼓（动作由那个形状自己演）",
+  "tests": [
+   "tests/deform-puff.test.ts"
+  ]
+ },
+ {
+  "id": "DU-2-speech-ignored",
+  "part": "stage",
+  "file": "src/stage/deform/puff/puff-drive.ts",
+  "find": "return { left: Math.max(left * free, kept), right: Math.max(right * free, kept) };",
+  "replace": "return { left, right };",
+  "what": "说话时脸颊照样鼓（没给口型让位）",
+  "tests": [
+   "tests/deform-puff.test.ts"
+  ]
+ },
+ {
+  "id": "DU-3-any-morph-is-own-shape",
+  "part": "stage",
+  "file": "src/stage/deform/puff/puff-tool.ts",
+  "find": "if (offsets && offsets.some(value => value !== 0)) out.push",
+  "replace": "if (offsets) out.push",
+  "what": "一个什么顶点都不动的 cheekPuff 也算模型自己有鼓腮形状（软层就不鼓了）",
+  "tests": [
+   "tests/deform-puff.test.ts"
+  ]
+ },
+ {
+  "id": "DU-4-puff-not-under-small-limit",
+  "part": "stage",
+  "file": "src/stage/deform/puff/puff-tool.ts",
+  "find": "readonly tier = 'acted';",
+  "replace": "readonly tier = 'held';",
+  "what": "鼓不再守自己动的小上限（3% 头宽），归到手按着的那一档",
+  "tests": [
+   "tests/deform-puff.test.ts"
+  ]
+ },
+ {
+  "id": "DU-5-hair-over-cheek-moves",
+  "part": "stage",
+  "file": "src/stage/deform/puff/puff-field.ts",
+  "find": "* freeOfPhysics(owned[m]?.[v] ?? 0);",
+  "replace": "* 1;",
+  "what": "挂着物理的头发也被鼓出来的脸带着走",
+  "tests": [
+   "tests/deform-puff.test.ts"
+  ]
+ },
+ {
+  "id": "DU-6-knob-default-on",
+  "part": "stage",
+  "file": "shared/stage/deform-tuning.ts",
+  "find": "    puff: { enabled: false, amount: PUFF_AMOUNT },\n",
+  "replace": "    puff: { enabled: true, amount: PUFF_AMOUNT },\n",
+  "what": "鼓的旋钮默认就开着",
+  "tests": [
+   "tests/deform-puff.test.ts"
+  ]
+ },
+ {
+  "id": "DU-7-setting-default-on",
+  "part": "stage",
+  "file": "shared/stage/deform-settings.ts",
+  "find": "puff: { enabled: false, amount: PUFF_AMOUNT }, spot",
+  "replace": "puff: { enabled: true, amount: PUFF_AMOUNT }, spot",
+  "what": "鼓的设置默认就开着",
+  "tests": [
+   "tests/deform-puff.test.ts"
+  ]
+ },
+ {
+  "id": "DU-8-card-soft-without-layer",
+  "part": "stage",
+  "file": "shared/actions/her-actions.ts",
+  "find": "if (missing.length && face.soft && soft[face.soft] === true)",
+  "replace": "if (missing.length && face.soft)",
+  "what": "软层没开或没找到脸颊时，能力卡也说鼓腮「近似能做」",
+  "tests": [
+   "tests/deform-puff-wiring.test.ts"
+  ]
+ },
+ {
+  "id": "DU-9-plan-without-ready",
+  "part": "stage",
+  "file": "src/stage/deform/puff/puff-action.ts",
+  "find": "const soft = lacking && spec.soft === 'puff' && ready;",
+  "replace": "const soft = lacking && spec.soft === 'puff';",
+  "what": "软层没准备好时，鼓腮动作也不报「缺」而去演一个没人读的虚拟形状",
+  "tests": [
+   "tests/deform-puff-wiring.test.ts"
+  ]
+ },
+ {
+  "id": "DU-10-virtual-not-cleared",
+  "part": "stage",
+  "file": "src/stage/face-exclusive.ts",
+  "find": "    this.virtualNow = {};\n    const dt = Number.isFinite(delta)",
+  "replace": "    const dt = Number.isFinite(delta)",
+  "what": "虚拟形状的值每帧不清零（动作演完后脸颊还鼓着）",
+  "tests": [
+   "tests/deform-puff-wiring.test.ts"
+  ]
+ },
+ {
+  "id": "DU-11-chew-both-sides",
+  "part": "stage",
+  "file": "src/stage/deform/puff/puff-drive.ts",
+  "find": "turn = 0.5 + 0.5 * Math.sin(Math.PI * chew.phase);",
+  "replace": "turn = 0.5;",
+  "what": "嚼的时候左右不交替（两边一起鼓）",
+  "tests": [
+   "tests/deform-puff.test.ts"
+  ]
+ },
+ {
+  "id": "DU-12-gain-not-applied",
+  "part": "stage",
+  "file": "src/stage/deform/puff/puff-tool.ts",
+  "find": "out.set(this.side[0].x * frame.gain, this.side[1].x * frame.gain);",
+  "replace": "out.set(this.side[0].x, this.side[1].x);",
+  "what": "软层总开关淡出时鼓不跟着淡（关的一帧猛地收回）",
+  "tests": [
+   "tests/deform-puff.test.ts"
+  ]
+ },
+ {
+  "id": "DU-13-cut-keeps-spring",
+  "part": "stage",
+  "file": "src/stage/deform/puff/puff-tool.ts",
+  "find": "for (const s of this.side) { s.x = 0; s.v = 0; s.goal = 0; }",
+  "replace": "for (const s of this.side) { s.v = 0; s.goal = 0; }",
+  "what": "硬切（守卫重置、瞬移）后弹簧还留着旧位置，下一帧又弹回去",
+  "tests": [
+   "tests/deform-puff.test.ts"
+  ]
+ },
+ {
+  "id": "DU-14-pout-from-nowhere",
+  "part": "stage",
+  "file": "src/stage/deform/puff/puff-action.ts",
+  "find": "drive: soft ? 'puff' : spec.drives && ready ? spec.drives : null",
+  "replace": "drive: soft ? 'puff' : spec.drives ? spec.drives : null",
+  "what": "软层没开时撅嘴动作也往没人读的虚拟形状里写",
+  "tests": [
+   "tests/deform-puff-wiring.test.ts"
+  ]
+ },
+ {
+  "id": "DU-15-face-puff-ease-dropped",
+  "part": "stage",
+  "file": "src/stage/deform/puff/puff-drive.ts",
+  "find": "chew: chew ?? null, free: clamp01(free), ...(poutStay",
+  "replace": "chew: chew ?? null, free: 1, ...(poutStay",
+  "what": "脸交给鼓的信息里没带「嘴被说话占着」",
+  "tests": [
+   "tests/deform-puff-wiring.test.ts"
+  ]
+ },
+ {
+  "id": "DU-16-pout-action-ignored",
+  "part": "stage",
+  "file": "src/stage/deform/puff/puff-drive.ts",
+  "find": "const pout = Math.max(clamp01(face?.pout ?? 0), clamp01(poutAction));",
+  "replace": "const pout = clamp01(face?.pout ?? 0);",
+  "what": "撅嘴动作演着时不带一点鼓",
+  "tests": [
+   "tests/deform-puff-wiring.test.ts"
+  ]
+ },
+ {
+  "id": "DU-17-face-wire-speech",
+  "part": "stage",
+  "file": "src/unbound/window-mode/window-face.ts",
+  "find": "fb?.chew ?? undefined, this.expressions.mouthFreeNow,",
+  "replace": "fb?.chew ?? undefined, 1,",
+  "what": "窗口的脸没把「说话时让开」交给鼓",
+  "tests": [
+   "tests/deform-puff-gene.test.ts"
+  ]
+ },
+ {
+  "id": "DU-18-body-forgets-puff",
+  "part": "stage",
+  "file": "src/unbound/window-mode/window-body.ts",
+  "find": "    figure.setPuff(face?.puff ?? null); // the soft layer's puff reads her face (a pout, a chew, speech's ease), read only\n",
+  "replace": "",
+  "what": "身体帧没把脸给的鼓的信息交给身形",
+  "tests": [
+   "tests/deform-puff-gene.test.ts"
+  ]
+ },
+ {
+  "id": "DS-1-report-reason-agrees",
+  "part": "stage",
+  "file": "shared/stage/deform-page.ts",
+  "find": "    if (usable !== (reason === null)) return null;\n",
+  "replace": "",
+  "what": "舞台报告「能用」却带着不能用的原因（或反过来）也被收下，设置页上这一行会又灰又不说话",
+  "tests": [
+   "tests/deform-page.test.ts"
+  ]
+ },
+ {
+  "id": "DS-2-report-ms-bounded",
+  "part": "stage",
+  "file": "shared/stage/deform-page.ts",
+  "find": "ms: Math.round(Math.min(1000, Math.max(0, ms)) * 1000) / 1000 });",
+  "replace": "ms });",
+  "what": "窗口报来的每帧毫秒数不设上下限，页面上会显示荒唐的数字",
+  "tests": [
+   "tests/deform-page.test.ts"
+  ]
+ },
+ {
+  "id": "DS-3-report-only-as-itself",
+  "part": "stage",
+  "file": "electron/stage/soft-link.ts",
+  "find": "if (!report || report.where !== from) throw",
+  "replace": "if (!report) throw",
+  "what": "小窗可以冒充全屏（或反过来）给设置页报告软层的情况",
+  "tests": [
+   "tests/deform-page.test.ts"
+  ]
+ },
+ {
+  "id": "DS-4-try-while-hidden",
+  "part": "stage",
+  "file": "electron/stage/soft-link.ts",
+  "find": "    if (!stage) return Promise.resolve('hidden');\n",
+  "replace": "",
+  "what": "她藏着的时候「试一下」照样往某个窗口发，页面得不到「她藏着」这个原因",
+  "tests": [
+   "tests/deform-page.test.ts"
+  ]
+ },
+ {
+  "id": "DS-5-answer-from-other-stage",
+  "part": "stage",
+  "file": "electron/stage/soft-link.ts",
+  "find": "if (entry && entry.stage === from) {",
+  "replace": "if (entry) {",
+  "what": "没被问的那个舞台的回答也算数，「试一下」会收到别人的回执",
+  "tests": [
+   "tests/deform-page.test.ts"
+  ]
+ },
+ {
+  "id": "DS-6-watch-never-ends",
+  "part": "stage",
+  "file": "electron/stage/soft-link.ts",
+  "find": "- this.watchedAt < SOFT_WATCH_MS; }",
+  "replace": "- this.watchedAt < Infinity; }",
+  "what": "设置页关掉以后舞台还一直当有人在看，一直帮软层看模型、勤快地报告",
+  "tests": [
+   "tests/deform-page.test.ts"
+  ]
+ },
+ {
+  "id": "DS-7-push-every-time",
+  "part": "stage",
+  "file": "electron/stage/soft-link.ts",
+  "find": "    if (key === this.pushed) return;\n",
+  "replace": "",
+  "what": "同一份报告一遍又一遍推给控制窗口",
+  "tests": [
+   "tests/deform-page.test.ts"
+  ]
+ },
+ {
+  "id": "DS-8-any-sender-reports",
+  "part": "stage",
+  "file": "electron/stage/soft-link.ts",
+  "find": "companion !== null && typeof sender === 'number' && sender === companion;",
+  "replace": "true;",
+  "what": "控制窗口或别的窗口也能替桌宠窗口的舞台报告软层的情况",
+  "tests": [
+   "tests/deform-page.test.ts"
+  ]
+ },
+ {
+  "id": "DS-9-look-without-being-asked",
+  "part": "stage",
+  "file": "src/stage/deform/soft-report.ts",
+  "find": "if (figure && this.watched) {",
+  "replace": "if (figure) {",
+  "what": "没人看设置页时舞台也替软层找部位（每个模型白白多花一点处理器）",
+  "tests": [
+   "tests/deform-page.test.ts"
+  ]
+ },
+ {
+  "id": "DS-10-ms-noise-is-news",
+  "part": "stage",
+  "file": "src/stage/deform/soft-report.ts",
+  "find": "const quantize = (ms: number): number => Math.round(Math.round(ms / MS_STEP) * MS_STEP * 100) / 100;",
+  "replace": "const quantize = (ms: number): number => ms;",
+  "what": "每帧耗时的零头也当成变化，每秒都在报告",
+  "tests": [
+   "tests/deform-page.test.ts"
+  ]
+ },
+ {
+  "id": "DS-11-answer-always-yes",
+  "part": "stage",
+  "file": "src/stage/deform/soft-report.ts",
+  "find": "ok = !!figure && figure.trySoft(request.tool, request.side === -1 ? -1 : 1);",
+  "replace": "ok = true;",
+  "what": "没载入模型、或软层做不出来时，「试一下」也回答「演了」",
+  "tests": [
+   "tests/deform-page.test.ts"
+  ]
+ },
+ {
+  "id": "DS-12-amount-range",
+  "part": "stage",
+  "file": "shared/stage/deform-page.ts",
+  "find": "value >= min && value <= max ? softToolPatch(mine.tool, { amount: value / 100 })",
+  "replace": "value >= min ? softToolPatch(mine.tool, { amount: value / 100 })",
+  "what": "三方互通能把捏脸的幅度设到大得离谱（主机还会再夹一次，但通道不该放行）",
+  "tests": [
+   "tests/deform-page.test.ts"
+  ]
+ },
+ {
+  "id": "DS-13-rebound-range",
+  "part": "stage",
+  "file": "shared/stage/deform-page.ts",
+  "find": "value >= 0 && value <= 100 ? softToolPatch(mine.tool, { rebound",
+  "replace": "value >= 0 ? softToolPatch(mine.tool, { rebound",
+  "what": "三方互通接受超过 100 的回弹快慢",
+  "tests": [
+   "tests/deform-page.test.ts"
+  ]
+ },
+ {
+  "id": "DS-14-try-any-does-nothing",
+  "part": "stage",
+  "file": "src/unbound/figure-soft.ts",
+  "find": "(tool === 'any' ? DEFORM_TOOLS.some(name => layer.tryOut(name, side)) : layer.tryOut(tool, side))",
+  "replace": "(tool === 'any' ? false : layer.tryOut(tool, side))",
+  "what": "设置页最上面的「试一下」什么也演不出来",
+  "tests": [
+   "tests/deform-page.test.ts"
+  ]
+ },
+ {
+  "id": "DS-15-unlooked-says-looked",
+  "part": "stage",
+  "file": "src/unbound/figure-soft.ts",
+  "find": "    if (!this.looked) return { looked: false, supported: false, status: [] };",
+  "replace": "    if (!this.looked) return { looked: true, supported: false, status: [] };",
+  "what": "还没看过的模型被报成「看过了，一样都不能用」，设置页会把每一行都灰掉",
+  "tests": [
+   "tests/deform-page.test.ts"
+  ]
+ },
+ {
+  "id": "DS-16-page-buttons-enabled-when-off",
+  "part": "stage",
+  "file": "src/settings/soft-layer-page.ts",
+  "find": "    els.try.disabled = busy || !row.usable || !masterOn || !row.enabled;",
+  "replace": "    els.try.disabled = busy || !row.usable;",
+  "what": "总开关关着、这一样也关着时，这一行的「试一下」还能按",
+  "tests": [
+   "tests/soft-layer-page.test.ts"
+  ]
+ },
+ {
+  "id": "DS-17-top-try-when-off",
+  "part": "stage",
+  "file": "src/settings/soft-layer-page.ts",
+  "find": "    this.tryAll.disabled = busy || !settings.enabled || !anyUsable;",
+  "replace": "    this.tryAll.disabled = busy;",
+  "what": "总开关关着时最上面的「试一下」还能按（按了她也演不出来）",
+  "tests": [
+   "tests/soft-layer-page.test.ts"
+  ]
+ },
+ {
+  "id": "DS-18-unusable-row-alive",
+  "part": "stage",
+  "file": "src/settings/soft-layer-page.ts",
+  "find": "    els.enabled.checked = row.enabled; els.enabled.disabled = !row.usable;",
+  "replace": "    els.enabled.checked = row.enabled; els.enabled.disabled = false;",
+  "what": "这个模型用不了的那一行不灰，开关还能开",
+  "tests": [
+   "tests/soft-layer-page.test.ts"
+  ]
+ },
+ {
+  "id": "DS-19-master-not-saved",
+  "part": "stage",
+  "file": "src/settings/soft-layer-page.ts",
+  "find": "    this.master.onchange = () => this.save(softMasterPatch(this.master.checked));",
+  "replace": "    this.master.onchange = () => {};",
+  "what": "改了总开关没有存（得有保存按钮才存）",
+  "tests": [
+   "tests/soft-layer-page.test.ts"
+  ]
+ },
+ {
+  "id": "DS-20-page-asks-while-hidden",
+  "part": "stage",
+  "file": "src/settings/soft-layer-page.ts",
+  "find": "if (this.shown()) this.ask();",
+  "replace": "this.ask();",
+  "what": "设置页不在屏幕上时也一直在问舞台，舞台一直当有人在看",
+  "tests": [
+   "tests/soft-layer-page.test.ts"
+  ]
+ },
+ {
+  "id": "DS-21-touch-gate-wrong-name",
+  "part": "stage",
+  "file": "src/settings/soft-touch-gate.ts",
+  "find": "const ID: ChannelGateId = 'touchSoft';",
+  "replace": "const ID: ChannelGateId = 'unboundEntry';",
+  "what": "搬到「软软的」的「碰了才软」开关改的是别的开关",
+  "tests": [
+   "tests/soft-layer-page.test.ts"
+  ]
+ },
+ {
+  "id": "DS-22-reset-not-defaults",
+  "part": "stage",
+  "file": "src/settings/soft-layer-page.ts",
+  "find": "    this.save({ enabled: base.enabled, softness: base.softness, tools });",
+  "replace": "    this.save({ enabled: base.enabled, tools });",
+  "what": "「恢复默认」没把整体软硬也改回默认",
+  "tests": [
+   "tests/soft-layer-page.test.ts"
+  ]
+ },
+ {
+  "id": "DU-19-acted-limit-is-small-one",
+  "part": "stage",
+  "file": "src/stage/deform/soft-layer.ts",
+  "find": "this.uniforms[ACTED_UNIFORM].value = ACTED_LIMIT * head.worldWidth;",
+  "replace": "this.uniforms[ACTED_UNIFORM].value = ALWAYS_LIMIT * head.worldWidth;",
+  "what": "她有意演的那一档的上限按了自己动的小上限（鼓又被压回 3%）",
+  "tests": [
+   "tests/deform-puff.test.ts"
+  ]
+ },
+ {
+  "id": "DU-20-ready-ignores-switches",
+  "part": "stage",
+  "file": "shared/stage/soft-puff.ts",
+  "find": "return softPuffFound(report) && settings?.enabled === true && settings.tools.puff.enabled === true;",
+  "replace": "return softPuffFound(report);",
+  "what": "软层或鼓关着时，档案里照样记「软层能鼓」（她还会去选）",
+  "tests": [
+   "tests/deform-puff-record.test.ts"
+  ]
+ },
+ {
+  "id": "DU-21-ready-ignores-cheeks",
+  "part": "stage",
+  "file": "shared/stage/soft-puff.ts",
+  "find": "report.status.some(entry => entry.tool === 'puff' && entry.usable)",
+  "replace": "report.status.some(entry => entry.tool === 'puff')",
+  "what": "没认出脸颊时也记「软层能鼓」",
+  "tests": [
+   "tests/deform-puff-record.test.ts"
+  ]
+ },
+ {
+  "id": "DU-22-pick-ignores-record",
+  "part": "stage",
+  "file": "electron/brain/chat-actions-host.ts",
+  "find": "{ puff: read.view.record?.softPuff === true }",
+  "replace": "{ puff: true }",
+  "what": "她选动作时不看档案，没有鼓腮形状的模型一律当近似能做",
+  "tests": [
+   "tests/deform-puff-record.test.ts"
+  ]
+ },
+ {
+  "id": "DU-23-record-drops-flag",
+  "part": "stage",
+  "file": "shared/stage/model-capability-check.ts",
+  "find": "...(value.softPuff === true ? { softPuff: true } : {}), ",
+  "replace": "",
+  "what": "档案读回来时丢掉「软层能鼓」",
+  "tests": [
+   "tests/deform-puff-record.test.ts"
+  ]
+ },
+ {
+  "id": "DU-24-host-never-clears",
+  "part": "stage",
+  "file": "electron/stage/model-capability-host.ts",
+  "find": "return ready ? { ...rest, softPuff: true } : rest;",
+  "replace": "return { ...rest, softPuff: true };",
+  "what": "软层关了档案里还留着「能鼓」",
+  "tests": [
+   "tests/deform-puff-record.test.ts"
+  ]
+ },
+ {
+  "id": "DU-25-card-ignores-record",
+  "part": "stage",
+  "file": "src/stage/model-capability-sync.ts",
+  "find": "{ puff: this.modelKey ? this.record?.softPuff === true : false }",
+  "replace": "{}",
+  "what": "角色页能力卡不看档案（不显示近似）",
+  "tests": [
+   "tests/model-capability.test.ts",
+   "tests/deform-puff-record.test.ts"
+  ]
+ },
+ {
+  "id": "DU-19-pout-puff-gives-way",
+  "part": "stage",
+  "file": "src/stage/deform/puff/puff-drive.ts",
+  "find": "pout * (free + stay * (1 - free));",
+  "replace": "pout * free;",
+  "what": "边说边撅嘴：没有自己鼓腮形状的模型，说话时撅嘴的脸颊又平了",
+  "tests": [
+   "tests/pout-talk.test.ts"
+  ]
+ },
+ {
+  "id": "DU-20-own-shape-two-shares",
+  "part": "stage",
+  "file": "src/stage/deform/puff/puff-drive.ts",
+  "find": "const kept = pout * (free + stay * (1 - free));",
+  "replace": "const kept = pout * (free + stay * (1 - free)) + clamp01(own);",
+  "what": "撅嘴的鼓叠上自己鼓腮形状还露着的那份：软层不该看自己的形状（Gene 脸颊正面看不出就是因为只靠它）",
+  "tests": [
+   "tests/pout-talk.test.ts"
+  ]
+ },
+ {
+  "id": "DU-22-face-forgets-pout-stay",
+  "part": "stage",
+  "file": "src/unbound/window-mode/window-face.ts",
+  "find": ", this.expressions.mouthFreeNow, PART_MIX_KNOBS.poutPuffTalk)",
+  "replace": ", this.expressions.mouthFreeNow)",
+  "what": "边说边撅嘴：脸没告诉软层说话时撅嘴的鼓留几成",
+  "tests": [
+   "tests/pout-talk.test.ts"
+  ]
+ },
+ {
+  "id": "DB-1-hips-move",
+  "part": "stage",
+  "file": "src/stage/deform/box/box-field.ts",
+  "find": "feet = ease5((y - hips) / (ABOVE_HIPS * width));",
+  "replace": "feet = 1;",
+  "what": "髋部和髋部以下也跟着动（脚会滑）",
+  "tests": [
+   "tests/deform-box.test.ts",
+   "tests/deform-box-real.test.ts"
+  ]
+ },
+ {
+  "id": "DB-2-features-on-rim",
+  "part": "stage",
+  "file": "src/stage/deform/box/box-field.ts",
+  "find": "eyeball = Math.min(eyeball, (points[i] - pivot[2]) / width);",
+  "replace": "eyeball = Math.max(eyeball, (points[i] - pivot[2]) / width);",
+  "what": "五官算进了头边缘，眼睛嘴巴各自变形",
+  "tests": [
+   "tests/deform-box-real.test.ts"
+  ]
+ },
+ {
+  "id": "DB-3-face-share-lost",
+  "part": "stage",
+  "file": "src/stage/deform/box/box-field.ts",
+  "find": "const place = 1 - (1 - crown) * (1 - behind) * (1 - aside)",
+  "replace": "const place = 1",
+  "what": "整张脸也按头发外缘的幅度晃，五官相对头盒不再一体",
+  "tests": [
+   "tests/deform-box-real.test.ts"
+  ]
+ },
+ {
+  "id": "DB-4-chin-in-fade",
+  "part": "stage",
+  "file": "src/stage/deform/box/box-field.ts",
+  "find": "ease5((qy - chin + BELOW) / BELOW)",
+  "replace": "ease5((qy + 0.2) / BELOW)",
+  "what": "下巴和嘴落进渐变里，脸自己被拉长",
+  "tests": [
+   "tests/deform-box-real.test.ts"
+  ]
+ },
+ {
+  "id": "DB-5-physics-hangs",
+  "part": "stage",
+  "file": "src/stage/deform/box/box-field.ts",
+  "find": "(hang?.[v] ?? 0) * freeOfPhysics(owned[m]?.[v] ?? 0)",
+  "replace": "(hang?.[v] ?? 0)",
+  "what": "归物理管的头发再给一份「垂下来多少」的慢半拍（晃两遍）",
+  "tests": [
+   "tests/deform-box.test.ts"
+  ]
+ },
+ {
+  "id": "DB-6-tier-held",
+  "part": "stage",
+  "file": "src/stage/deform/box/box-tool.ts",
+  "find": "readonly tier = 'always';",
+  "replace": "readonly tier = 'held';",
+  "what": "盒不守自己动的小上限",
+  "tests": [
+   "tests/deform-box.test.ts"
+  ]
+ },
+ {
+  "id": "DB-7-shader-face-whole",
+  "part": "stage",
+  "file": "src/stage/deform/box/box-tool.ts",
+  "find": "${FACE_SHARE.toFixed(4)} * shDeformBoxT",
+  "replace": "shDeformBoxT",
+  "what": "着色器里脸也拿到全部的慢半拍",
+  "tests": [
+   "tests/deform-box.test.ts"
+  ]
+ },
+ {
+  "id": "DB-8-lag-unbounded",
+  "part": "stage",
+  "file": "src/stage/deform/box/box-drive.ts",
+  "find": "const k = limit * Math.tanh(size / limit) / size * gain;",
+  "replace": "const k = gain;",
+  "what": "慢半拍没有上限",
+  "tests": [
+   "tests/deform-box.test.ts"
+  ]
+ },
+ {
+  "id": "DB-9-lag-not-caught-up",
+  "part": "stage",
+  "file": "src/stage/deform/box/box-drive.ts",
+  "find": "this.x[i] = x - d; this.v[i] = v;",
+  "replace": "this.x[i] = x; this.v[i] = v;",
+  "what": "慢半拍不减去头真正转了多少（越转越偏）",
+  "tests": [
+   "tests/deform-box.test.ts"
+  ]
+ },
+ {
+  "id": "DB-10-lag-euler",
+  "part": "stage",
+  "file": "src/stage/deform/box/box-drive.ts",
+  "find": "[x, v] = springTo(this.x[i], this.v[i], 0, d, spring, dt);",
+  "replace": "v = this.v[i] - ((this.x[i]) * (2 * Math.PI * spring.hz) ** 2 + this.v[i] * 4 * Math.PI * spring.hz * spring.damping) * dt, x = this.x[i] + v * dt;",
+  "what": "固定步长积分：帧率不同结果不同，大帧间隔会爆",
+  "tests": [
+   "tests/deform-box.test.ts"
+  ]
+ },
+ {
+  "id": "DB-11-cut-kicks",
+  "part": "stage",
+  "file": "src/stage/deform/box/box-drive.ts",
+  "find": "for (const part of [this.head, this.chest, this.stress, this.pat, this.land, this.laugh, ...this.drawn]) part.zero();",
+  "replace": "",
+  "what": "硬切后慢半拍还留着（回来时弹一下）",
+  "tests": [
+   "tests/deform-box.test.ts"
+  ]
+ },
+ {
+  "id": "DB-12-cut-keeps-history",
+  "part": "stage",
+  "file": "src/stage/deform/box/box-tool.ts",
+  "find": "cut(drop: boolean): void { this.drive.cut(drop); this.head.forget(); this.chest?.forget();",
+  "replace": "cut(drop: boolean): void { this.drive.cut(drop);",
+  "what": "硬切、暂停后把那一跳当成转头",
+  "tests": [
+   "tests/deform-box.test.ts"
+  ]
+ },
+ {
+  "id": "DB-13-teleport-counts",
+  "part": "stage",
+  "file": "src/stage/deform/box/box-tool.ts",
+  "find": "if (angle <= MAX_TURN_RATE * dt) {",
+  "replace": "{",
+  "what": "太快的一步（瞬移）也给冲量",
+  "tests": [
+   "tests/deform-box.test.ts"
+  ]
+ },
+ {
+  "id": "DB-14-off-still-moves",
+  "part": "stage",
+  "file": "src/stage/deform/box/box-tool.ts",
+  "find": "this.knobs.enabled ? this.knobs : null);",
+  "replace": "this.knobs);",
+  "what": "这一样关着还在动",
+  "tests": [
+   "tests/deform-box.test.ts"
+  ]
+ },
+ {
+  "id": "DB-15-gain-skipped",
+  "part": "stage",
+  "file": "src/stage/deform/box/box-tool.ts",
+  "find": "name === 'turn' || name === 'move' || name === 'crown' ? frame.gain : body",
+  "replace": "1",
+  "what": "总开关淡入淡出时盒不跟着淡（关的一帧猛地收回）",
+  "tests": [
+   "tests/deform-box.test.ts",
+   "tests/deform-box-figure.test.ts"
+  ]
+ },
+ {
+  "id": "DB-16-knob-snaps",
+  "part": "stage",
+  "file": "src/stage/deform/box/box-drive.ts",
+  "find": "const off = !sizes, amount = this.amount.step(dt, sizes?.amount ?? 0, SPRINGS.knob), wide = this.breathing.step(dt, sizes?.breath ?? 0, SPRINGS.knob)",
+  "replace": "const off = !sizes, amount = (this.amount.x = sizes?.amount ?? 0), wide = (this.breathing.x = sizes?.breath ?? 0)",
+  "what": "拖滑块、开关时一帧跳过去",
+  "tests": [
+   "tests/deform-box.test.ts",
+   "tests/deform-box-figure.test.ts"
+  ]
+ },
+ {
+  "id": "DB-17-breath-own-beat",
+  "part": "stage",
+  "file": "src/unbound/figure-soft.ts",
+  "find": "breath: this.body.breath, box:",
+  "replace": "breath: 0.5 * Math.sin(performance.now() / 900), box:",
+  "what": "盒另起一个呼吸节拍，不用身体那个",
+  "tests": [
+   "tests/deform-box-figure.test.ts"
+  ]
+ },
+ {
+  "id": "DB-18-breath-not-handed",
+  "part": "stage",
+  "file": "src/unbound/figure.ts",
+  "find": "this.soft.frame(delta, breath, gait.hopLift);",
+  "replace": "this.soft.frame(delta);",
+  "what": "身体的呼吸没有交给盒",
+  "tests": [
+   "tests/deform-box-figure.test.ts"
+  ]
+ },
+ {
+  "id": "DB-19-breath-slider-ignored",
+  "part": "stage",
+  "file": "src/stage/deform/box/box-drive.ts",
+  "find": "soften(own * (1 - 0.8 * deep) + DEEP * deep, BREATH_MOST) * wide;",
+  "replace": "soften(own * (1 - 0.8 * deep) + DEEP * deep, BREATH_MOST);",
+  "what": "呼吸滑块拉到 0 还看得见",
+  "tests": [
+   "tests/deform-box.test.ts"
+  ]
+ },
+ {
+  "id": "DB-20-trial-turn-snaps",
+  "part": "stage",
+  "file": "src/stage/deform/box/trial-turn.ts",
+  "find": "[this.x, this.v] = springTo(this.x, this.v, this.goal, next, FOLLOW, dt); this.goal = next;",
+  "replace": "this.x = next; this.goal = next;",
+  "what": "「试一下」中途关掉，头一帧弹回",
+  "tests": [
+   "tests/deform-box.test.ts",
+   "tests/deform-box-figure.test.ts"
+  ]
+ },
+ {
+  "id": "DB-21-trial-turn-missing",
+  "part": "stage",
+  "file": "src/unbound/figure.ts",
+  "find": "if (showOff !== 0) this.rotate(this.head ?? this.neck, 0, showOff, 0);",
+  "replace": "",
+  "what": "「试一下」头不转",
+  "tests": [
+   "tests/deform-box-figure.test.ts"
+  ]
+ },
+ {
+  "id": "DB-22-layer2-not-yielding",
+  "part": "stage",
+  "file": "src/unbound/figure-soft.ts",
+  "find": "this.jelly.yieldBox(this.layer?.usable('box') === true);",
+  "replace": "",
+  "what": "盒开着，果冻第 2 层的头和脖子还在晃（过冲两遍）",
+  "tests": [
+   "tests/deform-box-wiring.test.ts"
+  ]
+ },
+ {
+  "id": "DB-23-layer2-yields-all",
+  "part": "stage",
+  "file": "src/stage/jelly/stage-jelly.ts",
+  "find": "new Set<FollowRegion>(['head', 'neck'])",
+  "replace": "new Set<FollowRegion>(['head', 'neck', 'spine'])",
+  "what": "盒开着把果冻第 2 层的脊柱也停了",
+  "tests": [
+   "tests/deform-box-wiring.test.ts"
+  ]
+ },
+ {
+  "id": "DB-24-layer2-cut",
+  "part": "stage",
+  "file": "src/stage/jelly/follow-through.ts",
+  "find": "s.share = Math.min(1, Math.max(0, s.share + (this.yielded?.has(s.region) ? -dt : dt) / FADE_SECONDS));",
+  "replace": "s.share = this.yielded?.has(s.region) ? 0 : 1;",
+  "what": "让位是一帧切掉，不是淡出",
+  "tests": [
+   "tests/deform-box.test.ts",
+   "tests/deform-box-wiring.test.ts"
+  ]
+ },
+ {
+  "id": "DB-25-default-on",
+  "part": "stage",
+  "file": "shared/stage/deform-settings.ts",
+  "find": "box: { enabled: false, amount: BOX_AMOUNT, breath: BOX_BREATH } } };",
+  "replace": "box: { enabled: true, amount: BOX_AMOUNT, breath: BOX_BREATH } } };",
+  "what": "盒默认开着",
+  "tests": [
+   "tests/deform-box.test.ts"
+  ]
+ },
+ {
+  "id": "DB-26-bounds-lost",
+  "part": "stage",
+  "file": "shared/stage/deform-tuning.ts",
+  "find": "amount: clamp(own(box, 'amount'), x.amount, BOX_AMOUNT), breath: clamp(own(box, 'breath'), x.breath, BOX_BREATH)",
+  "replace": "amount: own(box, 'amount') as number, breath: own(box, 'breath') as number",
+  "what": "幅度没有夹住",
+  "tests": [
+   "tests/deform-box.test.ts"
+  ]
+ },
+ {
+  "id": "DB-27-window-not-handed",
+  "part": "stage",
+  "file": "src/unbound/window-mode/window-body.ts",
+  "find": "figure.setSoftFace(face?.softFace ?? null);",
+  "replace": "",
+  "what": "小窗里脸和心情没有交给盒",
+  "tests": [
+   "tests/deform-box-wiring.test.ts"
+  ]
+ },
+ {
+  "id": "DB-28-full-not-handed",
+  "part": "stage",
+  "file": "src/unbound/her/out-page.ts",
+  "find": "figure?.setSoftFace(out.face?.softFace ?? null);",
+  "replace": "",
+  "what": "全屏里脸和心情没有交给盒",
+  "tests": [
+   "tests/deform-box-wiring.test.ts"
+  ]
+ },
+ {
+  "id": "DB-29-sad-by-name",
+  "part": "stage",
+  "file": "src/mood/mood-feedback.ts",
+  "find": "sad += entry.weight * (SLUMPS[entry.label] ?? 0);",
+  "replace": "sad += SLUMPS[state.mood] ?? 0;",
+  "what": "难过的形状按心情名字一下切换，不看数",
+  "tests": [
+   "tests/deform-box-wiring.test.ts"
+  ]
+ },
+ {
+  "id": "DB-30-music-stresses",
+  "part": "stage",
+  "file": "src/voice/speech-face/layer.ts",
+  "find": "(STRESS[item.intent] ?? 0)",
+  "replace": "(STRESS[item.intent] ?? 1)",
+  "what": "歌的重音当成她说话的强调",
+  "tests": [
+   "tests/deform-box-wiring.test.ts"
+  ]
+ },
+ {
+  "id": "DB-31-pinned-left",
+  "part": "stage",
+  "file": "src/stage/deform/box/pinned.ts",
+  "find": "e[12] = x; e[13] = y; e[14] = z; after.apply",
+  "replace": "after.apply",
+  "what": "头饰画完没有放回原处（越走越远）",
+  "tests": [
+   "tests/deform-box-figure.test.ts"
+  ]
+ },
+ {
+  "id": "DB-32-pinned-hooks-stay",
+  "part": "stage",
+  "file": "src/stage/deform/box/pinned.ts",
+  "find": "if (own[0]) target.onBeforeRender = before; else delete target.onBeforeRender;",
+  "replace": "",
+  "what": "关掉后头饰的画前钩子还在",
+  "tests": [
+   "tests/deform-box-figure.test.ts"
+  ]
+ },
+ {
+  "id": "DB-33-show-surprise-lost",
+  "part": "stage",
+  "file": "src/unbound/window-mode/window-proc-life.ts",
+  "find": "...(face.softFace && (life.expr.surprise ?? 0) > face.softFace.surprise ? { softFace: { ...face.softFace, surprise: Math.min(1, life.expr.surprise ?? 0) } } : {}),",
+  "replace": "",
+  "what": "惊喜演出的惊讶没有交给盒",
+  "tests": [
+   "tests/deform-box-wiring.test.ts"
+  ]
+ },
+ {
+  "id": "PS-10-peak-not-reset",
+  "part": "stage",
+  "file": "src/stage/deform/grab/pinch-tool.ts",
+  "find": "if (pinch?.pinching === true && !this.pinching) this.peak = 0;",
+  "replace": "",
+  "what": "新的一捏还带着上一次捏脸的最大力度",
+  "tests": [
+   "tests/pinch-strength.test.ts"
+  ]
+ },
+ {
+  "id": "PS-11-strength-when-off",
+  "part": "stage",
+  "file": "src/stage/deform/soft-layer.ts",
+  "find": "return this.supported && this.usable('grab') ? this.tools.find(tool => tool.name === 'grab')?.strength?.() ?? null : null;",
+  "replace": "return this.tools.find(tool => tool.name === 'grab')?.strength?.() ?? null;",
+  "what": "软层或捏脸工具关着也报力度",
+  "tests": [
+   "tests/pinch-strength.test.ts"
+  ]
+ },
+ {
+  "id": "PS-14-peak-last",
+  "part": "stage",
+  "file": "src/stage/deform/grab/pinch-tool.ts",
+  "find": "this.peak = Math.max(this.peak, dragStrength(pinch.x, pinch.y));",
+  "replace": "this.peak = dragStrength(pinch.x, pinch.y);",
+  "what": "力度只记最后一刻的手，不记这次捏里最大的",
+  "tests": [
+   "tests/pinch-strength.test.ts"
+  ]
+ },
+ {
+  "id": "SP-1-whole-drag-counts",
+  "part": "stage",
+  "file": "shared/behaviors/pull/session.ts",
+  "find": "if (this.softSpan > 0) return drag <= this.softSpan ? 0 : Math.min(1, (drag - this.softSpan) / Math.max(1e-6, full - this.softSpan));",
+  "replace": "if (this.softSpan > 0) return Math.min(1, drag / Math.max(1e-6, full));",
+  "what": "软的那一段也算进拉的力度（整段拖动都算用力）",
+  "tests": [
+   "tests/soft-pull-strength.test.ts"
+  ]
+ },
+ {
+  "id": "SP-2-held-from-press",
+  "part": "stage",
+  "file": "shared/behaviors/pull/session.ts",
+  "find": "return this.pastAt === null ? 0 : Math.max(0, at - this.pastAt);",
+  "replace": "return Math.max(0, at - press.at);",
+  "what": "只捏着软的不放也算拉住很久（涨紧张和压力）",
+  "tests": [
+   "tests/soft-pull-strength.test.ts"
+  ]
+ },
+ {
+  "id": "SP-3-window-span-not-given",
+  "part": "stage",
+  "note": "no-pet-ok: 文件名保持原名",
+  "file": "src/mood/pet-pull.ts",
+  "find": "    try { this.session.setSoftSpan(this.options.stage.softSpan?.() ?? null); } catch { /* a soft stretch is never a reason for an error */ }\n",
+  "replace": "",
+  "what": "小窗的拉她不把软的那一段交给力度的尺子",
+  "tests": [
+   "tests/soft-pull-strength.test.ts"
+  ]
+ },
+ {
+  "id": "SP-4-fullscreen-limb-span-not-given",
+  "part": "stage",
+  "file": "src/unbound/pull-input.ts",
+  "find": "this.session.setSoftSpan(this.softSpan); return down; }",
+  "replace": "return down; }",
+  "what": "全屏拉手臂、腿不把软的那一段交给力度的尺子",
+  "tests": [
+   "tests/soft-pull-strength.test.ts"
+  ]
+ },
+ {
+  "id": "SP-5-fullscreen-stick-span-not-given",
+  "part": "stage",
+  "file": "src/unbound/pull-input.ts",
+  "find": "    this.session.setSoftSpan(this.softSpan);\n",
+  "replace": "",
+  "what": "全屏拉身体、头（摇杆）不把软的那一段交给力度的尺子",
+  "tests": [
+   "tests/soft-pull-strength.test.ts"
+  ]
+ },
+ {
+  "id": "SP-6-attitude-held-from-press",
+  "part": "stage",
+  "note": "no-pet-ok: 文件名保持原名",
+  "file": "src/mood/pet-pull.ts",
+  "find": "held = this.session.heldFor(this.now());",
+  "replace": "held = this.now() - this.pressedAt;",
+  "what": "她的态度（挣开）按按下以来的时间算，软的那一段里按得久也会挣开",
+  "tests": [
+   "tests/soft-pull-strength.test.ts"
+  ]
+ },
+ {
+  "id": "SP-7-span-taken-without-piece",
+  "part": "stage",
+  "file": "src/unbound/pull-input.ts",
+  "find": "this.softSpan = figure.softPress?.(this.ports.view(), x, y) === true ? figure.softSpanPx?.() ?? null : null;",
+  "replace": "this.softSpan = figure.softSpanPx?.() ?? null;",
+  "what": "没抓到软的那一块，也用上一次留下的软的那一段",
+  "tests": [
+   "tests/soft-pull-strength.test.ts"
+  ]
+ },
+ {
+  "id": "DU-23-pout-puff-needs-no-own-shape",
+  "part": "stage",
+  "file": "src/stage/deform/puff/puff-drive.ts",
+  "find": "const kept = pout * (free + stay * (1 - free));",
+  "replace": "const kept = ownShape ? 0 : pout * (free + stay * (1 - free));",
+  "what": "有自己鼓腮形状的模型（Gene）撅嘴时软层不鼓脸颊：正面看不出来",
+  "tests": [
+   "tests/pout-talk.test.ts",
+   "tests/deform-puff.test.ts"
+  ]
+ },
+ {
+  "id": "DU-24-puff-shape-back-to-forward",
+  "part": "stage",
+  "file": "src/stage/deform/puff/puff-field.ts",
+  "find": "const RADII = 1.8, OUT = 0.4, FLAT = 1.6, INSIDE = 0.1, VERTICAL = 0.1, LIFT = 0.3;",
+  "replace": "const RADII = 1.35, OUT = 0, FLAT = 1, INSIDE = 0.55, VERTICAL = 0.35, LIFT = 0.3;",
+  "what": "鼓脸又回到只往前鼓、最高处偏下颌：正面脸颊轮廓只变一两个像素",
+  "tests": [
+   "tests/pout-still.test.ts"
+  ]
+ },
+ {
+  "id": "DU-25-puff-ignores-mouth-corner",
+  "part": "stage",
+  "file": "src/stage/deform/puff/puff-field.ts",
+  "find": "const toCorner = cheek.corner ?",
+  "replace": "const toCorner = false ?",
+  "what": "鼓的最高处不再抬到嘴角高度（脸颊中心偏低的脸）",
+  "tests": [
+   "tests/deform-puff-shape.test.ts"
+  ]
+ },
+ {
+  "id": "EF-1-small-window-follows",
+  "part": "stage",
+  "file": "electron/stage/single-emoji-window.ts",
+  "find": "if (on && !on.isDestroyed() && this.shownCueId === cue.id && this.paintedToken && on.isVisible()) {",
+  "replace": "if (false && on && !on.isDestroyed() && this.shownCueId === cue.id && this.paintedToken && on.isVisible()) {",
+  "what": "表情上了屏还跟着她挪、变大变小",
+  "tests": [
+   "tests/single-emoji-window.test.ts"
   ]
  }
 ]

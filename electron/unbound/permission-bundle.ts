@@ -52,13 +52,13 @@ export type BundleFacts = Record<BundleItem, boolean>;
 export interface FaceReadiness { supported: boolean; installed: boolean; enrolled: number }
 
 /** The facts the internal channel reads (electron/safety/agent-channel/app-tools.ts PerceptionFacts), at the bundle's levels. */
-export function bundleFactsFrom(facts: { cameraPose?: boolean; cameraImages?: boolean; faceCheck?: boolean; microphone: boolean; screen: boolean; systemAudio: { music: boolean; movie: boolean } }): BundleFacts {
+export function bundleFactsFrom(facts: { cameraPose?: boolean; cameraImages?: boolean; faceCheck?: boolean; microphone: boolean; screen: boolean; systemAudio: { music: boolean; movie: boolean }; systemAudioRhythmOnly?: boolean }): BundleFacts {
   return {
     camera: facts.cameraPose === true, // 「姿势识别」 (local only): what she needs to notice and look at you
     images: facts.cameraImages === true, // 「发图片」: she sees you, pictures go to Claude (a "别看" holds them and leaves this on)
     microphone: facts.microphone === true,
     screen: facts.screen === true,
-    listen: facts.systemAudio.music === true || facts.systemAudio.movie === true, // 「和她一起听」, as its own switch reads it
+    listen: facts.systemAudio.music === true || facts.systemAudio.movie === true || facts.systemAudioRhythmOnly === true, // 「和她一起听」, as its own switch reads it (only the rhythm counts as on: decisions 2-17)
     face: facts.faceCheck === true,
   };
 }

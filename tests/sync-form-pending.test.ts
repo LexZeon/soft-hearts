@@ -16,6 +16,7 @@ const handlers:string[]=[];function walk(n:ts.Node){if(ts.isBinaryExpression(n)&
 const code=transformSync(`function make(deps:any){
  const {document,window,notify,windowVisibility,petVisibilityIntent,settings,DEFAULT_SETTINGS,stage,petUI,moodCompanion,replyPresentation}=deps;
  const $=(id:string)=>document.getElementById(id); const text=(id:string,v:string)=>{$(id).textContent=v;};
+ const themeSetting=null,headRhythmSetting=null; // I-264, I-269: the two choices have their own tests
  const syncCamera=()=>{},syncChatModelSelect=()=>{} /* I-222: the chat model select has its own tests */,populateVoices=()=>{},currentTtsConfig=()=>({provider:'system'}),emotionalVoiceControls=null,codexTasks=null,updateSummary=()=>{};
  let pendingPetVisibility=false,petVisibilityRequest=0,hostVisible=false,isPet=false,ambientAudioController=null,captureController=null,attachments=[],activeChat=null,reply='';
  // Optional profile panel is absent in this form/visibility fixture.

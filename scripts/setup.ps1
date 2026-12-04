@@ -109,7 +109,35 @@ function Invoke-WithoutClaudeSession([scriptblock]$Action) {
 # The Claude desktop app's own copy of Claude Code (same rule as scripts/claude-discovery.mjs isDesktopBundledClaude): not signed in
 # on its own and gone when the desktop app updates, so it is never used.
 function Test-DesktopBundledClaude([string]$File) {
-    return [bool]($File -and $File -match '(?i)[\\/]Claude[\\/]claude-code[\\/]\d+\.\d+\.\d+[^\\/]*[\\/]')
+    return [bool]($File -and $File -match '(?i)[\\/](?:Claude|Claude-Data[\\/][^\\/]+)[\\/]claude-code[\\/]\d+\.\d+\.\d+[^\\/]*[\\/]')
+}
+
+# The Microsoft Store version of the desktop app keeps its copy at %LOCALAPPDATA%\Claude-Data\<package>\claude-code\<version>\[<hash>\]claude.exe
+# (same search as findStoreDesktopClaude in scripts/claude-discovery.mjs). Returns the newest file that exists, or $null; a missing
+# file is never returned, and it is only used to say "the desktop app's copy is what is here", never to run it.
+function Find-StoreBundledClaude {
+    if (-not $env:LOCALAPPDATA) { return $null }
+    $root = Join-Path $env:LOCALAPPDATA 'Claude-Data'
+    $best = $null
+    foreach ($package in @(Get-ChildItem -LiteralPath $root -Directory -ErrorAction SilentlyContinue)) {
+        $code = Join-Path $package.FullName 'claude-code'
+        foreach ($folder in @(Get-ChildItem -LiteralPath $code -Directory -ErrorAction SilentlyContinue)) {
+            if ($folder.Name -notmatch '^(\d+)\.(\d+)\.(\d+)') { continue }
+            $version = [version]('{0}.{1}.{2}' -f $Matches[1], $Matches[2], $Matches[3])
+            if ($best -and $version -le $best.Version) { continue }
+            $file = Join-Path $folder.FullName 'claude.exe'
+            if (-not (Test-Path -LiteralPath $file -PathType Leaf)) {
+                $file = $null
+                foreach ($hash in @(Get-ChildItem -LiteralPath $folder.FullName -Directory -ErrorAction SilentlyContinue | Sort-Object Name -Descending)) {
+                    $nested = Join-Path $hash.FullName 'claude.exe'
+                    if (Test-Path -LiteralPath $nested -PathType Leaf) { $file = $nested; break }
+                }
+            }
+            if ($file) { $best = [pscustomobject]@{ Version = $version; Path = $file } }
+        }
+    }
+    if ($best) { return $best.Path }
+    return $null
 }
 
 # Match the desktop host's discovery (scripts/claude-discovery.mjs) without logging in or reading credentials.
@@ -144,6 +172,31 @@ function Find-ClaudeExecutable {
     if ($bundledSeen -or ($execPath -and (Test-DesktopBundledClaude $execPath) -and (Test-Path -LiteralPath $execPath -PathType Leaf)) -or
         ($env:APPDATA -and (Test-Path -LiteralPath (Join-Path $env:APPDATA 'Claude\claude-code') -PathType Container))) {
         return [pscustomobject]@{ Path = $null; Status = 'desktop-bundled' }
+    }
+    if (Find-StoreBundledClaude) { return [pscustomobject]@{ Path = $null; Status = 'desktop-bundled' } }
+    return [pscustomobject]@{ Path = $null; Status = 'missing' }
+}
+
+# I-246 shared pieces (item 3): the chat slot's agent, from the edition file (scripts/lib/edition-copy-lines.json keeps these two lines
+# in step with shared/foundation/edition.json). The Claude edition keeps the check above; another edition's program is looked for by its
+# command the way electron/brain/agent-program/discover.ts does (PATH .exe then the npm .cmd, then the usual install places).
+$chatAgentProgram = 'Claude Code'
+$chatAgentCommand = 'claude'
+function Find-AgentExecutable([string]$Command) {
+    foreach ($directory in @(([Environment]::GetEnvironmentVariable('PATH', 'Process') -split [IO.Path]::PathSeparator))) {
+        $directory = $directory.Trim('"')
+        if (-not $directory) { continue }
+        foreach ($name in @("$Command.exe", "$Command.cmd")) {
+            $candidate = Join-Path $directory $name
+            if (Test-Path -LiteralPath $candidate -PathType Leaf) { return [pscustomobject]@{ Path = $candidate; Status = 'found' } }
+        }
+    }
+    $candidates = @()
+    if ($env:USERPROFILE) { $candidates += Join-Path $env:USERPROFILE ".local\bin\$Command.exe" }
+    if ($env:LOCALAPPDATA) { $candidates += Join-Path $env:LOCALAPPDATA "Microsoft\WinGet\Links\$Command.exe" }
+    if ($env:APPDATA) { $candidates += Join-Path $env:APPDATA "npm\$Command.cmd" }
+    foreach ($candidate in $candidates) {
+        if (Test-Path -LiteralPath $candidate -PathType Leaf) { return [pscustomobject]@{ Path = $candidate; Status = 'found' } }
     }
     return [pscustomobject]@{ Path = $null; Status = 'missing' }
 }
@@ -226,6 +279,14 @@ function Invoke-Pnpm([string[]]$Arguments) {
     if ($script:node.Pnpm) { & $script:node.Path $script:node.Pnpm @Arguments }
     else { & $script:node.Path $script:node.Npm 'exec' '--yes' "--package=pnpm@$script:pnpmVersion" '--' 'pnpm' @Arguments }
     if ($LASTEXITCODE -ne 0) { throw "pnpm $($Arguments -join ' ') failed (exit $LASTEXITCODE)." }
+}
+
+# The type check. pnpm prints the "tsc --noEmit" line it is about to run on stderr; the script's own stderr is not redirected, but
+# an agent or a wrapper that captures this script's stderr in Windows PowerShell 5.1 shows that harmless line as a red
+# NativeCommandError, which looks like a failed install (found on a second computer, 2026-11-26). --silent drops only pnpm's own
+# line: the compiler's output stays, and a non-zero exit still throws from Invoke-Pnpm with its message.
+function Invoke-SetupTypecheck {
+    Invoke-Pnpm -Arguments @('--silent', 'run', 'typecheck')
 }
 
 # The existing desktop:update path (scripts/update-desktop.mjs). It prints its own Chinese status; its output
@@ -326,9 +387,12 @@ try {
         Invoke-DesktopChannels '--promote'
         exit $script:desktopExitCode
     }
-    $claude = Find-ClaudeExecutable
+    $claude = if ($chatAgentCommand -eq 'claude') { Find-ClaudeExecutable } else { Find-AgentExecutable $chatAgentCommand }
     Write-Host "soft hearts next setup | Windows $architecture | pnpm $pnpmVersion"
-    if ($claude.Status -eq 'found') {
+    if ($chatAgentCommand -ne 'claude') {
+        if ($claude.Status -eq 'found') { Write-Host "${chatAgentProgram}: $($claude.Path)" }
+        else { Write-Warning "$chatAgentProgram ($chatAgentCommand) was not found. The app can start, but chat needs $chatAgentProgram installed and signed in (see START-HERE.md)." }
+    } elseif ($claude.Status -eq 'found') {
         Write-Host "Claude Code: $($claude.Path)"
         $loggedIn = Test-ClaudeLogin $claude.Path
         if ($loggedIn -eq $true) { Write-Host 'Claude Code reports that you are signed in. Chat will use your own login; this does not prove a reply works yet.' }
@@ -374,7 +438,7 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Electron runtime preparation failed. Keep the output and ask Claude Code to diagnose the download.' }
     # A type error must not keep the pet from starting, so the type check is only a warning here.
     # The development desktop channel update (scripts/update-desktop.mjs) still treats it as a hard gate.
-    try { Invoke-Pnpm -Arguments @('run', 'typecheck') }
+    try { Invoke-SetupTypecheck }
     catch {
         Write-Warning 'The type check reported errors (see above). The pet still starts the usual way; the development desktop channel will not update until they are fixed. Keep this window and ask Claude to look at it.'
     }

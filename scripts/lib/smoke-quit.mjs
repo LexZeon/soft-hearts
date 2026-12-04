@@ -8,7 +8,15 @@
 //    processes sit "Ready" with no processor time, raising the processes' priority class does not help). It is reported, and gets its
 //    own budget (the same 180 s as K7's), and the owned profile is removed only once every process of the app has ended.
 // The owned app's process ids come from the smoke; whether one is still running is injected. Importing this module starts nothing.
+import { execFileSync } from 'node:child_process';
 import { TEARDOWN_BUDGET_MS as K7_TEARDOWN_BUDGET_MS } from './quit-watch.mjs';
+
+/**
+ * Still in the system's process list. On Windows this also sees a process stuck while ending, which `process.kill(pid, 0)` already
+ * reports as gone (its exit code is set): the 2026-11-03 pose exit hang. (Moved here from scripts/smoke.mjs to keep that file under 40 KB.)
+ */
+export const processListed = pid => process.platform !== 'win32' ? (() => { try { process.kill(pid, 0); return true; } catch { return false; } })()
+  : execFileSync('tasklist', ['/FI', `PID eq ${pid}`, '/NH', '/FO', 'CSV'], { encoding: 'utf8', windowsHide: true }).includes(`"${pid}"`);
 
 /** The app's own quit must finish within this (the smoke's SDK-close cap before 2026-11-24, unchanged). */
 export const APP_QUIT_CAP_MS = 8_000;

@@ -35,6 +35,8 @@ import { HerOutGames, withOutGames } from './out-games';
 import { HerOutPlay } from './out-play';
 import { HerOutSleep, sleepInput } from './out-sleep';
 import { withReaction, withSleep } from '../window-mode/window-liveliness';
+import { ownMotionHolds } from '../window-mode/window-head-rhythm';
+import { headPicked } from '../window-mode/window-face-rig';
 import { WindowReactions } from '../window-mode/window-reactions';
 import { HerOutSenses, type HerSenseApi } from './out-senses';
 import type { MoodView } from '../../../shared/mood';
@@ -138,7 +140,9 @@ export class HerOut {
     void loadLivelinessForEngine().then(lib => { this.face.loadLife(lib); this.sleep.load(lib); }, () => { /* she stays without it */ }); // batch G: her sleep body too
     this.touch = api ? new HerOutTouch(surface, api, { region: () => this.region(), canTouch: () => ports.canTouch() && !!this.figure,
       view: view => { this.view = view ?? null; if (view) this.face.setMood(view); else this.face.invalidate(); this.motions.setMood(view ?? null); }, 
-      contact: feedback => { if (feedback?.contact || feedback?.feeding) this.play?.interrupt(); this.face.setContact(feedback); }, // a pat or a snack: what she holds out goes back
+      contact: feedback => { if (feedback?.contact || feedback?.feeding) this.play?.interrupt(); this.face.setContact(feedback); // a pat or a snack: what she holds out goes back
+        this.figure?.setPinch(feedback?.pinch ?? null, { camera: ports.camera, width: innerWidth, height: innerHeight }); }, // I-256: the soft layer reads the same pinch
+      pinchStrength: () => this.figure?.pinchStrength() ?? null, // I-256: how far the held cheek went, with the pinch's release
       notice: message => ports.notice?.(message), blocks: (x, y) => this.play?.covers(x, y) === true, dropZone: dropZoneOf(ports.bodyDistance) }) : null;
     this.touch?.start();
     // Your choice on the character page (or a finished check) for the model shown: her face follows it at once.
@@ -247,7 +251,7 @@ export class HerOut {
   closeHooks(): { mouth(): { mayStart: boolean; speaking: boolean }; armsFree(): boolean; armsCan(): boolean } {
     return { mouth: () => this.closeMouth(), armsFree: () => this.armsFree(), armsCan: () => this.armsCan() };
   }
-  dropWaitingMouth(): void { this.motions.motions.dropWaitingMouth(); }
+  dropWaitingMouth(): void { this.motions.motions.speechBeatsReleased('cancelled'); } // her speech was cancelled, errored or a new reply began: waiting mouth shapes and (2026-11-26) an action waiting for a show go
   /** The owners' wrapper (out-face.ts wrap). */
   wrap(inner: IdleBody): IdleBody { return this.face.wrap(inner); }
   frame(delta: number, inner: IdleBody, env: HerOutEnv): HerFaceOut {
@@ -275,7 +279,10 @@ export class HerOut {
     figure?.setOverlay(withReaction(sleep?.overlay ?? null, senses.overlay));
     if (figure && sleep && typeof env.breath === 'number') figure.setBreath(env.breath * sleep.breath);
     const talking = this.replied || this.thinkingSince > -Infinity; this.replied = false; // I-170
-    const out = this.face.frame(delta, inner, { ...env, nowMs: Date.now(), talking }, (face, owner) => withOutGames(sleep ? withSleep(face, sleep) : face, games, owner));
+    const out = this.face.frame(delta, inner, { ...env, nowMs: Date.now(), talking,
+      performing: ownMotionHolds(this.motions, this.senses.reactions.reacting), games: this.games.busy, asleep: sleep?.performing === true, headPicked: headPicked(motionEnv.blocks) }, (face, owner) => withOutGames(sleep ? withSleep(face, sleep) : face, games, owner));
+    figure?.setPuff(out.face?.puff ?? null); // the soft layer's puff reads her face (a pout, a chew, speech's ease), read only
+    figure?.setSoftFace(out.face?.softFace ?? null); // the soft layer's box, the same way
     if (this.sleep.holdPlace(sleep?.performing === true, this.ports.home?.() ?? null)) this.yieldLife?.(); // she does not walk while she is down
     this.murmurs();
     return this.games.busy && !out.performing ? { ...out, performing: true } : out; // her learned idle steps aside while she plays

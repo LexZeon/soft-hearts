@@ -1,0 +1,52 @@
+/* no-pet-ok-file: names the existing element ids and class names of the small window, which keep their old names. I-259 steps 4 to 6 (docs/claude/2026-11-28-i259-round2.md).
+   Every rule here applies under body.pet-mode (the small window's body; the control window never has it). These used to hang on body classes
+   ub-panels, ub-hint and ub-narrow that the development switches added; body.pet-mode has the same specificity, so the cascade did not change.
+   window-controls.css has steps 1 to 3 and the folded rule. */
+
+/* ---- step 4: slim panels. They rise from just above the talk bar (over her legs, not her face), never more than a third of the window high, and scroll inside. ---- */
+body.pet-mode { --ub-panel-bottom:64px; }
+body.pet-mode #pet-camera-panel, body.pet-mode #user-profile-panel, .pet-root body.pet-mode #ambient-audio-controls .ambient-audio-panel, body.pet-mode .pet-sharing-options {
+  position:fixed; left:12px; right:12px; top:auto; bottom:calc(var(--ub-panel-bottom) + var(--ub-hint-h, 0px)); width:auto; max-width:none; max-height:33.3vh; margin:0; box-sizing:border-box; overflow:auto; z-index:32; scrollbar-width:thin; scrollbar-color:var(--sh-line-strong) transparent; }
+body.pet-mode .pet-sharing-options { padding:0; border:1px solid var(--sh-line); border-radius:var(--sh-radius-m); background:var(--sh-surface); color:var(--sh-text); box-shadow:var(--sh-shadow); }
+body.pet-mode .pet-sharing-options .screen-sharing-options { margin:0; border:0; background:none; }
+body.pet-mode .pet-sharing-options .screen-sharing-options-hint { opacity:1; color:var(--sh-text); }
+/* The ▾ lists of sources (screen, window, microphone; src/foundation/source-menu.ts) are slim panels too: it sets its own left, top and max-height inline, so the stylesheet has to say !important. */
+body.pet-mode .source-popup { left:12px !important; right:12px !important; top:auto !important; bottom:calc(var(--ub-panel-bottom) + var(--ub-hint-h, 0px)) !important; width:auto; max-width:none; max-height:33.3vh !important; box-sizing:border-box; }
+/* The reply reader is a dialog (opened modally); in the slim look it is a panel like the others and its backdrop no longer darkens her. */
+body.pet-mode .pet-reply-reader[open] { position:fixed; inset:auto 12px var(--ub-panel-bottom) 12px; width:auto; max-width:none; max-height:33.3vh; margin:0; padding:10px 12px; box-sizing:border-box; }
+body.pet-mode .pet-reply-reader::backdrop { background:transparent; }
+body.pet-mode #pet-reply-reader-body { max-height:calc(33.3vh - 76px); font-size:12px; line-height:1.7; }
+/* The camera panel: the long explanations hide behind 「长说明 ▸」 (a class, panels.ts foldCameraTexts); the words stay in the page. */
+body.pet-mode .camera-sharing-panel .ub-short { display:block; color:var(--sh-muted); }
+body.pet-mode .camera-sharing-panel:not(.ub-long-open) .ub-long { display:none; }
+.ub-long-toggle { justify-self:start; width:auto; height:auto; padding:3px 9px; border:1px solid var(--sh-line); border-radius:var(--sh-radius-s); background:var(--sh-raise); color:var(--sh-text); font-size:11px; }
+.ub-long-toggle:hover { background:var(--sh-hover-solid); }
+.ub-long-toggle:focus-visible { outline:1px solid var(--sh-accent); outline-offset:1px; }
+
+/* ---- step 5: the call's one hint (call-bar-queue.ts) sits in the row right above the talk bar, solid, and stays in sight while it has something to say. The queue is not changed: only the place. ---- */
+body.pet-mode .pet-chat.ub-bar { grid-template-areas:"att att att att att" "hint hint hint hint hint" "call input look lookme send" "foot foot foot foot foot"; }
+body.pet-mode .pet-chat.ub-bar .voice-action-slot .voice-call-devices:not([hidden]) { opacity:1 !important; pointer-events:auto !important; position:relative; z-index:2; margin:0; background:var(--sh-surface); border-color:var(--sh-line-strong); }
+
+/* ---- step 6: a strip too narrow for its keys (narrow-fold.ts folds the less important ones into 「更多」) never wraps: the keys that are left may shrink a little. The talk box shrinks, the phone and send keys stay. ---- */
+body.pet-mode .pet-toolbar { flex-wrap:nowrap; }
+body.pet-mode .ub-sense-bar { flex-wrap:nowrap; min-width:0; }
+body.pet-mode .ub-sense-bar>button { flex:0 1 29px; min-width:20px; }
+body.pet-mode .pet-chat.ub-bar #chat-input { min-width:0; }
+body.pet-mode .pet-chat.ub-bar #chat-input::placeholder { white-space:nowrap; text-overflow:ellipsis; overflow:hidden; }
+body.pet-mode .pet-chat.ub-bar :is(.voice-call-button, #send-chat, #stop-chat) { flex:0 0 auto; }
+@media(max-width:380px) { body.pet-mode .pet-chat.ub-bar { left:8px; right:8px; } body.pet-mode .ub-sense-bar>button { flex-basis:27px; } }
+
+/* ---- round 3 (docs/claude/2026-11-28-i259-round2.md, 「收尾」): the talk box always keeps a usable width. narrow-bar.ts folds the look keys into 「更多」 and, when that is not enough, adds the class ub-compact: the phone and send keys shrink to 24 px. The numbers are SLOT and MIN_TALK_PX there. ---- */
+body.pet-mode .pet-chat.ub-bar { grid-template-columns:auto minmax(76px, 1fr) auto auto auto; }
+body.pet-mode .pet-chat.ub-bar .ub-look-home { display:none; }
+body.pet-mode .pet-chat.ub-bar.ub-compact #chat-input { padding-left:6px; padding-right:6px; }
+body.pet-mode .pet-chat.ub-bar #chat-input { scrollbar-width:thin; scrollbar-color:var(--sh-line-strong) transparent; }
+body.pet-mode .pet-chat.ub-bar.ub-compact .voice-action-slot .voice-call-button { width:24px; height:24px; margin:0 2px 0 3px; --ub-phone:14px; }
+body.pet-mode .pet-chat.ub-bar.ub-compact :is(#send-chat, #stop-chat) { width:24px; height:24px; min-width:0; padding:3px; margin:0 3px 0 2px; }
+
+/* A tooltip of the strip's keys takes the width its words need (up to the window less a small edge) instead of what is left to the right of where it was last put: it used to be squeezed to one character a line against the window's edge. The script (companion-toolbar.ts, showTooltip) already keeps it inside by moving it sideways. */
+body.pet-mode .pet-tooltip { width:max-content; max-width:calc(100vw - 12px); box-sizing:border-box; }
+
+/* ---- round 3: the call's level line (「音量偏低，请靠近麦克风」, #pet-voice-state) is in the hint's row, not a second place: hint-above.ts moves it into the bar, into the same grid area as the call's hint, and one shows at a time (the hint wins while it shows: ub-hint-busy). ---- */
+body.pet-mode .pet-chat.ub-bar>#pet-voice-state { grid-area:hint; position:relative; z-index:2; left:auto; right:auto; bottom:auto; width:auto; max-width:none; margin:0; box-sizing:border-box; padding:6px 8px; border:1px solid var(--sh-line-strong); border-radius:var(--sh-radius-m); background:var(--sh-surface); color:var(--sh-text); font-size:11px; line-height:1.5; opacity:1; pointer-events:none; }
+body.pet-mode.ub-hint-busy .pet-chat.ub-bar>#pet-voice-state { display:none; }

@@ -22,4 +22,7 @@ export const ENGLISH_JOURNAL_CLAUDE_UI_COPY: Readonly<Record<string, string>> = 
   'Claude Code 的输出里有一种聊天没见过的事件（只记名字）': 'Claude Code sent an event kind the chat does not know (name only)',
   // 2026-11-25 started from inside a Claude Code session (shared/brain/claude-session-env.ts)
   '软件是从一个 Claude Code 会话里打开的：那个会话的连接和登录变量没有交给她的进程（只记名字）': 'The app was started from inside a Claude Code session: that session\'s connection and sign-in variables were not passed to her processes (names only)',
+  // 2026-11-28 I-246 her chat in the user's own agent's history (electron/brain/agent-history.ts)
+  '她的聊天可能还留在你自己的 agent 的会话历史里：软件删了几次都没删掉': 'Her chat may still be in your own agent’s history: the app tried several times and could not delete it',
+  '她的聊天可能还留在你自己的 agent 的会话历史里：软件认不准是不是她的，没有删': 'Her chat may still be in your own agent’s history: the app could not tell whether it was hers, so it deleted nothing',
 };

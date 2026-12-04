@@ -14,6 +14,7 @@ export type { CueKind, FeedCueClip } from './feed-cue';
 // Her folder: the journal's action and refusal words, the wire views.
 export { HER_FOLDER_ACTIONS, HER_FOLDER_REFUSALS } from './her-folder';
 export type { HerFolderActionKind, HerFolderNoteView, HerFolderRefusal, HerFolderView } from './her-folder';
+export type { HerFolderControlRequest, HerOwnFolderAnswer, HerOwnFolderCardView, HerOwnFolderView } from './her-own-folder'; // I-247
 // The inner loop: the journal's words, its quiet rule, the profile query, the wire view; visibleLength is a small text helper.
 export { INNER_LOOP_ACTIONS, INNER_LOOP_PROFILE_QUERY, INNER_LOOP_RESULTS, innerLoopNightKey, innerLoopQuiet, visibleLength } from './inner-loop';
 export type { InnerLoopAction, InnerLoopDiagnostic, InnerLoopFocus, InnerLoopQuiet, InnerLoopResult, InnerLoopView } from './inner-loop';
@@ -31,7 +32,7 @@ export type { SelfLookResult, SelfLookSense, SelfLookWhy } from './self-look';
 export { SHY_CLIP_ID, SHY_REVISION, SURPRISE_CLIP_ID, SURPRISE_MODEL_SHA, SURPRISE_REVISION } from './surprise-preview';
 export type { ManualEmotionRecipe, SurprisePreviewGrant } from './surprise-preview';
 // Taking the user to a page: the page ids and the wire types.
-export { controlNavigateRequest, isTakeMeThereCharacter, isTakeMeThereId, TAKE_ME_THERE, TAKE_ME_THERE_IDS } from './take-me-there';
+export { controlNavigateRequest, isTakeMeThereCharacter, isTakeMeThereId, TAKE_ME_THERE, TAKE_ME_THERE_IDS, takeMeThereLacking } from './take-me-there';
 export type { ControlNavigateRequest, TakeMeThereFocus, TakeMeThereId, TakeMeThereRequest, TakeMeThereView } from './take-me-there';
 // I-173: a capability item → its 「带我去」 page and the element to flash (the channel's open_control_page and read_handbook use it).
 export { takeMeThereItem } from './take-me-there-items';
@@ -65,3 +66,7 @@ export { KEEPSAKE_KNOBS } from '../behaviors/keepsake/knobs';
 // 体验记录 (the experience journal): this part's entry types, their closed words, builder, reason and panel line (shared/memory/journal.ts joins the slices).
 export { GIVE_JOURNAL_EVENTS, INITIATIVE_JOURNAL_TYPES, RPS_ENDS, RPS_JOURNAL_EVENTS, buildInitiativeJournalEntry, describeInitiativeJournalEntry, initiativeJournalReason } from './journal-entries';
 export type { GiveJournalEvent, InitiativeJournalInput, RpsJournalEvent } from './journal-entries';
+// I-247 step 2 她自己的时间: the quota, the ledger's view and the page's requests, and the raise dialog's words (the channel reads them through here).
+export { OWN_TIME_QUOTAS, quotaRaises, readOwnTimeControlRequest } from './own-time';
+export type { OwnTimeControlRequest, OwnTimeQuota, OwnTimeView } from './own-time';
+export { ownTimeRaiseConfirmation } from './own-time-confirm';

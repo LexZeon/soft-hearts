@@ -1,0 +1,67 @@
+{
+ "about": "I-246: the lines of the PowerShell and .cmd launchers that hold an edition name, with the names as {placeholders}. The launchers keep their own text instead of reading the edition file: the .cmd files have no JSON reader, and the PowerShell ones run on the first-start path (ASCII only, before Node exists), where a missing or half-unpacked file must not change what they do. scripts/lib/edition-copies.mjs checks that each line here appears, rendered with shared/foundation/edition.json, and that no other line in these files holds an edition name; --write rewrites the lines for another edition. Change a launcher line here and in its file together.",
+ "files": {
+  "scripts/setup.ps1": [
+   "        [Console]::Error.WriteLine(\"{product} desktop channels: $($_.Exception.Message)\")",
+   "$chatAgentProgram = '{chatProgram}'",
+   "$chatAgentCommand = '{chatCommand}'",
+   "# Only the installed stable channel uses the real profile (%APPDATA%\\{stableFolder}). The source app runs with the",
+   "# development profile (%APPDATA%\\{devFolder}): scripts/source-profile.mjs seeds it once from stable and",
+   "    Write-Host \"Started the {product} source app (PID $($launched.Id)) with the development profile $sourceProfile. Daily use belongs to the stable desktop shortcut, which keeps the real profile.\"",
+   "    if ($package.name -ne '{packageName}' -or -not (Test-Path -LiteralPath (Join-Path $projectRoot 'pnpm-lock.yaml'))) { throw 'Open the complete {product} source folder, containing package.json and pnpm-lock.yaml.' }",
+   "    Write-Host \"{product} setup | Windows $architecture | pnpm $pnpmVersion\"",
+   "        Write-Host '{product}: installing or updating the development desktop channel and its shortcuts...'",
+   "    [Console]::Error.WriteLine(\"{product} setup: $($_.Exception.Message)\")"
+  ],
+  "scripts/desktop-shortcut.ps1": [
+   "# One desktop shortcut that starts {product} from this source folder (the same thing a double-click on",
+   "    [string]$Name = '{sourceShortcut}',",
+   "$marker = '{product} - starts the source folder it points to (made by scripts/desktop-shortcut.ps1)'",
+   "    [Console]::Error.WriteLine(\"{product} desktop shortcut: $($_.Exception.Message)\")"
+  ],
+  "scripts/desktop-shortcut-offer.ps1": [
+   "# After the first successful start through start-soft-hearts.cmd (a ZIP unpacked by hand): offer the \"{product}\" desktop shortcut once.",
+   "        $ask = [regex]::Unescape('\\u8981\\u5728\\u684c\\u9762\\u653e\\u4e00\\u4e2a\\u201c{product}\\u201d\\u5feb\\u6377\\u65b9\\u5f0f\\u5417\\uff1f\\u4ee5\\u540e\\u53cc\\u51fb\\u5b83\\u5c31\\u80fd\\u542f\\u52a8\\u5979\\u3002[Y/n] ')",
+   "        $ask = 'Put a \"{product}\" shortcut on your desktop, so you can start her with a double-click? [Y/n] '",
+   "    [Console]::Error.WriteLine(\"{product} desktop shortcut offer: $($_.Exception.Message)\")"
+  ],
+  "start-soft-hearts.cmd": [
+   "rem {product} (Claude edition): unpack (first time only), install, build and start the usual way.",
+   "rem Builds stay in this folder and settings in the {stableFolder} profiles; on the desktop only the two",
+   "rem \"{product}\" shortcuts are written. Nothing here touches the Codex edition.",
+   "  echo The source files are missing. Unpack the {stableFolder} zip files into this folder first.",
+   "echo {product} is running. You can close this window.",
+   "echo To also get the two desktop shortcuts (\"{product} - latest development version\" and the stable one)",
+   "echo {product} is running and the desktop shortcuts are up to date. You can close this window.",
+   "echo {product} is running the usual way. The desktop channel update did not finish; the message above explains why."
+  ],
+  "promote-to-stable.cmd": [
+   "rem {product}: make the current development version the stable version.",
+   "rem \"{product}\" stable desktop shortcut is pointed at it. Nothing is rebuilt; the stable",
+   "rem version keeps using the existing {stableFolder} profile. The Codex edition is never touched."
+  ],
+  "scripts/start-latest.ps1": [
+   "    return $Value -and $Value.StartsWith($script:releasePrefix, [StringComparison]::OrdinalIgnoreCase) -and [IO.Path]::GetFileName($Value) -eq '{product}.exe'",
+   "    throw 'The previous app did not exit gracefully. Quit {product} from its tray menu, then retry. No main process was force-stopped.'",
+   "        Write-Warning '{product}: the bound local speech service could not be checked or restored. Text chat is still available; ask Codex to verify the local voice setup.'",
+   "        $stableProfile = [IO.Path]::GetFullPath((Join-Path ([Environment]::GetFolderPath('ApplicationData')) '{stableFolder}')).TrimEnd('\\')",
+   "        if (-not (Is-AppPath $executable)) { throw 'The installed executable must be {product}.exe inside this project release folder.' }",
+   "        if ($Channel -eq 'development' -and $relative.Replace('\\', '/') -notmatch '^release/development/[a-fA-F0-9]{64}/win-(x64|arm64)-unpacked/{product}\\.exe$') {",
+   "            if ($stableRelative -notmatch '^release/stable/[a-fA-F0-9]{64}/win-(x64|arm64)-unpacked/{product}\\.exe$') { throw 'The stable executable must belong to an immutable stable version.' }",
+   "                $stableRelative -notmatch ('/win-' + $arch + '-unpacked/{product}\\.exe$')) { throw 'The stable delivery identity is invalid.' }",
+   "    $processes = @(Get-CimInstance Win32_Process -Filter \"Name = '{product}.exe'\")",
+   "        Write-Output \"Requested current {product} controls (PID $($owned[0].ProcessId)).\"",
+   "    if ($started.HasExited) { throw 'The app did not stay open. Quit any older {product} instance started outside this shortcut, then try again.' }",
+   "    Write-Output \"Started validated {product} (PID $($started.Id)).\"",
+   "    $message = \"{product}: $($_.Exception.Message)\"",
+   "    if (-not $CheckOnly) { try { (New-Object -ComObject WScript.Shell).Popup($message, 15, '{product}', 16) | Out-Null } catch {} }"
+  ],
+  "scripts/refresh-desktop-shortcuts.ps1": [
+   "    if (-not $icon.StartsWith($releasePrefix, [StringComparison]::OrdinalIgnoreCase) -or [IO.Path]::GetFileName($icon) -ne '{product}.exe' -or -not (Test-Path -LiteralPath $icon -PathType Leaf)) { throw 'The desktop executable must exist inside this project release directory.' }",
+   "$deliveredName = '{product} - ' + (-join ([char[]]@(0x7A33,0x5B9A,0x7248))) + '.lnk'",
+   "$latestName = '{product} - ' + (-join ([char[]]@(0x6700,0x65B0,0x5F00,0x53D1,0x7248))) + '.lnk'",
+   "    $entries += [pscustomobject]@{ Name=$latestName; Launcher=$launcher; Channel='development'; Icon=(Entry-Icon (Join-Path $release 'desktop-current.json')); Description='Start the development {product} desktop build' }",
+   "    $entries += [pscustomobject]@{ Name=$deliveredName; Launcher=$deliveredLauncher; Channel='stable'; Icon=$deliveredIcon; Description='Start the stable {product} delivery'; ManifestFile=$deliveredFile; ManifestSha256=$manifestHash; SelfManifest=$selfManifest; SelfSha256=$selfHash; LauncherSha256=$launcherHash; ExeSha256=$exeHash; AsarSha256=$asarHash }"
+  ]
+ }
+}

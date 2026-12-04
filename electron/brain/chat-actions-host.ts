@@ -6,6 +6,7 @@ import { herActionSupport, type HerActionId, type HerActionPlayResult } from '..
 import { MOTION_SCORE_STAMP, type MotionFitRecord } from '../../shared/actions';
 import type { ModelCapabilityView } from '../../shared/stage';
 import type { GestureAnswer } from '../../shared/brain/journal-entries';
+import { gestureBusyWhyOf, type GestureBusyWhy, type GestureHow } from '../../shared/brain/gesture-busy';
 import { gestureAnswerOf } from '../memory/journal/extras'; // direct: through ./memory (the index) this would close an import cycle (docs/claude/2026-11-16-overhaul-parts-2.md)
 
 export interface ChatActionHostPorts {
@@ -22,7 +23,7 @@ export interface ChatActionHostPorts {
   developerMode?(): boolean;
   log?(line: string): void;
   /** 体验记录: her pick (null: none) and the answer; the host is the only caller. */
-  journal?(word: ChatActionWord | null, answer: GestureAnswer | null, waited: boolean): void;
+  journal?(word: ChatActionWord | null, answer: GestureAnswer | null, waited: boolean, why?: GestureBusyWhy, how?: GestureHow): void;
   timers?: { set(callback: () => void, ms: number): unknown; clear(handle: unknown): void };
   /** Wall clock (ms) for spacing her face shapes (CHAT_FACE_ACTION_GAP_MS); Date.now by default. */
   now?(): number;
@@ -39,7 +40,7 @@ export interface ChannelActionResult { word: ChatActionWord; played: boolean; st
 /** What the character page reads for the current model, as the input of the shared "can she do it" rule (null: no profile yet). */
 export function modelOfRead(read: { view: ModelCapabilityView; fits: MotionFitRecord | null } | null | undefined): ChatActionModel | null {
   if (!read?.view.modelKey || !read.view.profile) return null;
-  return { support: herActionSupport(read.view.profile, read.view.record?.haiku?.bones ?? {}, read.view.record?.haiku?.morphs ?? {}),
+  return { support: herActionSupport(read.view.profile, read.view.record?.haiku?.bones ?? {}, read.view.record?.haiku?.morphs ?? {}, { puff: read.view.record?.softPuff === true }),
     fits: read.fits, stamp: MOTION_SCORE_STAMP, choices: read.view.record?.choices };
 }
 
@@ -108,7 +109,7 @@ export class ChatActionHost {
     const send = () => {
       this.waiting = null; this.waitingWord = null;
       if (spaced()) return;
-      void this.ports.play(action).then(result => { this.played(word, result.status); this.note(word, result.status + (result.detail ? ` ${result.detail}` : '')); if (hers) this.noted(word, gestureAnswerOf(result.status), waited > 0); },
+      void this.ports.play(action).then(result => { this.played(word, result.status); this.note(word, result.status + (result.detail ? ` ${result.detail}` : '')); if (hers) this.noted(word, gestureAnswerOf(result.status), waited > 0, result.status === 'busy' ? gestureBusyWhyOf(result.detail) : undefined, result.how ? { how: result.how, ...(result.waitedMs !== undefined ? { waitedMs: result.waitedMs } : {}) } : undefined); },
         () => { this.note(word, 'error'); if (hers) this.noted(word, 'failed', waited > 0); });
     };
     if (!chatActionWaitsForSpeech(word) || !this.speaking()) { send(); return; }
@@ -125,8 +126,8 @@ export class ChatActionHost {
   }
 
   /** 体验记录: her tail's pick and the answer (null, null: she picked none; 'held': her mood kept it back). Never changes what is played. */
-  noted(word: ChatActionWord | null, answer: GestureAnswer | null, waited = false): void {
-    try { this.ports.journal?.(word, answer, waited); } catch { /* the journal never changes her actions */ }
+  noted(word: ChatActionWord | null, answer: GestureAnswer | null, waited = false, why?: GestureBusyWhy, how?: GestureHow): void {
+    try { this.ports.journal?.(word, answer, waited, why, how); } catch { /* the journal never changes her actions */ }
   }
 
   /**

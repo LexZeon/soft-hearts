@@ -12,7 +12,7 @@
 
 - 三个文件夹：`electron/settings/`、`shared/settings/`、`src/settings/`。
 - 公开页：
-  - `electron/settings/index.ts`（导出 `SettingsStore`、`validateSettings`、`CompanionCommandHost`、`UiLanguageStore`、`applyFirstLanguageHint` 等；后者见下面"第一次安装的语言"）
+  - `electron/settings/index.ts`（导出 `SettingsStore`、`validateSettings`、`CompanionCommandHost`、`UiLanguageStore`、`applyFirstLanguageHint`、`applyAppearance`（I-264 外观：选择 → nativeTheme，`electron/wiring/theme-wiring.ts` 调它；规矩在 `docs/ui/design-system.md`）等；后者见下面"第一次安装的语言"）
   - `shared/settings/index.ts`（导出 `CAPABILITIES`、`CompanionCommandView` 等；`DEFAULT_SETTINGS` 和 `CLAUDE_MODEL_ALIASES` 从基础层 `shared/foundation/defaults.ts` 转出）
   - `src/settings/index.ts`（导出 `ControlNavigation`、`mergeSettings`、`settingsStartup` 等；后者让窗口在第一次读设置之前就开始听 `desk:settings`，启动期间漏掉的变化在接上处理时重读一次，2026-11-26，`docs/claude/2026-11-25-first-turn-empty.md`）
 - 接线：`electron/wiring/settings-wiring.ts`，入口 `wireSettings(needs)`；另有 `wireSaveSettings(prepare, applied)` 和 `wireSettingsSync(steps)` 接收 main.ts 给的步骤表。
@@ -35,6 +35,7 @@
 ## 4. 它守着的规矩
 
 - **密钥只在主机，用系统安全存储加密。** `publicSettings`（`electron/settings/settings.ts:55`）把密钥去掉后才发给窗口。测试：`tests/backend.test.ts:212`（发给窗口的设置里没有密钥）、`tests/i070-drama3.test.ts:339`（付费语音的密钥不在发出去的设置里）；系统安全存储不可用时，语音密钥不退回明文保存，`tests/backend.test.ts:241`。
+- **保存设置时，坏值不当成"清除"或"回到出厂"**（L-04，`save-form.ts` 的 `validateSettingsSave`，保存处理器和 `SettingsStore.save` 都用它，在任何保存步骤之前）：只有窗口送来的 `""`（「清除已存 Key」）才清掉密钥；密钥字段不是字符串、顶层的镜头/连接/桌宠/朗读声音/任务设置/语音输入/朗读不是对象、顶层开关缺或类型不对，都当成"没送"，保留存着的值；数组和非对象的表单照旧拒绝。完整表单的结果和 `validateSettings` 完全一样。`SettingsStore.load` 和语音运行时共用的 `validateVoiceInput`、`validateTtsConfig` 不走这条（那里缺 Key 必须是 `""`）。段内缺字段或越界仍按 `validateSettings` 夹到边界或默认。测试 `tests/l04-save-settings.test.ts`，变异 `L04-*`。
 - **陪伴命令只给它对应的目标**：先核对调用的窗口是不是对的，再排队提交，过期的选择要作废（修订号）。测试：`tests/companion-command-host.test.ts`、`tests/companion-command-adapter.test.ts`、`tests/companion-visibility-intent.test.ts`、`tests/companion-follow-mouse-intent.test.ts`、`tests/companion-readout-volume-intent.test.ts`、`tests/companion-stop-readout-intent.test.ts`。
 - **置顶要走修订号。** 旧的写入不能覆盖新的设置。测试：`tests/pet-always-on-top-host.test.ts`（去掉 `keepHostIntents` 步骤，会失败）。
 - **置顶命令的目标要检查：调用的窗口必须可见。** 测试：`tests/r41-visibility-host-path.test.ts`。注意：这一条有一个原有的覆盖缺口，去掉它没有测试失败，见第 6 节。
@@ -64,8 +65,9 @@
 ## 7. 和 Claude 有关的地方
 
 - **2-2 模型档位**（I-222，2026-11-26 起）：设置页「聊天模型」是四个选项：Opus（默认，存的值是空）、Sonnet、Haiku、跟随 Claude Code 的默认（存 `follow-default`）。空值启动时带 `--model opus`，只有 `follow-default` 不带 `--model`；含义只在 `shared/brain/claude-model.ts` 的 `chatModelArgument` 一处。以前存的 `opus` 显示成 Opus（默认）；别的 Claude 名字（fable、完整模型号）作为额外一项原样保留。账号用不了 Opus 时，应用自动把它存成 `follow-default` 并在聊天页说一次（`electron/brain/chat-model-fallback.ts`、`electron/wiring/chat-model-fallback-wiring.ts`）。跟随默认时上游一改默认，她的说话风格仍会悄悄变（手册"已知缺口" 2-2）。
-- **记忆钉住**（I-222）：`settings.json` 的 `provider.memoryModel` 决定她的记忆归在哪个分区，换聊天模型不再换记忆。老配置第一次被 0.2.0 读入时，按它当时的聊天模型钉住并立刻写回同一个文件；之后任何保存（窗口、内部通道、恢复默认设置）都保留存储里的值，窗口和通道送来的值一概不认（`electron/settings/memory-pin.ts`）。改它只能靠恢复整份配置备份。
+- **记忆钉住**（I-222）：`settings.json` 的 `provider.memoryModel` 决定她的记忆归在哪个分区，换聊天模型不再换记忆。老配置第一次被 0.2.0 读入时，按它当时的聊天模型钉住并立刻写回同一个文件（2026-11-27 T-654 起照保存的规矩写：文件里残留的明文密钥字段和名字像密钥的未知字段不写回，四个密文字段原样保留，测试 `tests/cx654-first-pin-write.test.ts`，变异 `CX654-*`）；之后任何保存（窗口、内部通道、恢复默认设置）都保留存储里的值，窗口和通道送来的值一概不认（`electron/settings/memory-pin.ts`）。改它只能靠恢复整份配置备份。
 - **预装模型换了安装文件夹**（2026-11-26，`docs/claude/2026-11-26-update-blank-card.md`）：`settings.json` 存的舞台模型是绝对路径。读不到、而且它是另一个安装文件夹里的预装模型（Gene、One、Mumi）时，`load()` 问 `relocateUnreadableModel`（由 `electron/wiring/actions-wiring.ts` 的 `startMotionStores` 在读设置前装上，`electron/cards/bundled-character-models.ts` 的 `relocateBundledModel`），换成这次安装自带、校验过的那一份。读得到的路径、用户自己的模型照旧（读不到就空着，不猜）。读的时候不改存着的路径，下次保存设置时才写成新路径。
+- **读不出的 settings.json 不当成"没有"**（L-02 #2，2026-11-26，`docs/claude/2026-11-26-l02-power-cut.md`）：文件在、却读不出（断电写了一半、全是零、空的、不是对象、本版校验不过）时，`load()` 把它改名为 `settings.json.unreadable-<日期-时间>` 留在配置文件夹，这次用默认值，之后保存写一份新的；打不开（被占用、没权限）或挪不走时原地不动，这次所有保存都拒绝（`UNREADABLE_SETTINGS_SAVE_REFUSED`）。两种情况启动时都弹一次说明（`unreadable-settings.ts` 的 `tellUnreadableSettings`，接在 `startUiLanguage` 里；说明写出配置文件夹的路径、她会照角色卡带着模型出现、哪些要重新设），`SettingsStore.unreadable` 能读到是哪种。测试 `tests/l02-settings-unreadable.test.ts`，变异 `L02-2-*`。默认设置没有舞台模型，所以卡读完后 `restoreModelAfterUnreadable`（接在 `electron/wiring/cards-ready-wiring.ts` 的 `startCardStore`）按当前角色卡找回她的模型，和角色切换用同一个查法（`electron/cards/card-model-asset.ts`）：挪开的那种写进新的 settings.json，原地保留的那种只在这次运行的内存里、什么都不写；读得出的文件、没关联模型或模型也没了的情况都不动。测试 `tests/l02f-unreadable-model-back.test.ts`，变异 `L02F-*`。
 - 设置页上写着"Claude"的字样（状态、按钮）是界面文字，换大脑时要改（brain-interface 6-8）。
 - 陪伴命令本身不调用 Claude。
 

@@ -19,7 +19,7 @@ import type { MorphSlot } from '../../../shared/actions';
 import { faceNamed, faceSlots } from '../motion/showcase-motion';
 import type { ShowcaseFace } from '../motion/generator';
 import { EXPRESSION_TIMING, WARM } from '../showcase/performer';
-import { mouthRoleOfName, mouthRoleOfSlot } from '../../../shared/behaviors/part-mix/mouth';
+import { mouthRoleOfName, mouthRoleOfSlot, poutOf, poutPart } from '../../../shared/behaviors/part-mix/mouth';
 import type { MouthRole } from '../../../shared/behaviors/part-mix/interface';
 
 export interface ShowExpressionOptions {
@@ -59,6 +59,8 @@ export class WindowExpressions {
 
   /** Expressions still showing (rising, holding or easing out). */
   get active(): boolean { return this.shows.length > 0; }
+  /** How free her mouth is for the shapes that give way to speech (1 free, toward 0 while she speaks; the same ease the closed-mouth shapes use). */
+  get mouthFreeNow(): number { return this.mouthFree; }
   /** The names showing now (diagnostics, tests). */
   get names(): ShowcaseExpression[] { return this.shows.map(show => show.name); }
 
@@ -114,7 +116,12 @@ export class WindowExpressions {
 
   /** The open mouth and closed-mouth shapes as free as speech leaves them this frame (eased; frame() moves the ease): for the beats' faces too. A mouth shape stays (I-175). */
   yieldMouth(slots: Partial<Record<MorphSlot, number>>, named: Record<string, number>): void {
-    for (const slot of Object.keys(slots) as MorphSlot[]) if (yields(mouthRoleOfSlot(slot))) slots[slot] = (slots[slot] ?? 0) * this.mouthFree;
+    const pout = poutOf(named);
+    for (const slot of Object.keys(slots) as MorphSlot[]) if (yields(mouthRoleOfSlot(slot))) {
+      // The pout's own う is let through: the figure keeps its share of it as the base once lip-sync runs (intent-layer.ts, 2026-12-01).
+      const value = slots[slot] ?? 0, kept = slot === 'u' ? poutPart(value, pout) : 0;
+      slots[slot] = kept + (value - kept) * this.mouthFree;
+    }
     for (const name of Object.keys(named)) if (yields(mouthRoleOfName(name))) named[name] *= this.mouthFree;
   }
 

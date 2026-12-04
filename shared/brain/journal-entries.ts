@@ -8,9 +8,13 @@
 // BASES in tests/helpers/journal-behaviour.ts, and both goldens are regenerated (scripts/dev/journal-surface.mjs --write,
 // scripts/dev/journal-behaviour.ts --write), saying why in the commit. A part without a slice gets one: a new file like this, one
 // entry in each of the four slice tables of shared/memory/journal.ts, and its names on the part's index.ts.
-import { FATIGUE_PHASES, FIRST_CHAR_PROCESSES, count, finite, has, ms, round, type FirstCharProcess, type JournalTranslate } from '../foundation/journal-fields';
+import { FATIGUE_PHASES, FIRST_CHAR_PROCESSES, FIRST_CHAR_REUSES, count, finite, has, ms, round, type FirstCharProcess, type FirstCharReuse, type JournalTranslate } from '../foundation/journal-fields';
 import { CHAT_ACTION_WORDS, type ChatActionWord } from './chat-actions';
+import { GESTURE_BUSY_WHYS, GESTURE_BUSY_WHY_WORDS, GESTURE_HOW_WORDS, type GestureBusyWhy } from './gesture-busy';
+import { readHerActionHow, type HerActionHow } from '../foundation/her-action-how';
 import { streamGapsFrom, streamGapsWords, type StreamGaps } from './stream-gaps-journal';
+import { turnUsageFrom, turnUsageReason, turnUsageWords, type TurnUsageRow } from './turn-usage-journal';
+import { modelSwitchFrom, modelSwitchReason, modelSwitchWords, type ModelSwitchRow } from './model-switch-journal';
 import { reportedModelId } from './claude-model';
 import { INTERNAL_WORD_RULES, REPLY_MARKER_STATES, type InternalWordRule, type ReplyMarkerState } from './reply-check';
 import { REPLY_RHYTHM_MAX, REPLY_RHYTHM_MIN, RHYTHM_MOODS, USER_PACES, formatRhythmMultiplier, rhythmSourceLabels, type RhythmMood, type RhythmTendency, type UserPace } from './reply-rhythm';
@@ -22,17 +26,8 @@ import { isJournalPlumbingName } from './claude-session-env';
 
 /** I-085 第 3 步: the look-turn line's reason (shared/brain/text-first.ts has the per-sense words). */
 const LOOK_TURN_REASON = { frame: '这一轮附了画面', text: '这一轮她用文字知道你那边', none: '这一轮她没看到画面' } as const;
-/**
- * Why a Claude reply did or did not reuse the conversation's warm process (2026-11-12, docs/claude/2026-11-12-warm-reuse-fix.md); a closed
- * list, never text. warm: the same process as the turn before. Otherwise what ended the process the turn before: first (none in this run),
- * context (new conversation, character, persona, model or provider), restart (the process had died), image (the turn before carried a picture),
- * budget (12 turns or 60K characters), idle / hidden (unused for a while), failure (the turn before failed), other; diverged-*: the app's
- * history window did not line up with what Claude had been told: window (it starts outside), short (it ends before Claude's last message),
- * user / reply (that kind of message differs). cap (I-186): more characters were kept warm than the cap allows and hers was used longest ago.
- */
-export const FIRST_CHAR_REUSES = ['warm', 'first', 'context', 'restart', 'image', 'budget', 'idle', 'hidden', 'failure', 'other',
-  'diverged-window', 'diverged-short', 'diverged-user', 'diverged-reply', 'cap'] as const;
-export type FirstCharReuse = (typeof FIRST_CHAR_REUSES)[number];
+// FIRST_CHAR_REUSES moved to ../foundation/journal-fields.ts on 2026-12-01 (the voice slice's call row uses it too); exported here as before.
+export { FIRST_CHAR_REUSES, type FirstCharReuse };
 /**
  * Why a spare Claude process was spawned ahead of her first line (docs/claude/2026-11-22-prewarm-free.md; spawn only, nothing is written to it):
  * start (the app is ready), switch (another character came on stage), visible (her window is seen again), fullscreen (out in Unbound opened),
@@ -46,6 +41,13 @@ export type SpareWhy = (typeof SPARE_WHYS)[number];
  */
 export const CLAUDE_GATE_EVENTS = ['login-lost'] as const;
 export type ClaudeGateEvent = (typeof CLAUDE_GATE_EVENTS)[number];
+/**
+ * I-246 (11-28, electron/brain/agent-history.ts): her chat may still be in the user's own agent's history (an edition whose agent saves every
+ * session): left (the app's deletion kept failing; given up), unsure (it could not tell whether something there is hers, so it deleted nothing).
+ */
+export const AGENT_HISTORY_OUTCOMES = ['left', 'unsure'] as const;
+export type AgentHistoryOutcome = (typeof AGENT_HISTORY_OUTCOMES)[number];
+const AGENT_ID = /^[a-z][a-z0-9-]{0,31}$/;
 /**
  * I-209 step 4 (electron/brain/stage-chat/chime-in.ts): one chime-in decision on the full-screen stage (her haiku: yes / no / dropped because
  * someone else said yes first or a newer line came / failed) or her line (said / quiet / undelivered), with how long it took. Never a word.
@@ -77,7 +79,7 @@ const SPARE_WHY_WORDS: Readonly<Record<SpareWhy, string>> = { start: '软件刚�
 const GESTURE_ANSWER_LABEL: Readonly<Record<GestureAnswer, string>> = { played: '做了', cannot: '这个模型做不了', busy: '舞台正忙', waiting: '等她说完', held: '心情不让做', dropped: '没等到时机，丢掉了', failed: '没能交给舞台', spaced: '刚做过小表情，隔开' };
 
 /** The journal entry types of this part, in JOURNAL_TYPES order (shared/memory/journal.ts dispatches by it). */
-export const BRAIN_JOURNAL_TYPES = ['reply-rhythm', 'first-char', 'her-gesture', 'draft-filter', 'reply-check', 'look-turn', 'send-dropped', 'spare-process', 'claude-gate', 'stream-gaps', 'chime-in', 'claude-stream-kind', 'claude-env-dropped'] as const;
+export const BRAIN_JOURNAL_TYPES = ['reply-rhythm', 'first-char', 'her-gesture', 'draft-filter', 'reply-check', 'look-turn', 'send-dropped', 'spare-process', 'claude-gate', 'stream-gaps', 'chime-in', 'claude-stream-kind', 'claude-env-dropped', 'turn-usage', 'agent-history', 'chat-model-switched'] as const;
 
 /** What a caller hands to the writer for this part's types (shared/memory/journal.ts JournalInput joins every part's). */
 export type BrainJournalInput =
@@ -110,7 +112,7 @@ export type BrainJournalInput =
       /** 2026-11-24: 'settle-timeout' when the line was written by the settle timer (about 15 s after the reply), not when the first character showed; `ms` is right either way. */
       endedBy?: 'settle-timeout' }
   /** 她选的小动作: the word in the reply tail (or none) and the answer. */
-  | { type: 'her-gesture'; characterId: string | null; gesture: ChatActionWord | 'none'; answer: GestureAnswer | null; waited: boolean }
+  | { type: 'her-gesture'; characterId: string | null; gesture: ChatActionWord | 'none'; answer: GestureAnswer | null; waited: boolean; /** 2026-11-26: with answer 'busy', why (a closed word, shared/brain/gesture-busy.ts). */ why?: GestureBusyWhy; /** 2026-11-26: how it met a running show (absent: direct). */ how?: HerActionHow; waitedMs?: number }
   /** 草稿过滤: what the filter cut from one reply, by four closed groups (counts) and whether the whole reply went. */
   | { type: 'draft-filter'; characterId: string | null; english: number; plan: number; format: number; garbled: number; chars: number; whole: boolean; /** F4: the whole reply went and she said a short line of her own instead (absent otherwise). */ filled?: true }
   /**
@@ -143,7 +145,13 @@ export type BrainJournalInput =
   | { type: 'chime-in'; characterId: string | null; step: 'ask'; outcome: (typeof CHIME_ASK_OUTCOMES)[number]; ms: number }
   | { type: 'chime-in'; characterId: string | null; step: 'line'; outcome: (typeof CHIME_LINE_OUTCOMES)[number]; ms: number }
   /** 2026-11-24 回复文字的停顿: per reply, the largest gap between the model's raw chunks and between the deltas that left the host, and where each fell. Numbers and one closed word. */
-  | ({ type: 'stream-gaps'; characterId: string | null } & StreamGaps);
+  | ({ type: 'stream-gaps'; characterId: string | null } & StreamGaps)
+  /** I-246 step 4 (electron/brain/turn-usage.ts): one model turn ended, her chat or a small call, and what it cost when known. Numbers and closed words only. */
+  | ({ type: 'turn-usage'; characterId: string | null } & TurnUsageRow)
+  /** I-246 (11-28): her chat may still be in the user's own agent's history (`agent`: the block's agent id); a closed word. Never a title, an id or a word. */
+  | { type: 'agent-history'; characterId: string | null; agent: string; outcome: AgentHistoryOutcome }
+  /** I-246 third batch (electron/brain/model-switch.ts): an edition's chat block changed her chat model by itself, and why. Model names and closed words only. */
+  | ({ type: 'chat-model-switched'; characterId: string | null } & ModelSwitchRow);
 
 // ---------------------------------------------------------------- the fixed plain-language reasons
 
@@ -161,6 +169,9 @@ export function brainJournalReason(entry: BrainJournalInput): string {
     case 'claude-env-dropped': return `软件是从一个 ${ASSISTANT_CLI_NAME} 会话里打开的：那个会话的连接和登录变量没有交给她的进程（只记名字）`;
     case 'chime-in': return entry.step === 'ask' ? '三人同框：她判断要不要接话（一次 haiku）' : '三人同框：她接话（一次聊天模型）';
     case 'stream-gaps': return '这条回复的文字到达得有多连贯';
+    case 'turn-usage': return turnUsageReason(entry);
+    case 'agent-history': return entry.outcome === 'left' ? '她的聊天可能还留在你自己的 agent 的会话历史里：软件删了几次都没删掉' : '她的聊天可能还留在你自己的 agent 的会话历史里：软件认不准是不是她的，没有删';
+    case 'chat-model-switched': return modelSwitchReason();
     case 'look-turn': return entry.screen === 'frame' || entry.camera === 'frame' ? LOOK_TURN_REASON.frame
       : entry.screen === 'text' || entry.camera === 'text' ? LOOK_TURN_REASON.text : LOOK_TURN_REASON.none;
     case 'send-dropped': return '你打的一句没发出去';
@@ -200,7 +211,9 @@ export function buildBrainJournalEntry(type: string, v: Record<string, unknown>,
       break;
     case 'her-gesture':
       if (!(v.gesture === 'none' || has(CHAT_ACTION_WORDS, v.gesture)) || (v.answer != null && !has(GESTURE_ANSWERS, v.answer)) || (v.gesture === 'none') !== (v.answer == null)) return null;
-      body = { type, characterId, gesture: v.gesture as ChatActionWord | 'none', answer: (v.answer ?? null) as GestureAnswer | null, waited: v.waited === true };
+      body = { type, characterId, gesture: v.gesture as ChatActionWord | 'none', answer: (v.answer ?? null) as GestureAnswer | null, waited: v.waited === true,
+        ...(v.answer === 'busy' && has(GESTURE_BUSY_WHYS, v.why) ? { why: v.why as GestureBusyWhy } : {}),
+        ...(v.answer === 'played' || v.answer === 'busy' ? readHerActionHow(v) : {}) };
       break;
     case 'draft-filter': {
       const a = count(v.english, 10_000), b = count(v.plan, 10_000), c = count(v.format, 10_000), d = count(v.garbled, 10_000), chars = count(v.chars, 1_000_000);
@@ -221,6 +234,18 @@ export function buildBrainJournalEntry(type: string, v: Record<string, unknown>,
       if (!has(SPARE_WHYS, v.why)) return null;
       body = { type, characterId, why: v.why };
       break;
+    case 'turn-usage': {
+      const row = turnUsageFrom(v);
+      if (!row) return null;
+      body = { type, characterId, ...row };
+      break;
+    }
+    case 'chat-model-switched': {
+      const row = modelSwitchFrom(v);
+      if (!row) return null;
+      body = { type, characterId, ...row };
+      break;
+    }
     case 'stream-gaps': {
       const gaps = streamGapsFrom(v);
       if (!gaps) return null;
@@ -241,6 +266,10 @@ export function buildBrainJournalEntry(type: string, v: Record<string, unknown>,
       // Identifier-shaped names only (a subtype only beside "system"); anything else is not written.
       if (!isStreamKindName(v.event) || (v.subtype !== undefined && (v.event !== 'system' || !isStreamKindName(v.subtype)))) return null;
       body = { type, characterId, event: v.event, ...(v.subtype !== undefined ? { subtype: v.subtype as string } : {}) };
+      break;
+    case 'agent-history':
+      if (typeof v.agent !== 'string' || !AGENT_ID.test(v.agent) || !has(AGENT_HISTORY_OUTCOMES, v.outcome)) return null;
+      body = { type, characterId, agent: v.agent, outcome: v.outcome };
       break;
     case 'claude-env-dropped': {
       // Plumbing names only (identifier-shaped, on the fixed list or of its shape), at most 16; anything else is not written.
@@ -289,7 +318,7 @@ export function describeBrainJournalEntry(entry: BrainJournalInput, reason: stri
       if (entry.sendMs !== undefined) body += tr('；发出后 {0} 秒主进程才收到', (entry.sendMs / 1000).toFixed(2)); // 2026-11-22
       if (entry.sendMs !== undefined && entry.held !== undefined) body += tr('，最久的一段是{0} {1} 秒', tr(SEND_HELD_LABEL[entry.held]), ((entry.heldMs ?? 0) / 1000).toFixed(2)); // typed-line drops
       break;
-    case 'her-gesture': body = entry.gesture === 'none' ? reason : tr('{0}「{1}」：{2}', reason, entry.gesture, entry.answer ? tr(GESTURE_ANSWER_LABEL[entry.answer]) + (entry.waited ? tr('（等她说完）') : '') : ''); break;
+    case 'her-gesture': body = entry.gesture === 'none' ? reason : tr('{0}「{1}」：{2}', reason, entry.gesture, entry.answer ? tr(GESTURE_ANSWER_LABEL[entry.answer]) + (entry.answer === 'busy' && entry.why ? tr('（{0}）', tr(GESTURE_BUSY_WHY_WORDS[entry.why])) : '') + (entry.how ? tr('（{0}{1}）', tr(GESTURE_HOW_WORDS[entry.how]), entry.waitedMs !== undefined ? tr('，{0} 毫秒', String(entry.waitedMs)) : '') : '') + (entry.waited ? tr('（等她说完）') : '') : ''); break;
     case 'draft-filter':
       body = tr('{0}（英文备注 {1} · 计划 {2} · 格式标记 {3} · 乱码 {4}）', reason, String(entry.english), String(entry.plan), String(entry.format), String(entry.garbled));
       break;
@@ -316,8 +345,11 @@ export function describeBrainJournalEntry(entry: BrainJournalInput, reason: stri
     case 'spare-process': body = tr('{0}（{1}）', reason, tr(SPARE_WHY_WORDS[entry.why])); break;
     case 'chime-in': body = tr('{0}：{1}（{2} 秒）', reason, tr((entry.step === 'line' ? CHIME_LINE_WORDS[entry.outcome] : undefined) ?? CHIME_OUTCOME_WORDS[entry.outcome] ?? entry.outcome), (entry.ms / 1000).toFixed(2)); break;
     case 'stream-gaps': body = tr('{0}：{1}', reason, streamGapsWords(entry, tr)); break;
+    case 'turn-usage': body = tr('{0}：{1}', reason, turnUsageWords(entry, tr)); break;
+    case 'chat-model-switched': body = tr('{0}：{1}', reason, modelSwitchWords(entry, tr)); break;
     case 'claude-stream-kind': body = tr('{0}：{1}', reason, entry.subtype === undefined ? entry.event : `${entry.event}/${entry.subtype}`); break;
     case 'claude-env-dropped': body = tr('{0}：{1}', reason, entry.names.join(', ')); break;
+    case 'agent-history': body = tr('{0}（{1}）', reason, entry.agent); break;
     default: body = reason;
   }
   return body;

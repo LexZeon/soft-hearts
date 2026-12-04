@@ -102,6 +102,16 @@ test('the conversation changed while she replied: no voice history, R20, voice o
   assert.ok(!w.log.includes('speech recorded') && !w.log.includes('emoji reply-r1'), 'no voice or emoji');
 });
 
+test('I-265: with speak-only (her tail or the haiku keeps the book) the emoji is her choice: none by her mood\'s name', async () => {
+  for (const speakOnly of ['judge', 'tail'] as const) {
+    const w = chatWorld({ speakOnly });
+    w.send('r1');
+    await settle(() => w.settled('r1'), 'settles');
+    assert.ok(!w.log.includes('emoji reply-r1'), speakOnly);
+    assert.ok(w.log.includes('speech recorded'), 'her voice as ever');
+  }
+});
+
 test('the single emoji\'s context changed while she replied: no emoji from the old reply (her voice still follows)', async () => {
   const w = chatWorld({ hold: true });
   w.send('r1');
@@ -251,7 +261,7 @@ test('the speak-only judge\'s haiku call ends with its reply (the reply\'s signa
   const judge = callArguments('companion.setSpeakOnly')[0];
   let oneShot: ((prompt: string, system: string, signal: AbortSignal) => Promise<string>) | null = null;
   const signals: unknown[] = [];
-  expression(judge, { SPEAK_ONLY_ON: true, speakOnlyAppJudge: (_on: boolean, ask: typeof oneShot) => { oneShot = ask; return null; },
+  expression(judge, { SPEAK_ONLY_ON: true, emojiForJudge: {}, speakOnlyAppJudge: (_on: boolean, ask: typeof oneShot) => { oneShot = ask; return null; },
     quickLineWithClaude: async (_prompt: string, _system: string, signal?: AbortSignal) => { signals.push(signal); return { text: 'ok' }; },
     reactions: { speakOnlyWarm: () => null } });
   const controller = new AbortController();

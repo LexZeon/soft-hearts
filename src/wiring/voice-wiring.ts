@@ -4,7 +4,8 @@
 import { currentUiLanguage, uiText } from '../foundation/ui-language';
 import { EMOTIONAL_VOICE_PREVIEW, VoiceOutput } from "../voice";
 import { FishVoiceFallback } from "../voice";
-import { FISH_BUDGET_NOTICE } from "../../shared/voice";
+import { BUBBLE_FOLLOW_KNOBS, FISH_BUDGET_NOTICE } from "../../shared/voice";
+import { DeviceSlow } from "../voice/device-slow"; // 2026-12-01: a slow sound device (docs/claude/2026-12-01-voice-device-slow.md)
 import { SharedAudioOutput, chooseCallOutput } from "../voice";
 import { CompletedReplySpeechQueue } from "../voice";
 import { characterTtsConfig, DEFAULT_TTS_CONFIG, effectiveTtsConfig, isCloudTtsProvider, newCharacterVoice, ttsProviderReady, type ReadingCancelBy, type TtsConfig } from "../../shared/voice";
@@ -38,6 +39,7 @@ export let windowAudio: SharedAudioOutput;
 // I-070: Drama 3's month used up → this window reads in the system voice (switching only between readings).
 export const fishFallback = new FishVoiceFallback();
 export let speechOutput: VoiceOutput;
+export let deviceSlow: DeviceSlow;
 export let feedPauseChannel: BroadcastChannel;
 export let feedCues: FeedCuePlayer;
 export let chosenFeedCues: ChosenFeedCues;
@@ -48,13 +50,14 @@ export let replyThinking: ReplyThinkingPresenter;
 export let replySpeechQueue: CompletedReplySpeechQueue;
 export const speech = {
   voices: () => speechOutput.voices(),
-  speak: (...args: Parameters<VoiceOutput['speak']>) => { awayReadPause?.cancel(); replySpeechQueue.cancel(); return speechOutput.speak(...args); },
-  preview: (...args: Parameters<VoiceOutput['preview']>) => { awayReadPause?.cancel(); replySpeechQueue.cancel(); return speechOutput.preview(...args); },
-  previewCharacter: (...args: Parameters<VoiceOutput['previewCharacter']>) => { awayReadPause?.cancel(); replySpeechQueue.cancel(); return speechOutput.previewCharacter(...args); },
-  stop: (why?: ReadingCancelBy) => { speechOutput.noteStop(why ?? null); try { awayReadPause?.cancel(); replySpeechQueue.cancel(); speechOutput.stop(); feedPause.cancelCues(); } finally { speechOutput.noteStop(null); } }, // 2026-11-24: why it stopped rides on the cancelled record // I-189: a stop ends a pause for you too
+  speak: (...args: Parameters<VoiceOutput['speak']>) => { awayReadPause?.cancel(); replySpeechQueue.cancel('superseded'); return speechOutput.speak(...args); },
+  preview: (...args: Parameters<VoiceOutput['preview']>) => { awayReadPause?.cancel(); replySpeechQueue.cancel('superseded'); return speechOutput.preview(...args); },
+  previewCharacter: (...args: Parameters<VoiceOutput['previewCharacter']>) => { awayReadPause?.cancel(); replySpeechQueue.cancel('superseded'); return speechOutput.previewCharacter(...args); },
+  stop: (why?: ReadingCancelBy) => { speechOutput.noteStop(why ?? null); try { awayReadPause?.cancel(); replySpeechQueue.cancel(why ?? null); speechOutput.stop(); feedPause.cancelCues(); } finally { speechOutput.noteStop(null); } }, // L-03: the same reason goes to the host (null = none: the record carries its own) // 2026-11-24: why it stopped rides on the cancelled record // I-189: a stop ends a pause for you too
   prewarm: () => { if (settings.voice.enabled) speechOutput.prewarm(); }, // also wakes the output before she speaks (I-150)
   wake: () => { if (settings.voice.enabled) speechOutput.wakeForReply(); }, // I-150: a reply started (typed or in a call)
-  dispose: () => { replySpeechQueue.cancel(); speechOutput.dispose(); windowAudio.dispose(); },
+  typed: () => deviceSlow?.typed(), // 2026-12-01: you began typing: wake the output once (a cooldown)
+  dispose: () => { replySpeechQueue.cancel('window'); speechOutput.dispose(); windowAudio.dispose(); },
 };
 export let heldLines: HeldLines;
 /** This window's voice output, the feeding and thinking cues and the reply-speech queue, made in this order (both windows). */
@@ -64,7 +67,13 @@ speechChannel = new BroadcastChannel("mmd-desk-speaking");
 // 2026-11-05 freeze: building an AudioContext can block this window for seconds, so reading aloud, the feeding cues and
 // the waiting hum share one output, whose context is built once, early (warmAudioOutput), and resumed after that.
 windowAudio = new SharedAudioOutput({ sink: { choose: () => chooseCallOutput() } }); // I-177 batch 2: her cloud voice on the first plugged-in entry of the 「听」 list
+// 2026-12-01: the sound device can need 10-28 s to open after it slept: watch its clock for each reply read in a cloud voice, wake it when you type.
+deviceSlow = new DeviceSlow({ now: () => performance.now(), timers: { set: (callback, ms) => setTimeout(callback, ms), clear: handle => clearTimeout(handle as ReturnType<typeof setTimeout>) },
+  probe: () => windowAudio.clockProbe(), cloud: () => isCloudTtsProvider(speakingTtsConfig().provider), overdueMs: BUBBLE_FOLLOW_KNOBS.firstStallMs,
+  slow: id => { bubbleFollow().slow(id); speechChannel.postMessage({ deviceSlow: id }); void window.desktop.noteReplySpeechHeard(id, -1, 'slow').catch(() => {}); },
+  wake: () => { if (settings.voice.enabled) speechOutput.wakeForReply(); } });
 speechOutput = new VoiceOutput({
+  annotate: (record, replyId) => deviceSlow.annotate(record, replyId),
   getTtsConfig: speakingTtsConfig,
   getVoiceConfig: () => settings.voice,
   api: window.desktop,
@@ -88,7 +97,7 @@ speechOutput = new VoiceOutput({
   onError: message => { setSpeechPlaybackErrorShown(true); notify(message, true); },
   onSpeechFace: cue => { stage?.speechFaceCue(cue); speechBeats().voiced(cue); speechChannel.postMessage({ speechFace: cue }); void window.desktop.relaySpeechFace?.(cue)?.catch(() => {}); }, // I-073 part 3: her face while she speaks (batch A: and her full-screen face while she is out)
   // I-165: a sentence of hers became audible / ended / had nothing to say: her bubble (this window, the other one, full-screen Unbound) shows it.
-  onSegmentHeard: fact => { bubbleFollow().heard(fact); speechChannel.postMessage({ segmentHeard: fact }); void window.desktop.noteReplySpeechHeard(fact.replyId, fact.segmentIndex, fact.phase).catch(() => {}); awayReadPause?.segment(fact); }, // I-189 #1: a sentence ended: the place to pause if you are away
+  onSegmentHeard: fact => { deviceSlow.heard(fact); bubbleFollow().heard(fact); speechChannel.postMessage({ segmentHeard: fact }); void window.desktop.noteReplySpeechHeard(fact.replyId, fact.segmentIndex, fact.phase).catch(() => {}); awayReadPause?.segment(fact); }, // I-189 #1: a sentence ended: the place to pause if you are away
 });
 // B06: a snack at her mouth pauses speech and the paced bubble, with a "啊"/"嗯" cue; the companion sees the snack, either window may speak.
 feedPauseChannel = new BroadcastChannel('soft-hearts-feed-pause');
@@ -112,7 +121,7 @@ replyThinking = new ReplyThinkingPresenter({ stage: () => stage, cue: thinkingCu
 replySpeechQueue = new CompletedReplySpeechQueue(window.desktop,
   segment => speechOutput.speak(segment.text, { ...(ordinaryVoiceConfig ?? settings.voice) }, segment.context),
   () => settings.voice.enabled && (!isPet || shown() || (!!ordinaryReplyPresentation?.call && !!callControls?.readsOut)), // I-174: covered (minimized, the snip) she reads on // Unbound v1 step 3: a call reply while she is out
-  replyId => speechOutput.openReply({ ...(ordinaryVoiceConfig ?? settings.voice) }, replyId)); // R02: one Bailian playback per reply
+  replyId => { deviceSlow.asked(replyId); return speechOutput.openReply({ ...(ordinaryVoiceConfig ?? settings.voice) }, replyId); }); // R02: one Bailian playback per reply
 // Read-aloud while she is out: her own lines, already in her Unbound bubble, are acknowledged and read here, never shown on the hidden companion.
 heldLines = new HeldLines({ ackVision: id => window.desktop.ackVisionInitiative(id), ackAmbient: id => window.desktop.acknowledgeAmbientComment(id), free: () => isPet && !activeChat,
   voiceOn: () => settings.voice.enabled, speak: (text, context) => speech.speak(text, settings.voice, context), stop: () => speech.stop(), ended: (id, kind) => { if (kind === 'vision') endReplySpeech(id); else petUI?.endAnswerSpeech(id); },
@@ -166,6 +175,7 @@ speechChannel.onmessage = (event) => {
   else if (event.data && typeof event.data === 'object' && typeof event.data.prepare === 'boolean') stage?.setSpeechPreparing(event.data.prepare, 'remote');
   else if (event.data && typeof event.data === 'object' && 'speechFace' in event.data) { stage?.speechFaceCue(event.data.speechFace); speechBeats().voiced(event.data.speechFace); } // 边说边演: the reading reached a sentence
   else if (event.data && typeof event.data === 'object' && 'segmentHeard' in event.data) bubbleFollow().heard(event.data.segmentHeard); // I-165: the other window's voice reached a sentence
+  else if (event.data && typeof event.data === 'object' && 'deviceSlow' in event.data) bubbleFollow().slow(event.data.deviceSlow); // 2026-12-01: the other window's sound device did not open in time: the words stop waiting
 };
 }
 export function voiceContext(): { characterId: string; modelPath: string } {

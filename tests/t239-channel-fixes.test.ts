@@ -20,6 +20,7 @@ import type { FileSystemPort } from '../electron/safety/agent-channel/validate';
 import { assistantTranscript, assistantTurnPrompt, type AssistantMessage } from '../shared/safety/assistant';
 import { ASSISTANT_SYSTEM_PROMPT } from '../electron/safety/assistant/prompt';
 import { handbookDocsReader } from '../electron/safety/assistant/docs';
+import { SLOT_AGENTS } from '../shared/foundation/edition.mjs';
 
 const A = '0f8fad5b-d9cb-469f-a165-70867728950e', B = '7c9e6679-7425-40de-944b-e07fc1f90ae7';
 const tick = () => new Promise(resolve => setImmediate(resolve));
@@ -324,7 +325,7 @@ test('三方互通 on with the user\'s words: the dialogs still ask (敏感操�
   const update = f.registry.call('update_character_card', { id: A, path: 'C:\\cards\\a.json', userWords: '用 a.json 更新阿棠' }) as Promise<any>;
   await until(() => f.asked.length === 1);
   assert.equal(x.file.contentReads, 0, 'nothing read before the first OK');
-  assert.ok(f.asked[0].detail.includes('你在 Claude 里说：「用 a.json 更新阿棠」'));
+  assert.ok(f.asked[0].detail.includes(`你在 ${SLOT_AGENTS.channel.name} 里说：「用 a.json 更新阿棠」`));
   f.answers[0](true);
   await until(() => f.asked.length === 2);
   f.answers[1](true);

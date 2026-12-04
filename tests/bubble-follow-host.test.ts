@@ -288,3 +288,18 @@ test('real handler noteReplySpeechHeard: only from her own windows, well formed,
   host.cancel('reply');
   assert.deepEqual(calls.at(-1), ['release', 'reply', 'cancelled'], 'a cancelled reading shows the rest of her full-screen bubble');
 });
+
+// 2026-12-01 (the sound device took 28 s to open, docs/claude/2026-12-01-voice-device-slow.md): the window's "the device did not run" fact reaches only the
+// full-screen bubble's pace. It is display timing: never the reading plan, never the call's where-is-her-voice bookkeeping.
+test('real handler noteReplySpeechHeard: a slow fact goes to her full-screen bubble only, from her own windows only', () => {
+  const calls: unknown[][] = [];
+  const bubbleHold = { heard: (...args: unknown[]) => calls.push(['heard', ...args]), release: (...args: unknown[]) => calls.push(['release', ...args]), slow: (...args: unknown[]) => calls.push(['slow', ...args]) };
+  const pet = { webContents: { id: 7 } }, plans = new CompletedReplySpeech(undefined, { follow: () => true }); // no-pet-ok: the wiring's own name for the companion window (needs.pet)
+  const env = { windows: () => [pet], unbound: { state: 'unbound', bubbleHold }, completedReplySpeech: plans, speechRuntime: { cancelReply() {} }, replySpeechStyles: { cancel() {} }, // no-pet-ok: the wiring's own name for the companion window (needs.pet)
+    suspendAmbientSpeech: () => {}, store: { current: { voice: { enabled: true } } },
+    voiceCall: { addOn: { voiced: (id: unknown) => calls.push(['voiced', id]) }, sentenceHeard: (id: unknown, index: unknown, phase: unknown) => calls.push(['sentence', id, index, phase]) } };
+  const code = ts.transpileModule(WIRING_PRELUDE + '\nreturn (' + wiringHandler('noteReplySpeechHeard') + ');', { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None } }).outputText;
+  const heard = new Function(...Object.keys(env), code)(...Object.values(env)) as (sender: number, id: unknown, index: unknown, phase: unknown) => void;
+  heard(7, 'reply', -1, 'slow'); heard(99, 'reply', -1, 'slow'); heard(7, 'bad id!', -1, 'slow');
+  assert.deepEqual(calls, [['slow', 'reply']], 'only her own window\'s well-formed fact, and only the bubble hears it');
+});

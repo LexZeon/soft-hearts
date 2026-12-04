@@ -14,6 +14,10 @@ import { createAppTools, settingViews, type AgentAppBridge } from '../electron/s
 import { sanitizeAuditEntry } from '../electron/safety/agent-channel/audit';
 import { createHostBridge, recordAgentOperations, AGENT_HOST_OPERATIONS, type IpcHandler } from '../electron/safety/agent-channel/bridge';
 
+import { EDITION } from '../shared/foundation/edition.mjs';
+import { skipUnlessClaudeEdition } from './helpers/edition-skips';
+/** I-246 step 4: the product's names come from the edition file (scripts/dev/edition-literals.mjs). */
+const PRODUCT = EDITION.product;
 const tick = () => new Promise(resolve => setImmediate(resolve));
 const CARD_A = '0f8fad5b-d9cb-469f-a165-70867728950e', CARD_B = '7c9e6679-7425-40de-944b-e07fc1f90ae7';
 
@@ -276,7 +280,8 @@ test('app tools: confirm tools show the exact request, run only when allowed, an
 });
 
 test('app tools: voice preview always asks and names a paid Bailian call', async () => {
-  const f = fakeBridge({ tts: { ...(DEFAULT_SETTINGS.tts ?? {}), provider: 'bailian' } as any });
+  // T-653: the preview plays the voice she reads with; Bailian without a saved key reads with the system voice, so the key is saved here.
+  const f = fakeBridge({ tts: { ...(DEFAULT_SETTINGS.tts ?? {}), provider: 'bailian', apiKey: '••••', apiHost: 'dashscope.example' } as any });
   const preview = await runTool(createAppTools(f.bridge), 'voice_preview', {});
   assert.equal(preview.asked.length, 1);
   assert.match(preview.asked[0].detail, /付费/);
@@ -330,7 +335,7 @@ test('bridge: records only whitelisted handlers, restores ipcMain, and calls the
   assert.deepEqual(sent.at(-1), ['desk:agent-channel-action', { kind: 'voice-preview' }]);
 });
 
-test('the MCP shim, the host and the wire agree on names that keep this edition apart from the Codex edition', async () => {
+test('the MCP shim, the host and the wire agree on names that keep this edition apart from the Codex edition', { skip: skipUnlessClaudeEdition() }, async () => {
   const shim = await import('../scripts/soft-hearts-mcp.mjs');
   const credentials = await import('../electron/safety/agent-channel/credentials');
   const profile = await import('../electron/profile');
@@ -345,10 +350,10 @@ test('the MCP shim, the host and the wire agree on names that keep this edition 
     assert.notEqual(credentials.AGENT_EDITION, app.CODEX_EDITION.packageName);
     assert.ok([app.STABLE_PROFILE_FOLDER, app.DEVELOPMENT_PROFILE_FOLDER].includes(shim.PROFILE_FOLDER));
   }
-  const one = credentials.agentEndpoint('C:\\Users\\a\\AppData\\Roaming\\soft-hearts-claude', 'win32', 'me');
-  const dev = credentials.agentEndpoint('C:\\Users\\a\\AppData\\Roaming\\soft-hearts-claude-dev', 'win32', 'me');
-  const other = credentials.agentEndpoint('C:\\Users\\a\\AppData\\Roaming\\soft-hearts-claude', 'win32', 'someone');
-  assert.match(one, /^\\\\\.\\pipe\\soft-hearts-next-agent-[a-f0-9]{12}$/);
+  const one = credentials.agentEndpoint(`C:\\Users\\a\\AppData\\Roaming\\${PRODUCT.profileFolders.stable}`, 'win32', 'me');
+  const dev = credentials.agentEndpoint(`C:\\Users\\a\\AppData\\Roaming\\${PRODUCT.profileFolders.development}`, 'win32', 'me');
+  const other = credentials.agentEndpoint(`C:\\Users\\a\\AppData\\Roaming\\${PRODUCT.profileFolders.stable}`, 'win32', 'someone');
+  assert.match(one, new RegExp(String.raw`^\\\\\.\\pipe\\${PRODUCT.packageName}-agent-[a-f0-9]{12}$`));
   assert.notEqual(one, dev); assert.notEqual(one, other);
   // Host and shim derive the same pipe from one shared function, case-insensitively like Windows.
   const wire = await import('../scripts/agent-channel-wire.mjs');
@@ -363,8 +368,8 @@ test('the pipe is bound to its profile: a token file copied from another profile
   const os = await import('node:os'), path = await import('node:path');
   const root = await mkdtemp(path.join(os.tmpdir(), 'sh-bind-'));
   try {
-    const stable = path.join(root, 'soft-hearts-claude'), dev = path.join(root, 'soft-hearts-claude-dev');
-    const file = (endpoint: string) => JSON.stringify({ version: 1, edition: 'soft-hearts-next', endpoint, token: 'a'.repeat(64), createdAt: 'x' });
+    const stable = path.join(root, `${PRODUCT.profileFolders.stable}`), dev = path.join(root, `${PRODUCT.profileFolders.development}`);
+    const file = (endpoint: string) => JSON.stringify({ version: 1, edition: `${PRODUCT.channelServers.stable}`, endpoint, token: 'a'.repeat(64), createdAt: 'x' });
     const read = () => readFileSync(path.join(dev, credentials.AGENT_CREDENTIALS_FILE), 'utf8');
     await mkdir(dev, { recursive: true });
     // What a stable -> development copy left behind before the seeding fix (7c093fa): stable's pipe in dev's folder.
@@ -383,14 +388,14 @@ test('the pipe is bound to its profile: a token file copied from another profile
 
 test('registration text: options before the name, one quoted launch line, and valid desktop JSON with Windows paths', async () => {
   const { agentServerName, setupSnippets } = await import('../electron/safety/agent-channel/setup-text');
-  const launch = { command: 'C:\\Users\\me\\soft hearts next\\soft hearts next.exe',
-    args: ['C:\\Users\\me\\soft hearts next\\resources\\agent-channel\\soft-hearts-mcp.mjs', '--profile', 'C:\\Users\\me\\AppData\\Roaming\\soft-hearts-claude'],
+  const launch = { command: `C:\\Users\\me\\${PRODUCT.name}\\${PRODUCT.name}.exe`,
+    args: [`C:\\Users\\me\\${PRODUCT.name}\\resources\\agent-channel\\soft-hearts-mcp.mjs`, '--profile', `C:\\Users\\me\\AppData\\Roaming\\${PRODUCT.profileFolders.stable}`],
     env: { ELECTRON_RUN_AS_NODE: '1' } };
-  assert.equal(agentServerName('C:\\Users\\me\\AppData\\Roaming\\soft-hearts-claude'), 'soft-hearts-next');
-  assert.equal(agentServerName('C:\\Users\\me\\AppData\\Roaming\\soft-hearts-claude-dev\\'), 'soft-hearts-next-dev');
-  const text = setupSnippets(launch, 'soft-hearts-next');
-  assert.equal(text.claudeCode, 'claude mcp add --transport stdio --scope user --env=ELECTRON_RUN_AS_NODE=1 soft-hearts-next -- '
-    + '"C:\\Users\\me\\soft hearts next\\soft hearts next.exe" "C:\\Users\\me\\soft hearts next\\resources\\agent-channel\\soft-hearts-mcp.mjs" "--profile" "C:\\Users\\me\\AppData\\Roaming\\soft-hearts-claude"');
-  assert.deepEqual(JSON.parse(text.desktopConfig), { mcpServers: { 'soft-hearts-next': launch } });
+  assert.equal(agentServerName(`C:\\Users\\me\\AppData\\Roaming\\${PRODUCT.profileFolders.stable}`), `${PRODUCT.channelServers.stable}`);
+  assert.equal(agentServerName(`C:\\Users\\me\\AppData\\Roaming\\${PRODUCT.profileFolders.development}\\`), `${PRODUCT.channelServers.development}`);
+  const text = setupSnippets(launch, `${PRODUCT.channelServers.stable}`);
+  assert.equal(text.claudeCode, `claude mcp add --transport stdio --scope user --env=ELECTRON_RUN_AS_NODE=1 ${PRODUCT.channelServers.stable} -- `
+    + `"C:\\Users\\me\\${PRODUCT.name}\\${PRODUCT.name}.exe" "C:\\Users\\me\\${PRODUCT.name}\\resources\\agent-channel\\soft-hearts-mcp.mjs" "--profile" "C:\\Users\\me\\AppData\\Roaming\\${PRODUCT.profileFolders.stable}"`);
+  assert.deepEqual(JSON.parse(text.desktopConfig), { mcpServers: { [`${PRODUCT.channelServers.stable}`]: launch } });
   assert.ok(!/token|[a-f0-9]{64}/.test(text.claudeCode + text.desktopConfig), 'the token stays in the profile file');
 });

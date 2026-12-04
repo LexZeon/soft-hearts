@@ -17,6 +17,7 @@
 //   node scripts/dev/wiring-golden.mjs --write    regenerate tests/fixtures/wiring-golden.json (tests/wiring-golden.test.mjs compares)
 //   node scripts/dev/wiring-golden.mjs --json     print the golden
 import fs from 'node:fs';
+import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import ts from 'typescript';
@@ -1037,7 +1038,7 @@ export function buildGolden(root = DEFAULT_ROOT) {
  * electron/memory/recycle/character.ts or a runner that walks the registry instead changes the golden. Absent in a repo without them.
  */
 /** The data map's row files (electron/foundation/data-map.ts is the index that spreads them in this order). */
-export const DATA_MAP_ROW_FILES = ['electron/foundation/data-map-rows-memory.ts', 'electron/foundation/data-map-rows-app.ts', 'electron/foundation/data-map-rows-character.ts'];
+export const DATA_MAP_ROW_FILES = ['electron/foundation/data-map-rows-memory.ts', 'electron/foundation/data-map-rows-app.ts', 'electron/foundation/data-map-rows-edition.ts', 'electron/foundation/data-map-rows-character.ts']; // I-246 fifth batch: an edition block's own rows
 export function privacyOrder(root) {
   const files = { map: 'electron/foundation/data-map.ts', rows: DATA_MAP_ROW_FILES, character: 'electron/memory/recycle/character.ts', privacy: 'electron/memory/privacy-wiring.ts' };
   if (![files.map, files.character, files.privacy, ...files.rows].every((f) => fs.existsSync(path.join(root, f)))) return null;
@@ -1053,9 +1054,14 @@ export function privacyOrder(root) {
     return module.exports;
   };
   // The table is split into row files (2026-11-18); the index imports them by relative path, so they load first.
-  const names = load('shared/foundation/assistant-name.ts', {}); // I-217: the row texts are built from the name constants
-  const map = load(files.map, { '/assistant-name': names, ...Object.fromEntries(files.rows.map((f) => ['/' + path.basename(f, '.ts'), load(f, { '/assistant-name': names })])) });
-  const character = load(files.character, { '/foundation/data-map': map });
+  // I-246: the names come from the edition file; its loader and the identity module are plain ES modules, loaded as they are.
+  const real = (file) => { try { return createRequire(import.meta.url)(path.join(root, file)); } catch { return {}; } };
+  const named = { '/edition.mjs': real('shared/foundation/edition.mjs'), '/edition-features.mjs': real('shared/foundation/edition-features.mjs'), // I-246 step 3: the name swap
+    '/app-identity.mjs': real('scripts/lib/app-identity.mjs') };
+  const names = load('shared/foundation/assistant-name.ts', named); // I-217: the row texts are built from the name constants
+  const map = load(files.map, { '/assistant-name': names, ...Object.fromEntries(files.rows.map((f) => ['/' + path.basename(f, '.ts'), load(f, { '/assistant-name': names, ...named })])) });
+  const safeSteps = load('electron/memory/recycle/safe-steps.ts', { '/foundation/data-map': map }); // T-615: sameData lives there now
+  const character = load(files.character, { '/foundation/data-map': map, '/safe-steps': safeSteps });
   const privacy = load(files.privacy, { '/foundation/data-map': map });
   // Recording-off: run the real runner over a registry built in reverse table order; it must call the clears in the table's order.
   const run = (reason) => {

@@ -1,0 +1,25 @@
+/* 「软软的」 (src/settings/soft-layer-page.ts; docs/claude/2026-12-01-deform-page.md): only the tokens of src/foundation/theme.css, no colour of its own. */
+#soft-layer-setting .soft-body[hidden],
+#soft-layer-setting .soft-state[hidden],
+#soft-layer-setting [hidden] { display: none; }
+#soft-layer-setting .soft-state { margin: var(--sh-space-3) 0; }
+#soft-layer-setting .soft-try-row { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sh-space-2) var(--sh-space-3); margin: var(--sh-space-2) 0 var(--sh-space-3); }
+#soft-layer-setting .soft-try-row .hint { margin: 0; min-width: 0; flex: 1 1 140px; overflow-wrap: anywhere; }
+#soft-layer-setting .soft-tools { display: grid; gap: var(--sh-space-3); margin: var(--sh-space-3) 0; }
+#soft-layer-setting .soft-tool { border: 1px solid var(--sh-line); border-radius: var(--sh-radius-m); background: var(--sh-surface); padding: var(--sh-space-1) var(--sh-space-4) var(--sh-space-3); min-width: 0; }
+#soft-layer-setting .soft-tool .toggle-row { margin: var(--sh-space-3) 0 var(--sh-space-1); }
+#soft-layer-setting .soft-tool .range-field { margin: var(--sh-space-3) 0; }
+#soft-layer-setting .soft-tool.is-unusable { background: var(--sh-raise); }
+#soft-layer-setting .soft-tool.is-unusable .toggle-row,
+#soft-layer-setting .soft-tool.is-unusable .range-field { opacity: 0.55; }
+#soft-layer-setting .soft-reason { margin: var(--sh-space-1) 0 var(--sh-space-2); color: var(--sh-text); border-left: 3px solid var(--sh-warn); padding-left: var(--sh-space-2); }
+#soft-layer-setting .soft-footer { display: flex; flex-wrap: wrap; gap: var(--sh-space-2); margin: var(--sh-space-2) 0; }
+#soft-layer-setting .soft-cost { font-family: inherit; }
+#soft-layer-setting .toggle-row small,
+#soft-layer-setting .toggle-row strong,
+#soft-layer-setting .field > span { overflow-wrap: anywhere; min-width: 0; }
+#soft-layer-setting .field.horizontal { flex-wrap: wrap; gap: var(--sh-space-2) var(--sh-space-4); }
+#soft-layer-setting .field.horizontal select { width: min(165px, 100%); }
+#soft-layer-setting button:focus-visible,
+#soft-layer-setting input:focus-visible,
+#soft-layer-setting select:focus-visible { outline: 2px solid var(--sh-accent); outline-offset: 2px; }

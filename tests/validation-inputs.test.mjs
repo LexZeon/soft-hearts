@@ -3,10 +3,13 @@ import assert from 'node:assert/strict';
 import { assertValidationIdentity, ensureDevelopmentProfile, nativeProductUnitPlan, requireUnitSummary, runtimeInputs, selectUnitTestFiles } from '../scripts/update-desktop.mjs';
 import { assertPreparedSourceIdentity, assertRuntimeSourceEquivalence } from '../scripts/lib/smoke-isolation.mjs';
 import { createHash } from 'node:crypto';
-import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
 
+import { EDITION } from '../shared/foundation/edition.mjs';
+/** I-246 step 4: the product's names come from the edition file (scripts/dev/edition-literals.mjs). */
+const PRODUCT = EDITION.product;
 const full = { sourceHash: 'a'.repeat(64), inputs: ['src/main.ts', 'tests/first.test.ts', 'tests/platform.test.mjs'],
   expectedHash: 'a'.repeat(64), expectedCount: 3, expectedTestInputs: 2 };
 
@@ -60,7 +63,7 @@ test('reusing a compiled artifact permits validation and entry changes but rejec
 });
 
 test('the development profile is explicit and preserves normal data while refusing overlap', async () => {
-  const root = await mkdtemp(path.join(os.tmpdir(), 'soft-channel-profile-'));
+  const root = await mkdtemp(path.join(await realpath(os.tmpdir()), 'soft-channel-profile-'));
   try {
     await mkdir(path.join(root, 'release')); const normal = path.join(root, 'normal'); await mkdir(normal);
     const environment = { APPDATA: path.join(root, 'Roaming') }; await mkdir(environment.APPDATA);
@@ -68,7 +71,7 @@ test('the development profile is explicit and preserves normal data while refusi
     await writeFile(path.join(root, 'release', 'desktop-profile.json'), normalConfig);
     await writeFile(path.join(normal, 'settings.json'), 'original private fixture');
     const created = await ensureDevelopmentProfile(root, environment);
-    assert.equal(created.directory, path.join(environment.APPDATA, 'soft-hearts-claude-dev'));
+    assert.equal(created.directory, path.join(environment.APPDATA, `${PRODUCT.profileFolders.development}`));
     assert.equal((await ensureDevelopmentProfile(root, environment)).directory, created.directory);
     assert.equal(await readFile(path.join(normal, 'settings.json'), 'utf8'), 'original private fixture');
     assert.equal(await readFile(path.join(root, 'release', 'desktop-profile.json'), 'utf8'), normalConfig);
@@ -76,13 +79,13 @@ test('the development profile is explicit and preserves normal data while refusi
     await assert.rejects(ensureDevelopmentProfile(root, environment), /must be separate/);
     assert.equal(await readFile(path.join(root, 'release', 'desktop-development-profile.json'), 'utf8'), normalConfig);
   } finally {
-    assert.equal(path.dirname(root), path.resolve(os.tmpdir())); assert.ok(path.basename(root).startsWith('soft-channel-profile-'));
+    assert.equal(path.dirname(root), await realpath(os.tmpdir())); assert.ok(path.basename(root).startsWith('soft-channel-profile-'));
     await rm(root, { recursive: true, force: true });
   }
 });
 
 test('a reused pending receipt binds separate original runtime and complete validation sources', async () => {
-  const root = await mkdtemp(path.join(os.tmpdir(), 'soft-channel-reuse-'));
+  const root = await mkdtemp(path.join(await realpath(os.tmpdir()), 'soft-channel-reuse-'));
   const digest = bytes => createHash('sha256').update(bytes).digest('hex');
   const oldCandidate = path.join(root, '.local', 'desktop-updates', 'old'), nextCandidate = path.join(root, '.local', 'desktop-updates', 'next');
   const oldSource = path.join(oldCandidate, 'source'), nextSource = path.join(nextCandidate, 'source');
@@ -104,7 +107,7 @@ test('a reused pending receipt binds separate original runtime and complete vali
     await writeFile(oldFile, oldBytes + ' ');
     await assert.rejects(assertPreparedSourceIdentity(nextSource, proofFile, proof));
   } finally {
-    assert.equal(path.dirname(root), path.resolve(os.tmpdir())); assert.ok(path.basename(root).startsWith('soft-channel-reuse-'));
+    assert.equal(path.dirname(root), await realpath(os.tmpdir())); assert.ok(path.basename(root).startsWith('soft-channel-reuse-'));
     await rm(root, { recursive: true, force: true });
   }
 });

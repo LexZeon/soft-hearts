@@ -1,0 +1,48 @@
+{
+  "about": "What this edition is: the names the user sees and the user's data lives under, and which agent is plugged into each slot of the brain interface, with its model names; and the features this edition does not have at all (lacks: words from a closed list that only take a feature away). Names only: no switch, default or limit can be written here (shared/foundation/edition.mjs refuses any other field). An edition of soft hearts replaces the values; nothing that reads them changes.",
+  "schema": 1,
+  "id": "claude",
+  "product": {
+    "name": "soft hearts next",
+    "packageName": "soft-hearts-next",
+    "appId": "io.softhearts.next",
+    "profileFolders": {
+      "stable": "soft-hearts-claude",
+      "development": "soft-hearts-claude-dev"
+    },
+    "shortcuts": {
+      "stable": "soft hearts next - 稳定版.lnk",
+      "development": "soft hearts next - 最新开发版.lnk",
+      "source": "soft hearts next.lnk"
+    },
+    "channelServers": {
+      "stable": "soft-hearts-next",
+      "development": "soft-hearts-next-dev"
+    }
+  },
+  "agents": {
+    "claude-code": {
+      "name": "Claude",
+      "program": "Claude Code",
+      "command": "claude",
+      "models": {
+        "chat": "opus",
+        "chatLabel": "Opus",
+        "small": "haiku",
+        "picture": "haiku",
+        "choices": {
+          "sonnet": "Sonnet",
+          "haiku": "Haiku"
+        },
+        "pictures": ["opus", "sonnet", "haiku"]
+      }
+    }
+  },
+  "slots": {
+    "chat": "claude-code",
+    "smallCalls": "claude-code",
+    "channel": "claude-code",
+    "tasks": "claude-code"
+  },
+  "lacks": []
+}

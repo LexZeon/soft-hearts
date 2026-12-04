@@ -20,17 +20,21 @@
 
 </div>
 
-> **Made for Claude and for Windows.** To connect another model or run on macOS / Linux, see [docs/PORTING.md](docs/PORTING.md) (best effort, not supported: we do not test or maintain other models or systems).
+> **Made for Claude and for Windows.** To connect another model or run on Linux, see [docs/PORTING.md](docs/PORTING.md) (best effort, not supported: we do not test or maintain other models or systems).
 >
-> **专为 Claude、专为 Windows 做。** 想接别的模型（比如 DeepSeek、ChatGPT 一类）或在 macOS / Linux 上跑：看 [docs/PORTING.md](docs/PORTING.md)（尽力而为的说明，不保证，我们不测试也不维护别的模型和系统）。
+> **macOS: Beta.** With Claude Code she also runs on a Mac, from source (no signed app yet); the install sentence below works there too. Tried on one Apple silicon Mac only (macOS 27); Intel Macs and older macOS are untried. Not on the Mac yet: voice input and calls, voiceprint, face and pose, listening to the system's sound, and what is playing. The editions for other agents are Windows only for now.
+>
+> **专为 Claude、专为 Windows 做。** 想接别的模型（比如 DeepSeek、ChatGPT 一类）或在 Linux 上跑：看 [docs/PORTING.md](docs/PORTING.md)（尽力而为的说明，不保证，我们不测试也不维护别的模型和系统）。
+>
+> **macOS：Beta。** 用 Claude Code 的话，她也能在 Mac 上从源码运行（还没有签名的应用）；下面那句安装的话在 Mac 上一样能用。只在一台 Apple 芯片的 Mac（macOS 27）上试过；Intel 的 Mac 和更旧的 macOS 没试过。Mac 上暂时没有：语音输入和通话、声纹、认脸和姿势、听系统的声音、正在播放什么。给别的 agent 的版本目前只有 Windows 能用。
 
 <a id="editions"></a>
-**🧩 Editions · 版本**: if your agent is not Claude Code, there is an edition made for it, on its own branch of this repository. Open that branch and send your agent the install sentence from its START-HERE.md. · 如果你用的 agent 不是 Claude Code，有专门为它做的版本，在本仓库各自的分支上：打开那个分支，把它 START-HERE.md 里的那句话发给你的 agent。
+**🧩 Editions · 版本**: if your agent is not Claude Code, there is an edition made for it, on its own branch of this repository. The install sentence below works for any of them: your agent finds its own edition from it. You can also open that branch and send the install sentence from its README. · 如果你用的 agent 不是 Claude Code，有专门为它做的版本，在本仓库各自的分支上。下面那句安装的话发给哪个 agent 都行，它会自己找到为它做的版本；也可以打开那个分支，把它 README 里的那句话发给你的 agent。
 
 | Edition · 版本 | Chats through · 聊天走 | Branch · 分支 | |
 |---|---|---|---|
 | soft hearts (this page · 本页) | Claude Code | [`main`](https://github.com/LexZeon/soft-hearts) | |
-| soft hearts gem | Antigravity CLI (`agy`), or your own Gemini API key · 或你自己的 Gemini API 密钥 | [`gem`](https://github.com/LexZeon/soft-hearts/tree/gem) | Beta; read its note on Google’s terms first · 先看它首页关于 Google 条款的说明 |
+| soft hearts gem | Antigravity CLI (`agy`), or your own Gemini API key · 或你自己的 Gemini API 密钥 | [`gem`](https://github.com/LexZeon/soft-hearts/tree/gem) | Beta; read its note on Google's terms first · 先看它首页关于 Google 条款的说明 |
 | soft hearts open | Codex | [`open`](https://github.com/LexZeon/soft-hearts/tree/open) | Beta |
 | soft hearts deep | DeepSeek Harness, or your own DeepSeek API key · 或你自己的 DeepSeek API 密钥 | [`deep`](https://github.com/LexZeon/soft-hearts/tree/deep) | Beta |
 
@@ -79,9 +83,9 @@ soft hearts is a lightweight 3D AI desktop companion and a Windows desktop previ
 
 ## 🚀 Let Claude Code install the repository
 
-Send your Claude Code the repository URL and this request:
+Send your Claude Code (or Codex, the Antigravity CLI or DeepSeek Harness) this request:
 
-> Please install and launch soft hearts from https://github.com/LexZeon/soft-hearts by following the repository’s START-HERE.md step by step. Use my own Claude Code login for chat. Please introduce what she can do first. I can use the defaults for preferences and change them later.
+> Please install and launch soft hearts from https://github.com/LexZeon/soft-hearts by following the repository’s START-HERE.md step by step. Use the edition made for you (the agent I am talking to) and for this computer’s system, as START-HERE.md describes, and use my own login for chat. Please introduce what she can do first. I can use the defaults for preferences and change them later.
 
 **For Claude Code:** Read [START-HERE.md](START-HERE.md) in full and follow all seven steps. After installation and a confirmed reply, relay the creator’s message in step 5 and ask about character customization, using a personal model or expressive speech in step 6.
 
@@ -337,9 +341,9 @@ Left by the Claude who helped him think these things through
 
 ## 🚀 把仓库交给 Claude Code 安装
 
-把仓库地址发给你自己的 Claude Code：
+把这句话发给你自己的 Claude Code（或 Codex、Antigravity CLI、DeepSeek Harness）：
 
-> 请从 https://github.com/LexZeon/soft-hearts 按仓库里的 START-HERE.md 一步步帮我安装并启动 soft hearts，聊天用我自己的 Claude Code 登录。请先介绍能用的功能，偏好可以先用默认值，以后再改。
+> 请从 https://github.com/LexZeon/soft-hearts 按仓库里的 START-HERE.md 一步步帮我安装并启动 soft hearts。照 START-HERE.md 说的，用为你（我正在对话的这个 agent）和这台电脑的系统准备的版本，聊天用我自己的登录。请先介绍能用的功能，偏好可以先用默认值，以后再改。
 
 **给安装它的 Claude Code：** 请先完整读 [START-HERE.md](START-HERE.md)，照它的七步做。装好、她回过话以后还有两步别漏：替作者说一句话（第 5 步），主动问用户要不要定制角色、换上自己的模型或带感情的朗读（第 6 步）。
 

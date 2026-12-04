@@ -9,7 +9,7 @@ import { AgentToolError, type AgentCallContext, type AgentToolDefinition } from 
 import { argsObject, assertUnchanged, cardId, inspectLocalFile, localFilePath, noArgs, type FileFacts } from '../validate';
 import { readConfirmedText } from '../file-binding';
 import { title, unavailable, type ToolContext } from './common';
-import { ASSISTANT_NAME } from '../../../../shared/foundation/assistant-name';
+import { SLOT_AGENTS } from '../../../../shared/foundation/edition.mjs';
 
 /**
  * C3 update_character_card after its checks: the file the user is asked about. T-239: `content` and `plan` exist only after the
@@ -107,7 +107,7 @@ export function characterTools(context: ToolContext): AgentToolDefinition<any, a
       prepare: (file: string) => inspectLocalFile(file, ['.json'], 1_000_000, fs, platform),
       noticeDetail: (facts: FileFacts) => facts.name,
       confirmation: (facts: FileFacts) => ({
-        title: `${ASSISTANT_NAME} 请求导入一张角色卡`,
+        title: `${SLOT_AGENTS.channel.name} 请求导入一张角色卡`,
         detail: `文件：${facts.name}\n位置：${facts.directory}\n大小：${Math.max(1, Math.round(facts.size / 1024))} KB\n\n只读取这个 JSON 并按角色卡格式检查；导入不授予任何文件或执行权限。`,
       }),
       run: async (facts: FileFacts, context: AgentCallContext) => {
@@ -138,7 +138,7 @@ export function characterTools(context: ToolContext): AgentToolDefinition<any, a
         return { facts, id: target.id, name: target.name, ...(input.useFileVoice ? { useFileVoice: true } : {}) };
       },
       confirmation: (request: CardUpdateRequest) => ({
-        title: `${ASSISTANT_NAME} 请求读取一个角色卡文件，用来更新「${request.name}」`,
+        title: `${SLOT_AGENTS.channel.name} 请求读取一个角色卡文件，用来更新「${request.name}」`,
         detail: [`要更新的角色：${request.name}`, `文件：${request.facts.name}`, `位置：${request.facts.directory}`,
           `大小：${Math.max(1, Math.round(request.facts.size / 1024))} KB`, '',
           '允许后才会读这个文件；读完会再给你看具体要改哪些地方，你再确认一次才会更新。'].join('\n'),
@@ -156,7 +156,7 @@ export function characterTools(context: ToolContext): AgentToolDefinition<any, a
         return { ...request, content, id: plan.id, name: target.name, plan };
       },
       confirmLoaded: (request: CardUpdateRequest) => ({
-        title: request.plan!.summary.name.changed ? `${ASSISTANT_NAME} 请求用角色卡文件更新一个角色（名字不一样，请看清）` : `${ASSISTANT_NAME} 请求用角色卡文件更新一个角色`,
+        title: request.plan!.summary.name.changed ? `${SLOT_AGENTS.channel.name} 请求用角色卡文件更新一个角色（名字不一样，请看清）` : `${SLOT_AGENTS.channel.name} 请求用角色卡文件更新一个角色`,
         detail: [`要更新的角色：${request.name}（原地更新，还是同一个她）`, `文件：${request.facts.name}`, `位置：${request.facts.directory}`, '',
           ...cardUpdateSummaryLines(request.plan!.summary).map(line => (line.warning ? '⚠ ' : '') + line.text),
           ...(request.useFileVoice ? [request.plan!.summary.voice === 'replaced' ? '声音也换成文件里的（你在对话里要求的）；不允许就什么都不改。' : '你要求换成文件里的声音，但文件里没有别的声音，她的声音不变。'] : [])].join('\n'),
@@ -187,7 +187,7 @@ export function characterTools(context: ToolContext): AgentToolDefinition<any, a
         return { id: target.id, name: target.name, modelName: model.name, modelPath: model.path };
       },
       confirmation: (target: { name: string; modelName: string }) => ({
-        title: `${ASSISTANT_NAME} 请求把当前模型关联到角色`,
+        title: `${SLOT_AGENTS.channel.name} 请求把当前模型关联到角色`,
         detail: `角色：${target.name}\n模型：${target.modelName}\n\n以后切换到这个角色时会自动载入这个模型。`,
       }),
       noticeDetail: (target: { name: string; modelName: string }) => `「${target.modelName}」→「${target.name}」`,
@@ -240,7 +240,7 @@ export function characterTools(context: ToolContext): AgentToolDefinition<any, a
         refuseDeleting(state, target);
         return { id: target.id, name: target.name, forgetMemories: input.forgetMemories };
       },
-      confirmation: (target: CharacterDeleteRequest) => ({ title: `${ASSISTANT_NAME} 请求删除角色「${target.name}」`, detail: characterDeleteDetail(target, bridge.memories?.days() ?? 7) }),
+      confirmation: (target: CharacterDeleteRequest) => ({ title: `${SLOT_AGENTS.channel.name} 请求删除角色「${target.name}」`, detail: characterDeleteDetail(target, bridge.memories?.days() ?? 7) }),
       wordsItem: (target: CharacterDeleteRequest) => ({ item: 'delete_character', value: target.forgetMemories ? 'card+memories' : 'card' }),
       noticeDetail: (target: CharacterDeleteRequest) => `「${target.name}」${target.forgetMemories ? '连同她的记忆' : ''}进了回收站（${bridge.memories?.days() ?? 7} 天内可找回）`,
       run: async (target: CharacterDeleteRequest, context: AgentCallContext) => {

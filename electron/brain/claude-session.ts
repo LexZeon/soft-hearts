@@ -2,7 +2,8 @@ import { createHash } from 'node:crypto';
 import type { ChatMessage } from '../../shared/foundation/chat';
 import type { StreamEvent } from '../../shared/brain/stream-event';
 import type { MemoryScope } from '../../shared/memory';
-import { claudeChatSystemPrompt, claudeInput, findClaude, simulatedClaudeFailure, streamClaude, type ClaudeTask } from './claude';
+import { claudeChatSystemPrompt, claudeInput, simulatedClaudeFailure, streamClaude, type ClaudeTask } from './claude';
+import { chatLaunchOr, launchEnvOption, leadingArguments, type ChatLaunch } from './chat-slot/launch';
 import { ClaudeChatProcess, ClaudeTurnError, type ClaudeProcessOptions } from './claude-process';
 import { claudeSessionSystemPrompt, composePreparedOpening, composeSessionPrompt, explainDivergence, planSessionTurn, sessionText } from './claude-session-prompt';
 import { sessionIdleRule } from './claude-session-idle';
@@ -15,6 +16,7 @@ import { StartWarmer, type StartOpeningInput } from './long-chat/start-warm';
 import { planOnceLines, type OnceLine, type OpeningMemory, type RelaxedChat } from './i139-chat';
 import { callGlanceKnobs, glancesMustGo, glanceTag, HeldGlances, keepsGlances, pastGlancesLine, readGlanceMark, type CallGlanceKnobs } from './call-glances';
 import { continuable, extendReply, forgetReplyOutput, recordTurn, regroupTurns, settleShownTurns, type SessionLogTurn } from './claude-session-log';
+import { adoptToldCut } from './claude-session-cut';
 
 type Emit = (type: StreamEvent['type'], text: string) => void;
 
@@ -50,6 +52,9 @@ export const CLAUDE_CALL_SESSION_MAX_TURNS = VOICE_CALL_KNOBS.session.maxTurns;
 import type { ClaudeTimingInfo, ClaudeTimingObserver, ClaudeTurnControl, ClaudeTurnOutcome, CompanionClaudeTask, CompanionSessionInput } from './claude-session-types';
 import { ASSISTANT_NAME } from '../../shared/foundation/assistant-name';
 import { chatModelTurn } from './chat-model-fallback';
+import type { Prepared, Session } from './claude-session-state';
+import { metered, tellUsage } from './claude-session-usage';
+import type { ChatUsage } from './chat-slot/contract';
 export type { ClaudeTimingInfo, ClaudeTimingObserver, ClaudeTurnControl, ClaudeTurnOutcome, CompanionClaudeTask, CompanionSessionInput, RefusalFallback } from './claude-session-types';
 
 export interface PersistentClaudeOptions {
@@ -125,54 +130,8 @@ export interface PersistentClaudeOptions {
   log?: (line: string) => void;
   /** I-161 A (electron/brain/call-glances.ts): whether a call's small frames stay in the process, and how many. Default: CALL_LOOK. */
   callGlances?: CallGlanceKnobs;
-}
-
-interface Session {
-  key: string;
-  process: ClaudeChatProcess;
-  /** What Claude has been told or produced, in the renderer's terms (a reply as the app showed it, once the host said so). */
-  known: ChatMessage[];
-  /**
-   * Each turn's place in `known`: its user message at `at`, then its reply when `output` (what Claude wrote) is not empty.
-   * `shown` is the host's CompanionSessionInput.shown until it has answered; `text` is its answer, the reply in `known`.
-   */
-  log: SessionLogTurn[];
-  turns: number;
-  chars: number;
-  /** Prewarm: the fixed parts of the latest turn's input, for a replacement's opening (I-139: and its layers, while the switch is on). */
-  opening?: { basePersona: string; openingContext: string | null; openingKey?: string; openingNote: string | null; relaxed?: RelaxedChat | null; openingMemory?: OpeningMemory };
-  /** I-139: what this process has been told of the once-lines (key → its stable part); a new Session starts empty. */
-  told?: Map<string, string>;
-  /** Prewarm: a replacement for this session was prepared (or tried): at most once, so at most one hidden request per restart. */
-  prepareTried?: boolean;
-  /** Prewarm: an installed replacement that has not been written to yet; its prepared opening goes in front of the first turn. */
-  preface?: string;
-  /** Prewarm: an installed replacement's first turn reports this process kind and reuse reason (ClaudeTimingInfo). */
-  fresh?: FirstCharReuse;
-  /** I-161 A: the small 「发图片」 frames of a call this process holds (a count and checks, no picture). */
-  glances?: HeldGlances;
-  /** The relationship tag (CompanionSessionInput.openingKey) whose lines this process heard last; a follow-up under another tag carries them once. */
-  relationTag?: string;
-}
-
-/**
- * Prewarm: a replacement for `replaces`, prepared while she was idle: a blank process (`ready`), the opening built from her archive at
- * that moment (`opening`, holding `known`), and the hidden request that cached it (`warm`). Installed by switchTo (idle, after a
- * reply, once warmed) or takePrepared (the next turn, after the old session retired anyway); dropped by close() and anything stale.
- */
-interface Prepared {
-  generation: number;
-  key: string;
-  model: string;
-  replaces: Session;
-  known: ChatMessage[];
-  opening: string;
-  ready: Promise<ClaudeChatProcess | null>;
-  process: ClaudeChatProcess | null;
-  warmer: ClaudeChatProcess | null;
-  warm: SessionRestartEntry['warm'];
-  dropped: boolean;
-  relationTag?: string;
+  /** I-246 step 4: told once per turn when it ends, what it cost (claude-session-usage.ts); null when not known (stopped, failed). */
+  usage?: (usage: ChatUsage | null) => void;
 }
 
 const defaultTimers = {
@@ -237,7 +196,7 @@ export class PersistentClaudeChat {
     this.enabled = options.enabled ?? persistentClaudeEnabled();
     this.telemetry = new RestartTelemetry({ log: () => options.restartLog, enabled: () => options.longChat?.enabled === true, now: () => this.now() });
     if (options.startOpening) this.startWarm = new StartWarmer({ input: options.startOpening, minGapMs: () => (options.longChat?.enabled ? options.longChat.startWarmMinGapMs : 0),
-      startWarmer: (model, directory) => this.start(model, directory), blocked: () => this.running || this.held || this.disposed || !this.active, now: () => this.now(),
+      startWarmer: (model, directory, wanted) => this.start(model, directory, wanted), blocked: () => this.running || this.held || this.disposed || !this.active, now: () => this.now(),
       timers: this.timers, ...(options.warmTimeoutMs !== undefined ? { timeoutMs: options.warmTimeoutMs } : {}), log: line => this.log(line) });
   }
 
@@ -256,6 +215,7 @@ export class PersistentClaudeChat {
       if (simulated) throw simulated; // Trial seam (electron/brain/claude.ts); never set in normal use.
       const outcome = await chatModelTurn(task.model, signal, emit, () => this.routeWithFallback(task, signal, emit, control), () => this.close('model')); // I-222
       try { this.options.availability?.success(); } catch { /* Reporting never affects the turn. */ }
+      tellUsage(this.options, outcome); // I-246 step 4: once per turn
       this.idleSwitch(); // Prewarm: right after her reply, while the cache the hidden request made is fresh.
       return outcome;
     } catch (error) {
@@ -268,6 +228,7 @@ export class PersistentClaudeChat {
           else availability?.failure(error);
         } catch { /* Same. */ }
       }
+      tellUsage(this.options, null); // not known
       throw error;
     }
   }
@@ -425,13 +386,16 @@ export class PersistentClaudeChat {
       extendReply(session, task.replyId, output);
       session.turns++;
       session.chars += prompt.length + output.length;
+      const outcome = metered({ superseded, output }, superseded ? null : session.process.lastUsage); // I-246 step 4
       if ((images.length && !kept) || glancesMustGo(session.glances, this.held, this.call)) this.retire(session, 'image', session.process.model);
-      return { superseded, output };
+      tellUsage(this.options, outcome);
+      return outcome;
     } catch (error) {
       if (this.session === session) {
         if (signal.aborted && session.process.alive) { extendReply(session, task.replyId, delivered); session.turns++; if (images.length && !kept) this.closeSession('image'); }
         else if (!signal.aborted) this.closeSession('failure:continue');
       }
+      tellUsage(this.options, null);
       throw error;
     } finally { this.running = false; this.touch(); }
   }
@@ -440,7 +404,8 @@ export class PersistentClaudeChat {
     try { (this.options.log ?? (value => console.info(`[soft hearts] ${ASSISTANT_NAME} session`, value)))(line); } catch { /* Best effort. */ }
   }
 
-  private async binary(): Promise<string> { return this.options.binary ? this.options.binary() : findClaude(); }
+  /** The chat slot's program (chat-slot/launch.ts), or the test seam's. */
+  private launch(): Promise<ChatLaunch> { return chatLaunchOr(this.options.binary); }
 
   private async perMessage(task: CompanionClaudeTask, signal: AbortSignal, emit: Emit): Promise<ClaudeTurnOutcome> {
     // The task's own fields (and its prompt getter, read by the per-message adapter at dispatch)
@@ -452,14 +417,14 @@ export class PersistentClaudeChat {
     let first = true, output = '';
     if (replyId) this.options.timing?.dispatched(replyId, { mode: 'per-message', process: 'cold', sessionTurn: 0 });
     const run = this.options.perMessage ?? streamClaude;
-    await run(chatTask, signal, (type, text) => {
+    const usage = await run(chatTask, signal, (type, text) => {
       if (type === 'delta') {
         if (first && replyId) { first = false; this.options.timing?.firstDelta(replyId); }
         output += text;
       }
       emit(type, text);
     }, this.options.binary ? await this.options.binary() : undefined, this.options.binaryArgs);
-    return { superseded: false, output };
+    return metered({ superseded: false, output }, usage); // I-246 step 4
   }
 
   private async persistent(task: CompanionClaudeTask, input: CompanionSessionInput, signal: AbortSignal, emit: Emit,
@@ -502,6 +467,8 @@ export class PersistentClaudeChat {
         session.known = [];
         plan = planSessionTurn(null, history);
       }
+      // 2026-12-01: her newest reply was cut (a call's barge-in) and this turn tells her so: the record takes her history's cut form (claude-session-cut.ts).
+      if (session && !plan && input.cutTold && adoptToldCut(session.known, history)) plan = planSessionTurn(session.known, history);
       if (session && !plan) session = this.closeSession('diverged', `diverged-${explainDivergence(session.known, history)}`);
       let processKind: ClaudeTimingInfo['process'] = 'warm';
       let reuse: FirstCharReuse = 'warm';
@@ -574,6 +541,7 @@ export class PersistentClaudeChat {
           catch { /* A hook failure never affects the turn. */ }
         }
         const { output, superseded } = await running;
+        const outcome = metered({ superseded, output }, superseded ? null : chatProcess.lastUsage); // I-246 step 4: a stopped turn's is not known
         // A superseded turn stays in Claude Code's context with what it streamed
         // (possibly nothing) and "[Request interrupted by user]".
         this.record(session, task.replyId, plan!.history, current, output, input.shown);
@@ -585,7 +553,7 @@ export class PersistentClaudeChat {
         const pictures = (images.length > 0 && !kept) || glancesMustGo(session.glances, this.held, this.call);
         if (pictures || session.turns >= maxTurns || session.chars >= maxChars) this.retire(session, pictures ? 'image' : 'budget', model);
         else this.afterTurn(session, input);
-        return { superseded, output };
+        return outcome;
       } catch (error) {
         if (restart) this.telemetry.flush(session);
         if (signal.aborted) {
@@ -712,7 +680,9 @@ export class PersistentClaudeChat {
     const model = session.process.model;
     const prepared: Prepared = { generation: this.generation, key: session.key, model, replaces: session, known, opening,
       ready: Promise.resolve(null), process: null, warmer: null, warm: 'none', dropped: false, relationTag: session.opening.openingKey };
-    prepared.ready = this.start(model).then(process => {
+    // Not wanted once this switch no longer needs it (dropped, chat closed or deactivated): asked again right before each launch (ClaudeProcessOptions.wanted).
+    const wanted = () => !prepared.dropped && !this.disposed && this.active;
+    prepared.ready = this.start(model, undefined, wanted).then(process => {
       if (prepared.dropped || this.disposed || !this.active) { process.close(); return null; }
       prepared.process = process;
       return process;
@@ -722,7 +692,7 @@ export class PersistentClaudeChat {
     const process = await prepared.ready;
     if (!process || prepared.dropped) { if (this.prepared === prepared) this.prepared = null; return; }
     let warmer: ClaudeChatProcess | null = null;
-    try { warmer = await this.start(model, process.folder); } catch { warmer = null; }
+    try { warmer = await this.start(model, process.folder, wanted); } catch { warmer = null; }
     if (!warmer || prepared.dropped) { warmer?.close(); prepared.warm = 'failed'; return; }
     prepared.warm = 'warming';
     prepared.warmer = warmer;
@@ -796,12 +766,16 @@ export class PersistentClaudeChat {
     return { process: await this.start(model), kind: 'cold' };
   }
 
-  /** `directory`: prewarm's hidden request runs in the replacement's folder (ClaudeProcessOptions.directory); otherwise a new one. */
-  private async start(model: string, directory?: string): Promise<ClaudeChatProcess> {
-    const binary = await this.binary();
-    const options: ClaudeProcessOptions = { binary, model, systemPrompt: this.options.systemPrompt ?? claudeSessionSystemPrompt(),
+  /**
+   * `directory`: prewarm's hidden request runs in the replacement's folder (ClaudeProcessOptions.directory); otherwise a new one.
+   * `wanted`: asked right before the launch (ClaudeProcessOptions.wanted); the start warm's throwaway process and the switch's prepare() pass it.
+   */
+  private async start(model: string, directory?: string, wanted?: () => boolean): Promise<ClaudeChatProcess> {
+    const launch = await this.launch(), binaryArgs = leadingArguments(launch, this.options.binaryArgs);
+    const options: ClaudeProcessOptions = { binary: launch.program, model, systemPrompt: this.options.systemPrompt ?? claudeSessionSystemPrompt(),
       ...(directory ? { directory } : {}),
-      ...(this.options.binaryArgs ? { binaryArgs: this.options.binaryArgs } : {}),
+      ...(wanted ? { wanted } : {}),
+      ...(binaryArgs ? { binaryArgs } : {}), ...launchEnvOption(launch),
       ...(this.options.interruptGraceMs !== undefined ? { interruptGraceMs: this.options.interruptGraceMs } : {}),
       ...(this.options.turnTimeoutMs !== undefined ? { turnTimeoutMs: this.options.turnTimeoutMs } : {}),
       ...(this.options.firstResponseTimeoutMs !== undefined ? { firstResponseTimeoutMs: this.options.firstResponseTimeoutMs } : {}),

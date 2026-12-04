@@ -2,7 +2,8 @@
  * I-136 step 5d「碰了才软」: which touches reach the jelly's layer 3 (src/stage/jelly/), and when.
  *   - a pull: the press dents the soft region under it (a kick along the view), holding moves that region's rest point with the
  *     drag (capped), letting go eases it back from what shows;
- *   - a pinch on her cheek: the same, on that cheek (her left / right), with the pinch's drag.
+ *   - a pinch on her cheek: the same, on that cheek (her left / right), with the pinch's drag. Nothing calls this since the old stage went,
+ *     and it stays so: a pinched cheek is the soft layer's (src/stage/deform/grab/).
  * The jelly decides everything about shape and caps (soft-jelly.ts: the same cap as layer 3); this only says where and when.
  * Off (the switch in the lab, resolved by the host) or no soft region there: nothing happens, nothing is patched.
  */

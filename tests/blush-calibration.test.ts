@@ -11,10 +11,11 @@ import { DEFAULT_BLUSH_CALIBRATION, validateBlushCalibration, type BlushCalibrat
 const key = (index: number) => index.toString(16).padStart(64, '0');
 const calibration = (patch: Partial<BlushCalibration> = {}): BlushCalibration => ({ ...DEFAULT_BLUSH_CALIBRATION, ...patch });
 async function withStore(run: (store: BlushCalibrationStore, directory: string) => Promise<void>) {
-  const directory = await mkdtemp(path.join(os.tmpdir(), 'soft-blush-calibration-test-'));
+  const temporaryRoot = await realpath(os.tmpdir()); // macOS: /var is a symlink to /private/var
+  const directory = await mkdtemp(path.join(temporaryRoot, 'soft-blush-calibration-test-'));
   try {
     const store = new BlushCalibrationStore(directory); await store.load(); await run(store, directory); await store.flush();
-  } finally { assert.equal(path.dirname(directory), os.tmpdir()); assert.ok(path.basename(directory).startsWith('soft-blush-calibration-test-')); await rm(directory, { recursive: true, force: true }); }
+  } finally { assert.equal(path.dirname(directory), temporaryRoot); assert.ok(path.basename(directory).startsWith('soft-blush-calibration-test-')); await rm(directory, { recursive: true, force: true }); }
 }
 
 async function packedFixture(directory: string, synchronizedSnapshots = 0) {

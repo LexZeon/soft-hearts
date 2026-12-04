@@ -39,12 +39,13 @@ import { WindowPull } from './window-pull';
 import { WindowPhysics } from './window-physics';
 import { WindowPace } from './window-pace';
 import { WindowFace } from './window-face';
-import { faceBlocks, motionBlocks, NO_FACE_BLOCKS, NO_MOTION_BLOCKS, showCapabilitiesOf, windowFaceRig, type MotionBlocks, type WindowFaceRig } from './window-face-rig';
+import { faceBlocks, headPicked, motionBlocks, NO_FACE_BLOCKS, NO_MOTION_BLOCKS, showCapabilitiesOf, windowFaceRig, type MotionBlocks, type WindowFaceRig } from './window-face-rig';
 import { pinchCheeks, WindowBlushState } from './window-blush';
 import type { WindowStageHost } from './host-ports';
 import { DEFAULT_CAMERA, WindowView, type HeadContact } from './window-view';
 import { defaultPoseChecks, eyeBones, hasNeck, loadWindowModel } from './window-model';
 import { WindowLiveliness } from './window-liveliness';
+import { ownMotionHolds } from './window-head-rhythm';
 import { windowOwnLifeFor, type WindowOwnLife } from './window-own-life';
 import { WindowStageTools } from './window-stage-tools';
 import type { WindowPreviewGrants } from './preview-port';
@@ -123,6 +124,7 @@ export class UnboundWindowStage extends WindowStageEnv implements StageSurface {
     style = 0, private readonly random: () => number = Math.random, grants: WindowPreviewGrants | null = null) {
     super();
     this.motions = new WindowMotions(host, () => this.motionEnv());
+    this.motions.hostCues = !grants; // the control window's preview never does what the host's cues ask (she is not there)
     this.motions.mouth.talkingFace = (name, holdS) => this.showExpression(name, { holdS, onset: 'quick' }).ok; // I-175: a pout while she speaks
     this.ownLife = windowOwnLifeFor(options, this.face, () => this.motions.gatesChanged(true, false)); // batch 6; the dance starts: an automatic body motion hands back
     this.face.onBlushCue = state => this.options.onBlushCue?.(state); // 体验记录 'blush-stage': the old stage's wiring (stage-wiring.ts onBlushCue)
@@ -151,6 +153,7 @@ export class UnboundWindowStage extends WindowStageEnv implements StageSurface {
     // Batch 7: the control window's preview gets the grants (preview-port.ts); the companion window none (its authoring previews answer false).
     this.tools = new WindowStageTools(this.scene, grants, this.previewStage(), options.onMotionGlitch, () => this.moodView?.developerMode === true);
     this.physics.previewOnly = !!grants; // the old stage's previewOnly: no physics runs in the preview
+    if (!grants && host.reportSoft) this.softReport.connect(report => host.reportSoft!(report)); // 「软软的」 page: only the companion window reports
     this.readouts = new WindowReadouts(canvas, () => this.diagnosticsOn(), this.readoutSources());
     const visual = this.tools.preview?.visual;
     if (visual) this.motions.setPreview({ plan: () => visual.plan(), resolveFor: (id, token) => visual.resolveFor(id, token), failed: () => visual.failed(),
@@ -193,6 +196,7 @@ export class UnboundWindowStage extends WindowStageEnv implements StageSurface {
     if (this.disposed) return;
     const generation = ++this.settingsGeneration;
     this.settings = settings;
+    this.lively.headRhythm.set(settings.headRhythm); // I-269 「待着时头动得多少」
     if (this.tools.preview && (!this.hostVisible || document.hidden)) { this.syncPreviewPause(false); return; } // batch 7: paused while hidden
     this.body?.figure.setBreath(settings.pet.breath ?? 0.5);
     const url = settings.model?.url ?? '';
@@ -347,6 +351,7 @@ export class UnboundWindowStage extends WindowStageEnv implements StageSurface {
     this.stepPresence(physicsDelta * 1000);
     this.cameraEdit.update(delta);
     const body = this.body;
+    this.softReport.tick(body?.figure ?? null); // 「软软的」 page: what the soft layer can do on this model (most frames: nothing)
     // Batch 4: the game, an offer, her reach for your mouse (window-games.ts): their clocks, then their arms as the reach's targets.
     // Batch 6 (window-own-life.ts): the music and her own life's activity, the base the games' faces lay over.
     const env = this.motionEnv(), own = this.ownLife.frame(delta, { owner: body?.figure.mesh ?? null, env, lifeGates: this.motions.lifeGates(env),
@@ -365,7 +370,7 @@ export class UnboundWindowStage extends WindowStageEnv implements StageSurface {
         follow: this.settings?.pet.followMouse ?? true, pat: this.pat, breath: this.settings?.pet.breath ?? 0.5, pulled: this.pull.engaged, // no-pet-ok: settings.pet is the stored settings key
         handHeld: this.games.busy, games, adjusting: this.cameraEdit.interacting, thinking: this.face.thinkingActive, typing: this.typing,
         camera: this.camera, lift: this.view.lift, width: this.container.clientWidth, height: this.container.clientHeight, scene: this.scene,
-        reactions: this.reactionFrame(delta, body), music: own.music, ownLife }, physicsDelta);
+        reactions: this.reactionFrame(delta, body), music: own.music, ownLife, performing: ownMotionHolds(this.motions, env.reacting), headPicked: headPicked(this.blocks) }, physicsDelta);
       this.lastLids = face.lids;
       this.mouthLog.frame(delta, body.mouth?.voiced === true, body.mouth?.lastReading, this.face.mouthWord); // 2026-11-22 嘴型记录
       this.ownLife.tears(delta, this.blush.painter, { view: this.moodView, adjusting: this.behaviorBlocked || this.cameraEdit.interacting, faceBlocked: this.face.owners().face, nowMs: Date.now(), preview: cap }); // row 25 (batch 7: 试一下 能流泪)
@@ -394,13 +399,13 @@ export class UnboundWindowStage extends WindowStageEnv implements StageSurface {
   private flags: ReturnType<typeof readStageFlags> | null = null;
   /** What the readouts read of the stage's parts (window-readouts.ts), each only in developer mode. */
   private readoutSources(): ReadoutSources {
-    return { presence: () => this.presence, guard: () => this.tools.guard, mood: () => this.face.moodReadout, pinch: () => this.face.pinchReadout, clips: () => this.motions.readouts(),
+    return { presence: () => this.presence, guard: () => this.tools.guard, mood: () => this.face.moodReadout, pinch: () => this.face.pinchReadout, soft: () => this.body?.figure.softState ?? null, clips: () => this.motions.readouts(),
       clock: () => ({ speaking: this.speakingSources.size > 0, waitingForReply: this.face.thinkingActive, inputBlocked: this.inputBlocked, pace: this.pace.getState() }),
       blink: () => { const slot = this.faceRig?.slots.blink, mesh = this.body?.figure.mesh; return slot !== undefined && mesh ? mesh.morphTargetInfluences?.[slot] ?? 0 : 0; },
       closure: () => { const rig = this.faceRig, influences = this.body?.figure.mesh.morphTargetInfluences; return rig && influences ? Math.min(1, (['blink', 'smileEyes', 'jitome'] as const).reduce((sum, slot) => sum + (rig.slots[slot] !== undefined ? influences[rig.slots[slot]!] ?? 0 : 0), 0)) : 0; },
       physics: () => this.physics.readout(this.camera, { width: this.container.clientWidth, height: this.container.clientHeight }),
       crying: () => ({ frame: this.ownLife.crying.latest as Record<string, unknown> | null, support: this.blush.painter?.tearsReason ?? '', surface: this.blush.painter?.tearsSurface ?? null }),
-      poseTime: () => performance.now() / 1000, proceduralLife: () => this.lively.life.diagnostics(performance.now()), herLife: () => this.ownLife.herLife.diagnostics(performance.now()),
+      poseTime: () => performance.now() / 1000, proceduralLife: () => this.lively.life.diagnostics(performance.now()), headRhythm: () => this.lively.headRhythm.diagnostics(), herLife: () => this.ownLife.herLife.diagnostics(performance.now()),
       rps: () => this.games.rpsState(), music: () => this.ownLife.music.readout() };
   }
   /** I-174 item 1: what the window knows for her own small things, and the player's goals this frame (window-arbiter.ts). */

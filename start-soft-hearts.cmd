@@ -35,6 +35,9 @@ echo First start downloads Node.js and the app dependencies; it can take several
 if defined SH_DESKTOP goto withdesktop
 powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File "%~dp0scripts\setup.ps1"
 if errorlevel 1 goto failed
+rem A manual install (a zip unpacked by hand) gets no desktop shortcut from setup, so offer it once (a plain Y/N, default yes; a "no" is
+rem remembered in .local). The agent path never comes through here. The offer never fails the start: its exit code is ignored.
+if exist "%~dp0scripts\desktop-shortcut-offer.ps1" powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File "%~dp0scripts\desktop-shortcut-offer.ps1"
 echo.
 echo soft hearts next is running. You can close this window.
 echo To also get the two desktop shortcuts ("soft hearts next - latest development version" and the stable one)

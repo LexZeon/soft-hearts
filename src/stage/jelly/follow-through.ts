@@ -64,6 +64,8 @@ interface BoneState extends FollowBone {
   prevW: Vector3; hasW: boolean;
   saved: Quaternion; written: Quaternion; applied: boolean;
   w: Vector3;
+  /** 1: shown; eased to 0 while the soft layer's box has this region (yieldTo). */
+  share: number;
 }
 
 export interface FollowState {
@@ -98,7 +100,7 @@ export class FollowThrough {
     const bones = followBones(mesh, excluded), set = new Set(bones.map(entry => entry.bone));
     this.states = bones.map(entry => ({ ...entry, root: !(entry.bone.parent && set.has(entry.bone.parent as Bone)),
       x: new Vector3(), v: new Vector3(), prevQ: new Quaternion(), hasQ: false, prevW: new Vector3(), hasW: false,
-      saved: new Quaternion(), written: new Quaternion(), applied: false, w: new Vector3() }));
+      saved: new Quaternion(), written: new Quaternion(), applied: false, w: new Vector3(), share: 1 }));
   }
 
   get boneCount(): number { return this.states.length; }
@@ -110,6 +112,10 @@ export class FollowThrough {
     // Switched off: keep the last knobs for the fade-out, so what is shown eases away instead of vanishing.
     this.tuning = tuning ? structuredClone(tuning) : this.tuning ? { ...this.tuning, enabled: false } : null;
   }
+
+  /** Another layer does this for these regions now (null: none): they ease away over FADE_SECONDS, and back when it stops. */
+  yieldTo(regions: ReadonlySet<FollowRegion> | null): void { this.yielded = regions; }
+  private yielded: ReadonlySet<FollowRegion> | null = null;
 
   /** A hard cut of the pose (guard reset, preview, character change): forget the velocity history; what is shown eases back. */
   reset(): void { for (const s of this.states) { s.hasQ = false; s.hasW = false; } }
@@ -132,14 +138,15 @@ export class FollowThrough {
     if (dt > MAX_STEP_SECONDS) this.reset();
     const step = Math.min(dt, MAX_STEP_SECONDS);
     // Measure every bone first (a root reads its world turn, which includes its parents' pose), then write.
-    for (const s of this.states) this.measure(s, step);
+    for (const s of this.states) { this.measure(s, step); s.share = Math.min(1, Math.max(0, s.share + (this.yielded?.has(s.region) ? -dt : dt) / FADE_SECONDS)); }
     let shown = 0;
     for (const s of this.states) {
       const region = this.tuning?.regions[s.region];
       if (region && step > 0) this.integrate(s, step, region.hz, region.damping, region.maxDeg * DEG);
       const max = (region?.maxDeg ?? 0) * DEG, length = s.x.length();
       if (max <= 0 || length < 1e-12 || this.gain <= 0) continue;
-      const angle = this.gain * max * Math.tanh(length / max);
+      const angle = this.gain * s.share * max * Math.tanh(length / max);
+      if (!(angle > 0)) continue;
       shown = Math.max(shown, angle);
       s.saved.copy(s.bone.quaternion);
       q1.setFromAxisAngle(v1.copy(s.x).divideScalar(length), angle);

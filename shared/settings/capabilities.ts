@@ -4,6 +4,9 @@
 // here nor marked 不开放 with a reason. Data only: the host registry still validates and enforces every call.
 import { AGENT_ALWAYS_DIALOG_TOOLS, AGENT_SETTINGS, AGENT_TOOLS, agentSetting, settingAlwaysDialog, type AgentSettingId, type AgentSettingSpec } from '../safety';
 import { ASSISTANT_NAME, ASSISTANT_CLI_NAME } from '../foundation/assistant-name';
+import { SLOT_AGENTS } from '../foundation/edition.mjs'; // I-246 step 3: what the channel and the task slots' agents are called
+import { gap, never, setting, ui, withEditionLacks } from './capability-parts';
+import { SOFT_CAPABILITIES } from './capabilities-soft';
 
 /**
  * - direct: done at once when asked (with the "由 Claude 操作" notice; most can be undone).
@@ -15,7 +18,7 @@ import { ASSISTANT_NAME, ASSISTANT_CLI_NAME } from '../foundation/assistant-name
  */
 export type CapabilityLevel = 'direct' | 'user-words' | 'never';
 export const CAPABILITY_LEVEL_LABELS: Readonly<Record<CapabilityLevel, string>> = Object.freeze({
-  direct: `直接改（显示“由 ${ASSISTANT_NAME} 操作”，多数能撤回）`,
+  direct: `直接改（显示“由 ${SLOT_AGENTS.channel.name} 操作”，多数能撤回）`,
   'user-words': '需要用户原话（三方互通开着时，通道调用要带上用户在对话里说的原话，其中隐私、花钱、删除、下载或载入文件的还会在 soft hearts 里弹窗由用户点（手册里 dialog 为 true）；关着时弹窗确认；对她说时先给卡片）',
   never: '永不开放',
 });
@@ -23,7 +26,7 @@ export const CAPABILITY_LEVEL_LABELS: Readonly<Record<CapabilityLevel, string>> 
 export type CapabilityCategory = 'window' | 'chat' | 'characters' | 'appearance' | 'memory' | 'providers' | 'agent' | 'privacy';
 export const CAPABILITY_CATEGORIES: Readonly<Record<CapabilityCategory, string>> = Object.freeze({
   window: '桌宠与预览', chat: '陪伴对话', characters: '角色', appearance: '模型与镜头', memory: '聊天记忆',
-  providers: '连接与声音', agent: `${ASSISTANT_NAME} 任务`, privacy: '隐私与设置',
+  providers: '连接与声音', agent: `${SLOT_AGENTS.tasks.name} 任务`, privacy: '隐私与设置',
 });
 
 /** How the channel reads and changes it: a set_setting id, or a tool (with fixed arguments and where to read the value). */
@@ -53,25 +56,9 @@ export interface CapabilityEntry {
   ui?: true;
 }
 
-const ui = (id: string, label: string, category: CapabilityCategory, controls: readonly string[], reason: string): CapabilityEntry =>
-  ({ id, label, description: reason, category, values: '—', level: 'never', controls, reason, ui: true });
-const never = (id: string, label: string, category: CapabilityCategory, controls: readonly string[], reason: string, description = reason): CapabilityEntry =>
-  ({ id, label, description, category, values: '—', level: 'never', controls, reason });
-const setting = (id: AgentSettingId, category: CapabilityCategory, controls: readonly string[], extra: Partial<CapabilityEntry> = {}): CapabilityEntry => {
-  const spec = agentSetting(id);
-  if (!spec) throw new Error(`no setting ${id}`);
-  // A setting whose values need consent (`confirmWhen`: the paid voice, the microphone, a download…) is "需要用户原话".
-  return { id, label: spec.label, description: spec.description, category, values: '', level: spec.tier === 'confirm' || spec.confirmWhen?.length ? 'user-words' : 'direct',
-    channel: { setting: id }, controls, ...extra };
-};
-/** Not three-way yet: only the settings window can change it; `reason` says what is missing. */
-const gap = (id: string, label: string, category: CapabilityCategory, description: string, values: string, level: Exclude<CapabilityLevel, 'never'>,
-  controls: readonly string[], reason = '内部通道还没有这个操作，对她说也还不能改；现在只能在设置里点。'): CapabilityEntry =>
-  ({ id, label, description, category, values, level, controls, reason });
-
 const ON_OFF = '开 / 关';
 
-export const CAPABILITIES: readonly CapabilityEntry[] = Object.freeze([
+export const CAPABILITIES: readonly CapabilityEntry[] = Object.freeze(withEditionLacks([
   // ——— 桌宠与预览（控制窗口顶栏、预览区和全局界面）
   setting('pet_visible', 'window', ['#show-pet', '#pet-visible'], { alsoTools: ['show_pet'] }),
   // I-065: her 「带我去」 for the user's own Claude; it only opens a page.
@@ -84,8 +71,8 @@ export const CAPABILITIES: readonly CapabilityEntry[] = Object.freeze([
     controls: ['#surprise-preview', '#shy-preview', '[data-expression-preview]'] },
   gap('pet_framing', '桌宠取景（半身 / 全身）', 'window', '把桌宠的镜头切到半身或全身取景。', '半身 / 全身', 'direct', ['#frame-portrait', '#frame-full'],
     '取景要在桌宠窗口里按她此刻的姿势和模型算出镜头，通道那边没有画面，还没有接口（在聊天里说“看全身”她会自己取景）。'),
-  ui('ui_navigation', '侧边导航', 'window', ['@control-navigation'], '只是在设置窗口里翻页。'),
-  ui('ui_panels', '展开、收起和关闭面板', 'window', ['summary', '#user-profile-toggle', '#notice-details', '#notice-detail-close', '@user-profile-panel 「关闭」',
+  ui('ui_navigation', '侧边导航', 'window', ['@control-navigation', '@panel-navigation'], '只是在设置窗口里翻页。'),
+  ui('ui_panels', '展开、收起和关闭面板', 'window', ['summary', '#top-more-toggle', '#user-profile-toggle', '#notice-details', '#notice-detail-close', '@user-profile-panel 「关闭」',
     '#surprise-stop', '#close-screen', '#cancel-reset', '#goto-characters', '#camera-edit'], '只是打开、收起或关闭界面上的一块，不改任何设置。'),
   ui('chat_retry', '重新检查聊天连接', 'window', ['[data-chat-availability=retry]'], '只是再试一次连接，不改任何设置。'),
   never('network_settings', '打开系统网络设置', 'window', ['[data-chat-availability=network-settings]'], '会打开 Windows 的系统设置，属于系统和安全设置，不开放。'),
@@ -202,10 +189,12 @@ export const CAPABILITIES: readonly CapabilityEntry[] = Object.freeze([
     '还没有通道接口（开关和质量已经可以）。'),
   gap('camera', '虚拟镜头', 'appearance', '桌宠的水平角度、俯仰、距离、视野和中心。', '数值', 'direct', ['#camera-yaw', '#camera-pitch', '#camera-distance', '#camera-fov', '#camera-target*'],
     '镜头和桌宠的取景、拖动、手动调整连在一起，直接改数字可能和正在进行的取景打架，还没有通道接口。'),
-  gap('single_emoji', '独立表情', 'appearance', '允许她在身边单独显示一个表情，以及能用哪些表情；可以预览一次。', '开 / 关；每个表情开 / 关', 'direct',
+  gap('single_emoji', '独立表情', 'appearance', '允许她在身边单独显示一个表情，发得多少，是不是只在玩闹时发，以及能用哪些表情；可以预览一次。', '开 / 关；很少 / 偶尔 / 常常 / 几乎每句；只在玩闹时开 / 关；每个表情开 / 关', 'direct',
     ['#single-emoji-*', '[data-emoji-control]', '[data-emoji-id]'], '一组开关一起保存，还没有通道接口。'),
   gap('character_stickers', '角色贴纸', 'appearance', '用当前角色的参考图生成贴纸表情，预览后保存。', '一次制作', 'user-words', ['[data-sticker-control]'],
     `会用你的 ${ASSISTANT_NAME} 额度生成图片，要你看预览再保存，还没有通道接口。`),
+  setting('head_rhythm', 'appearance', ['#head-rhythm']), // I-269
+  ...SOFT_CAPABILITIES, // 「软软的」 (2026-12-01): shared/settings/capabilities-soft.ts
   setting('follow_mouse', 'appearance', ['#follow-mouse']),
   setting('breath', 'appearance', ['#breath']),
   setting('music_strength', 'appearance', ['#music-strength']),
@@ -283,9 +272,9 @@ export const CAPABILITIES: readonly CapabilityEntry[] = Object.freeze([
   ui('tts_guides', '百炼控制台和开通说明', 'providers', ['#tts-open-console', '#tts-open-guide', '@tts-introduction'], '只是打开说明或网页。'),
 
   // ——— Claude 任务
-  never('claude_tasks', `${ASSISTANT_NAME} 任务（读写文件、运行命令）`, 'agent', ['@codex-tasks'], '任务执行会运行命令、读写文件，永远不开放给内部通道和聊天；开关和每一步批准都只能你自己点。'),
+  never('claude_tasks', `${SLOT_AGENTS.tasks.name} 任务（读写文件、运行命令）`, 'agent', ['@codex-tasks'], '任务执行会运行命令、读写文件，永远不开放给内部通道和聊天；开关和每一步批准都只能你自己点。'),
   // I-071 v2 第二步: the assistant itself is the user's own surface; it acts through the tools above, never on its own page.
-  never('claude_assistant', `${ASSISTANT_NAME} 助手（控制窗口里你自己的 ${ASSISTANT_NAME}）`, 'agent', ['@assistant-panel'], '和它说话、换它的模型和思考强度、清空它的对话，只能你在这一页自己点；它要动手时用的就是内部通道这些工具，要你同意的都会弹窗。'),
+  never('claude_assistant', `${SLOT_AGENTS.channel.name} 助手（控制窗口里你自己的 ${SLOT_AGENTS.channel.name}）`, 'agent', ['@assistant-panel'], '和它说话、换它的模型和思考强度、清空它的对话，只能你在这一页自己点；它要动手时用的就是内部通道这些工具，要你同意的都会弹窗。'),
 
   // ——— 隐私与设置
   setting('developer_mode', 'privacy', ['#open-mood']),
@@ -317,17 +306,17 @@ export const CAPABILITIES: readonly CapabilityEntry[] = Object.freeze([
   setting('ui_language', 'privacy', ['#ui-language']),
   setting('always_on_top', 'privacy', ['#always-on-top']),
   setting('click_through', 'privacy', ['#click-through']),
-  { id: 'interconnect', label: '三方互通', description: `你的 ${ASSISTANT_NAME}、和她聊天、设置互相通着。通道只能把它关掉（关掉后通道也断开）。`, category: 'privacy',
+  { id: 'interconnect', label: '三方互通', description: `你的 ${SLOT_AGENTS.channel.name}、和她聊天、设置互相通着。通道只能把它关掉（关掉后通道也断开）。`, category: 'privacy',
     values: '关（on 只在你手动开着通道、关了三方互通时能用，而且要弹窗确认）', level: 'direct', channel: { tool: 'set_interconnect', read: 'get_status → interconnect' },
     controls: ['[data-agent-channel=interconnect]'] },
   never('agent_channel_switch', '内部通道开关', 'privacy', ['[data-agent-channel=enabled]'], '通道开关是安全设置，只能你自己点；三方互通开着时它一直开。'),
-  never('claude_code_link', `重新接上 ${ASSISTANT_CLI_NAME}`, 'privacy', ['[data-agent-channel=relink]'], `要运行 claude 命令改你的 ${ASSISTANT_CLI_NAME} 配置；运行命令不开放。`),
-  { id: 'undo_last_action', label: `撤回 ${ASSISTANT_NAME} 的上一步`, description: `撤回 ${ASSISTANT_NAME} 最近一次能撤回的操作（30 分钟内）。`, category: 'privacy', values: '一次操作', level: 'direct',
+  never('claude_code_link', `重新接上 ${SLOT_AGENTS.channel.program}`, 'privacy', ['[data-agent-channel=relink]'], `要运行 claude 命令改你的 ${SLOT_AGENTS.channel.program} 配置；运行命令不开放。`),
+  { id: 'undo_last_action', label: `撤回 ${SLOT_AGENTS.channel.name} 的上一步`, description: `撤回 ${SLOT_AGENTS.channel.name} 最近一次能撤回的操作（30 分钟内）。`, category: 'privacy', values: '一次操作', level: 'direct',
     channel: { tool: 'undo_last_action', read: '—' }, controls: ['[data-agent-channel=undo]'] },
   ui('agent_channel_copy', '复制接入命令', 'privacy', ['[data-agent-channel=copy-claude-code]', '[data-agent-channel=copy-desktop-config]'], '只是复制文字。'),
   ui('agent_channel_diagnostics', '复制诊断信息', 'privacy', ['[data-agent-channel=copy-diagnostics]'], '只是把版本、系统、通道状态和最近问题的类别复制成文字（I-061）；不含聊天、路径、密钥，也不发送到任何地方。'),
   setting('recycle_bin_days', 'privacy', ['[data-recycle=days]']),
-  { id: 'restore_memories', label: '从回收站找回记忆', description: `把回收站里的一项放回原处：${ASSISTANT_NAME} 删掉的聊天记忆、画像和日记，删掉的角色（连同她的记忆），单独删掉的笔记、最打动的那件、一起听的笔记，以及你在各个面板里单条删掉或清空的东西（一段聊天、听到的声音文字、一起听的原文、她记得的歌、画像的一条、一天或全部日记、回顾、计划、称呼、文字纪念、我们的小东西、和 ${ASSISTANT_NAME} 助手的对话）。`, category: 'privacy', values: '回收站编号', level: 'direct',
+  { id: 'restore_memories', label: '从回收站找回记忆', description: `把回收站里的一项放回原处：${SLOT_AGENTS.channel.name} 删掉的聊天记忆、画像和日记，删掉的角色（连同她的记忆），单独删掉的笔记、最打动的那件、一起听的笔记，以及你在各个面板里单条删掉或清空的东西（一段聊天、听到的声音文字、一起听的原文、她记得的歌、画像的一条、一天或全部日记、回顾、计划、称呼、文字纪念、我们的小东西、和 ${SLOT_AGENTS.channel.name} 助手的对话）。`, category: 'privacy', values: '回收站编号', level: 'direct',
     channel: { tool: 'restore_memories', read: 'list_recycle_bin' }, controls: ['[data-recycle=restore]'] },
   never('recycle_delete_for_good', '回收站：永久删除', 'privacy', ['[data-recycle=delete-for-good]'], '永久删除只在回收站里由你自己点、再确认一次；不经内部通道。'),
   setting('feed_recognition', 'privacy', ['#feed-recognition-enabled'], { levelNote: '打开时需要；关掉直接改' }),
@@ -342,6 +331,7 @@ export const CAPABILITIES: readonly CapabilityEntry[] = Object.freeze([
   setting('experience_journal', 'privacy', ['[data-journal=enabled]']),
   // I-117: which region's help line the safety card shows first (the card itself is not a setting: it only appears on a clear danger sign).
   setting('crisis_region', 'privacy', ['#crisis-region']),
+  setting('appearance', 'privacy', ['#theme-choice']), // I-264 外观
   // 2026-11-23: where she stands every time she comes out in full-screen Unbound. Its button lives in the full-screen small panel (「设为默认位置」), not the settings window.
   setting('unbound_default_place', 'appearance', [], { levelNote: '不需要用户原话；她在全屏里站着时才能设（站在哪就记哪）' }),
   ui('journal_filter', '体验记录按角色筛选', 'privacy', ['[data-journal=filter]'], '只是在设置窗口里筛选。'),
@@ -355,7 +345,12 @@ export const CAPABILITIES: readonly CapabilityEntry[] = Object.freeze([
     '@user-profile-panel 「保存称呼」', '@user-profile-panel 「删除称呼」', '@user-profile-panel 「保存纪念修改」', '@user-profile-panel 「删除纪念」'],
   '她的画像、日记、她记得的你的计划（P-001）、给你的称呼和文字纪念只由你自己改；单条删除和清空都先进回收站，能在旁边的「最近删除的」找回（I-144b），但删除只由你自己在界面上点，不开放给内部通道。要删一个角色的全部画像和日记，用 delete_memories 先放进回收站。'),
   ui('profile_reload', '重新读取纪念', 'privacy', ['@user-profile-panel 「重新读取纪念」'], '只是重新读取显示。'),
-]);
+  never('her_own_folder', '她可以开口向你要一个自己的文件夹', 'memory', ['#her-own-folder-ask', '[data-her-folder=revoke]'], '只在设置里点；她问出口后，你点卡片上的「好」应用才新建。'), // I-247, last: earlier indexes stay
+  // I-247 step 2 她自己的时间: the quota through set_setting (a raise: words and the dialog); pause, scope and 收回 only on the page (last: earlier indexes stay).
+  setting('her_own_time_quota', 'memory', ['#her-own-time-quota'], { levelNote: '打开和调大要用户原话，带了也弹窗；调小和关掉直接改' }),
+  gap('her_own_time_page', '她自己的时间：暂停、范围、收回一件', 'memory', '暂停她自己起头的事；她能做哪几类；把她写的一件收回进她的回收站。', '暂停／继续、开／关、一次操作', 'direct',
+    ['[data-her-own-time=pause]', '#her-own-time-letters', '[data-her-own-time=withdraw]'], '还没有通道接口：在控制窗口「她自己的时间」里点；她做了什么经 list_settings 的 ownTime 能读。'),
+]));
 
 /** What the channel can read without changing anything (the tools of tier read). */
 export const CAPABILITY_READ_TOOLS: readonly string[] = Object.freeze(AGENT_TOOLS.filter(tool => tool.tier === 'read').map(tool => tool.name));

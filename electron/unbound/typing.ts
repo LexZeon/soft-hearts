@@ -15,9 +15,10 @@ import type { Rect } from '../../shared/unbound/world';
 import { SEND_DROP_HINT, SEND_DROP_KNOBS } from '../../shared/brain';
 import type { SayHeard, UnboundSayAcks } from './say-ack';
 import { ASSISTANT_NAME } from '../../shared/foundation/assistant-name';
+import { globalAccelerator } from '../../shared/foundation/ui-language';
 
 /** Ctrl+Alt+T: not Ctrl+Alt+P (show/hide the companion) or Ctrl+Alt+U (out/back), and not the push-to-talk key. */
-export const TYPING_SHORTCUT = 'CommandOrControl+Alt+T';
+export const TYPING_SHORTCUT = globalAccelerator('T'); // Ctrl+Alt+T; ⌃⌥T on macOS (I-272)
 
 /** 'sent': handed to the control window (whether it really went out comes back as an ack, electron/unbound/say-ack.ts). */
 export type SayResult = 'sent' | 'unavailable';

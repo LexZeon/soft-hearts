@@ -78,7 +78,7 @@ export class SpeechTimeline {
 export interface SpeechDiagnosticsOptions {
   now(): number;
   /** Finished records; errors are swallowed (diagnostics never affect playback). */
-  sink?(record: SpeechDiagnosticRecord): void | Promise<void>;
+  sink?(record: SpeechDiagnosticRecord, replyId?: string): void | Promise<void>;
 }
 
 export class SpeechDiagnostics {
@@ -130,7 +130,7 @@ export class SpeechDiagnostics {
       // 2026-11-24: a cancelled reading always says who cancelled it (a path that gave no reason says "unlogged": the journal then shows the gap instead of hiding it).
       ...(outcome === "cancelled" ? { cancelBy: cancelBy ?? "unlogged" } : {}),
     };
-    try { void Promise.resolve(this.options.sink?.(record)).catch(() => {}); } catch { /* Diagnostics are best effort. */ }
+    try { void Promise.resolve(this.options.sink?.(record, replyId)).catch(() => {}); } catch { /* Diagnostics are best effort. */ }
     return record;
   }
 }

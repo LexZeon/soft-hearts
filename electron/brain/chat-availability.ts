@@ -1,4 +1,4 @@
-import { classifyClaudeFailure } from '../../shared/brain/claude-failure';
+import { CLAUDE_FAILURE_KINDS, classifyClaudeFailure, type ClaudeFailureKind } from '../../shared/brain/claude-failure';
 import type { ChatAvailabilityView, ChatFailureKind, ChatOutageNotice, OutageLineKind } from '../../shared/brain/chat-availability';
 
 /**
@@ -85,7 +85,8 @@ export class ChatAvailability {
     const text = failureText(error);
     if (text === null) return;
     const at = this.now();
-    const found = classifyClaudeFailure(text, at, this.deps.localZone);
+    // I-246 step 4: a block the board ran says its failure's kind (chat-slot/one-turn.ts ChatSlotFailureError); the Claude Code text is read as before.
+    const found = slotFailureKind(error) ?? classifyClaudeFailure(text, at, this.deps.localZone);
     const previous = this.state;
     if (!previous) this.outages++;
     this.state = {
@@ -175,6 +176,12 @@ export class ChatAvailability {
  * The text to classify, or null when this failure is not an outage: a safety stop (tools, MCP or isolation
  * reported) must stay visible as itself, and "the conversation changed under this turn" is not Claude's fault.
  */
+/** The kind a block on the board settled on (`failureKind`, one of the known kinds), or null for every other error. */
+export function slotFailureKind(error: unknown): { kind: ClaudeFailureKind; resumeAt?: number } | null {
+  const kind = error && typeof error === 'object' ? (error as { failureKind?: unknown }).failureKind : undefined;
+  return typeof kind === 'string' && (CLAUDE_FAILURE_KINDS as readonly string[]).includes(kind) ? { kind: kind as ClaudeFailureKind } : null;
+}
+
 export function failureText(error: unknown): string | null {
   if (error === null || error === undefined) return '';
   if (typeof error === 'string') return error;

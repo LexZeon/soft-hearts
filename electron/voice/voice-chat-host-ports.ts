@@ -111,6 +111,12 @@ export interface VoiceChatHostPorts {
    */
   longChatHistory?(groupId: string): ChatMessage[] | null;
   /**
+   * 2026-12-01 (docs/claude/2026-12-01-call-cold-turns.md): with that window, how her later windows write this utterance's user message `text`
+   * (with its time marker and I-209's speaker label in front; electron/brain/long-chat/host.ts longChatHistory with `current`). The voice host
+   * sends the utterance's first leg with that same front, so the warm session lines up at the next utterance. null or absent: nothing in front.
+   */
+  longChatCurrent?(groupId: string, text: string): string | null;
+  /**
    * I-139: while its switch is on, the card's name and language (electron/brain/i139-chat.ts RelaxedChat): a voice leg's session opens with
    * layers 1 and 2 and leads follow-ups with the new header, as typed chat. null or absent: as before.
    */

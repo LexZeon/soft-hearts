@@ -9,6 +9,8 @@ interface CompletedReply {
   expires: number; index: number; cloudClaimed: boolean; finished: boolean; error?: string;
   lease: ApprovedReplySpeechSegment | null; receiptApproved: boolean; presentationAbort: AbortController | null;
   presentationReady: boolean;
+  /** L-03: the window said the last sentence ended or the reading is over; until then a finished plan's last sentence may still be sounding. */
+  soundedOut?: boolean;
   prefixEligible:boolean; receiptText:string|null;
   /** I-165: frozen when the reply was accepted: her bubble shows each sentence when its audio starts, so a sentence's proof is the one before it. */
   follow:boolean;
@@ -296,12 +298,36 @@ export class CompletedReplySpeech {
     if(pending){pending.parser?.cancel();if(pending.timer!==null)clearTimeout(pending.timer);pending.resolve(null);} }
   /** I-209 stage voice: the id of the reply last planned (finished or not), whose reading scope the playback lease checks. */
   latestId(): string | undefined { return this.latest?.id; }
+  /**
+   * L-03: who a cut should reach. `identity()` is null once every sentence was handed out ("finished" = nothing more to offer, not "the voice
+   * stopped": the window asks for the sentence after the last while the last still sounds), so a cut by id (a call barge-in, the stop command)
+   * found nothing and her last cloud sentence sounded on. This is that reply until the window reports its last sentence ended or the reading
+   * over (noteHeard), or it is cancelled or expires. `id` given: only that reply. Not for the busy gates, and not for deciding whether to
+   * write a cut cause: a reply that played to its end is neither (I-221).
+   */
+  cancelTarget(id?: string): { owner: number; id: string } | null {
+    const now = this.identity();
+    if (now && (id === undefined || now.id === id)) return now;
+    const s = this.sounding();
+    return s && (id === undefined || s.id === id) ? { owner: s.owner, id: s.id } : null;
+  }
+  /** L-03: the window's fact about the sentence being heard (the one that moves the full-screen bubble): the last one ended, or the reading is over. */
+  noteHeard(id: string, index: number, phase: 'start' | 'end' | 'skip' | 'over'): void {
+    const s = this.latest;
+    if (!s || s.id !== id || !s.finished) return;
+    if (phase === 'over' || ((phase === 'end' || phase === 'skip') && index >= s.pieces.length - 1)) s.soundedOut = true;
+  }
+  private sounding(): CompletedReply | null {
+    if (this.latest && this.now() >= this.latest.expires) this.clear();
+    const s = this.latest;
+    return s && s.finished && !s.error && !s.soundedOut && s.pieces.length > 0 ? s : null;
+  }
   identity(): { owner: number; id: string } | null { const s=this.latest&&!this.latest.finished?this.latest:this.pendingCommit;return s?{owner:s.owner,id:s.id}:null; }
   /** Host-only exact plan capability, including preparing and between-segment gaps.
    * Object identity rejects replacement even if an old reply ID is reused. */
   captureReadout(scope: string): object | null {
     if(this.pendingCommit?.scope===scope)return this.pendingCommit;
-    return this.busy && this.latest?.scope === scope ? this.latest : null;
+    return (this.busy || this.sounding()) && this.latest?.scope === scope ? this.latest : null;
   }
   private match(owner: number, id: string, scope: string): CompletedReply | null {
     const s = this.latest;

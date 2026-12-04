@@ -59,7 +59,7 @@ export class MoodTouchSession {
 
   /** A measured dose of a pat or a pinch, or the snack accepted at her mouth (then "food-eating"). */
   event(event: TouchEvent): void {
-    if (event.type === 'rua' || event.type === 'cheek') this.push(event);
+    if (event.type === 'rua' || event.type === 'cheek' || event.type === 'cheek-step') this.push(event);
     else {
       this.push(event);
       this.push({ type: 'phase', phase: 'food-eating', sessionId: event.sessionId });

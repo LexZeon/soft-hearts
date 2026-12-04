@@ -15,7 +15,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { FrameReader, WIRE_APP, clientProof, encodeFrame, nonce, proofEquals, serverProof } from './agent-channel-wire.mjs';
 
-export const ASSISTANT_PIPE_PREFIX = '\\\\.\\pipe\\soft-hearts-next-assistant-';
+export const ASSISTANT_PIPE_PREFIX = '\\\\.\\pipe\\' + WIRE_APP + '-assistant-';
 const PROTOCOLS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 const MAX_STDIN_LINE = 1024 * 1024;
 const NAME = /^[a-z][a-z0-9_]{0,63}$/;

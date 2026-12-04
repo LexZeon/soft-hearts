@@ -66,9 +66,13 @@ export async function loadVrmForEngine(url: string): Promise<import('./model-ada
 export { acceptStageFrame, FrameHeartbeat } from './frame-clock';
 export { AWAY_FPS, PACE_BODY_SPEED, PACE_PHYSICS_SPEED, StagePaceTracker, readStageFlags, stageDiagnosticsForced, type PaceReason } from './stage-pace';
 export { PaceMotionProbe } from './pace-motion-probe';
-export { buildPhysicsRigPlan, LocalModelPhysics, probeModelPhysicsSupport } from './model-physics';
+export { boxFace, buildPhysicsRigPlan, composePuff, facePuff, LocalModelPhysics, probeModelPhysicsSupport, puffPlan, puffShapes, type BoxFace } from './model-physics';
 // I-152 step 3 (docs/claude/2026-11-21-vrm-physics.md): a VRM's own spring bones (hair, coat, skirt), run after the pose transfer.
 export { VrmSpringPhysics } from './vrm-spring/vrm-springs';
+// I-238 + I-256 软层: which model a standard body draws, and when it is posed (src/stage/deform/models.ts).
+export { setSoftModel, softModelPosed } from './deform/models';
+// what her stage tells the soft layer's settings page, and 试一下 back (src/stage/deform/soft-report.ts).
+export { SoftReporter, type SoftReportFigure, type SoftSnapshot } from './deform/soft-report';
 export type { AmmoModule } from './ammo-runtime';
 // I-154 batch 2: her face on the window engine: the blush (painted on her face, or the model's own morph) and how a flush comes and goes,
 // the tired lids and the drowsy face (the same layers and gates as the companion's own stage).
@@ -78,7 +82,8 @@ export type { BlushStageState } from './blush-seen';
 export { selectBlushChannel } from './blush-channel';
 export { ProceduralBlush, probeBlushAnchors } from './procedural-blush';
 export { eyeMaterialPriority } from './blush-eye-names'; // I-164: a VRM's eye surface is named the same way (src/unbound/her/vrm-blush.ts)
-export { EYE_HEAD_DEFAULTS } from './eye-head'; // I-164: the eye-head coordinator's soft limits, for a VRM's eye room (src/unbound/model/vrm-eye-room.ts)
+export { CALM_TEMPER, HeadRhythm, headTemper, turnBack, type HeadPlace, type HeadRhythmBusy, type HeadRhythmInput, type HeadRhythmOut, type HeadRhythmState } from './head-rhythm'; // I-269: the head's rhythm, for Unbound's layer (src/unbound/window-mode/window-head-rhythm.ts)
+export { EYE_HEAD_DEFAULTS, eyeLimitsAlong } from './eye-head'; // I-164: the eye-head coordinator's soft limits, for a VRM's eye room (src/unbound/model/vrm-eye-room.ts)
 export { FatiguePresentation, NEUTRAL_FATIGUE_FRAME } from './fatigue-presentation';
 export type { FatigueFrame } from './fatigue-presentation';
 export { DROWSY_PHASES, DrowsyExpression, drowsyFaceGapNote, profileDrowsyTargets, resolveDrowsyTargets } from './drowsy-expression';
@@ -89,7 +94,7 @@ export async function loadAmmoForEngine(): Promise<import('./ammo-runtime').Ammo
 export { composeBrows, composeMouth } from './channel-compositors';
 export { NEUTRAL_SLEEP_FRAME, SleepPose } from './sleep-pose';
 export type { SleepPoseFrame } from './sleep-pose';
-export type { LifeRig, ProceduralLife } from './procedural-life';
+export type { LifeParameters, LifeRig, ProceduralLife } from './procedural-life';
 export type { SleepBody, SleepMurmur } from './sleep-body';
 // I-154 batch 5: her own motions on the window engine: the chat gesture, her actions' face shapes, automatic body motions and behaviour
 // faces (the same players and controller as the companion's own stage), their hand-off bridge, the clip loader's interpolation, and the

@@ -18,6 +18,15 @@ export interface GreetingPorts {
 }
 
 /**
+ * 2026-11-28 (docs/claude/2026-11-28-first-greeting-race.md): only the companion window archives her first greeting. Both windows run the same
+ * refill and both show it, and the host's "she has opened" answer (what the companion window's gate reads) turned true as soon as the chat page
+ * archived first, so the bubble and the voice vanished. The chat page asks the host with this mode: archive only when the companion window is not
+ * alive (hidden still counts as alive; crashed or gone does not), so a start without it is greeted once, not on every run.
+ */
+export type GreetingArchiveMode = undefined | 'only-if-no-companion';
+export function greetingArchiveMode(companionWindow: boolean): GreetingArchiveMode { return companionWindow ? undefined : 'only-if-no-companion'; }
+
+/**
  * 2026-11-25: her card's greeting shown in one window. In the companion window it is her bubble, read aloud in her voice like any line she
  * says when read-aloud is on (before this it was silent); in the chat page it is a row. Returns the text shown, or null without a greeting.
  * Whether to show it at all is src/brain/greeting-gate.ts, decided before this is called.

@@ -13,7 +13,12 @@
  * The list the user reads: docs/claude/2026-11-19-stable-defaults.md.
  */
 
+import type { HeadRhythmLevel } from './settings';
+
 export type GateChannel = 'stable' | 'development' | '' | null | undefined;
+
+/** I-269 「待着时头动得多少」 (decided 11-30): nothing chosen is off on the stable channel until it was tried there, the middle everywhere else. A saved choice wins. */
+export function headRhythmDefault(channel: GateChannel): HeadRhythmLevel { return channel === 'stable' ? 'off' : 'mid'; }
 
 /** The user-facing gates that have a switch in settings. */
 export type ChannelGateId = 'unboundEntry' | 'touchSoft' | 'speechBeats' | 'threeOnStage' | 'chimeIn';

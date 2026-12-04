@@ -30,11 +30,13 @@ export interface WindowFacts { visible: boolean; minimized: boolean }
  */
 export type PerceptionKind = 'camera' | 'camera_images' | 'camera_pose' | 'face_check' | 'microphone' | 'screen' | 'system_audio';
 export type SystemAudioPurpose = 'music' | 'movie';
-export interface PerceptionFacts { camera: boolean; cameraImages?: boolean; cameraPose?: boolean; faceCheck?: boolean; microphone: boolean; screen: boolean; systemAudio: Record<SystemAudioPurpose, boolean> }
+export interface PerceptionFacts { camera: boolean; cameraImages?: boolean; cameraPose?: boolean; faceCheck?: boolean; microphone: boolean; screen: boolean; systemAudio: Record<SystemAudioPurpose, boolean>;
+  /** T-651: the computer's sound is on for the rhythm alone (「和她一起听」 without words, I-016); absent or false otherwise. */
+  systemAudioRhythmOnly?: boolean }
 /** I-014 回收站 (electron/memory/recoverable-forget.ts behind it). Summaries carry names and counts only. */
 export interface AgentMemoryBridge {
-  forget(characterId: string, characterName: string, parts: AgentRecyclePart[], guard: AgentCommitGuard): Promise<{ entries: AgentRecycleSummary[]; empty: AgentRecyclePart[]; failed: AgentRecyclePart[] }>;
-  restore(entryId: string, guard: AgentCommitGuard): Promise<{ restored: AgentRecycleSummary; count: number; replaced: AgentRecycleSummary | null }>;
+  forget(characterId: string, characterName: string, parts: AgentRecyclePart[], guard: AgentCommitGuard): Promise<{ entries: AgentRecycleSummary[]; empty: AgentRecyclePart[]; failed: AgentRecyclePart[]; /** Chat memory went and she still has a look-back, diary day or note that may mention it (2026-11-26). */ herWriting?: boolean; /** In the bin but still in their place: they could not be removed (2026-11-26 sweep; data map ids). */ notRemoved?: string[] }>;
+  restore(entryId: string, guard: AgentCommitGuard): Promise<{ restored: AgentRecycleSummary; count: number; replaced: AgentRecycleSummary | null; /** What the restore has to tell besides done (RecycleRestoreSaid). */ said?: readonly string[] }>;
   list(): AgentRecycleSummary[];
   days(): number;
   setDays(days: number, guard: AgentCommitGuard): Promise<number>;
@@ -154,6 +156,10 @@ export interface AgentAppBridge {
    * (false: she is not out, so nothing to keep); `false` clears it. Only two numbers are kept (across the screen, metres behind it).
    */
   setUnboundDefaultPlace?(keepHere: boolean, guard: AgentCommitGuard): Promise<boolean>;
+  /** I-247 step 2: her own time's quota, after the channel's own words and dialog for a raise (the host does not ask again). */
+  setOwnTimeQuota?(level: 'off' | 'small' | 'medium' | 'large', guard: AgentCommitGuard): Promise<boolean>;
+  /** I-247 step 2: her own time as the page shows it (read only: list_settings' ownTime). */
+  ownTimeView?(): import('../../../../shared/initiative').OwnTimeView | null;
   downloadPose?(guard: AgentCommitGuard): Promise<void>;
   cancelPoseDownload?(guard: AgentCommitGuard): Promise<void>;
   removePose?(guard: AgentCommitGuard): Promise<void>;
@@ -193,4 +199,6 @@ export interface HostSettingFacts {
   userActivity?: boolean | null;
   /** 2026-11-23: whether a default place is set for her in Unbound ('default') or not ('none'); null when unknown. */
   unboundDefaultPlace?: 'default' | 'none' | null;
+  /** I-247 step 2: her own time's quota (off / small / medium / large); null when unknown. */
+  ownTimeQuota?: 'off' | 'small' | 'medium' | 'large' | null;
 }

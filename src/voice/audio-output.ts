@@ -35,6 +35,7 @@
 import { uiText } from '../foundation/ui-language';
 import { OutputWake, startWakeTone, type WakeSignal, type WakeTiming } from './output-wake/wake';
 import { OutputSink, type OutputSinkOptions } from './output-sink'; // I-177 batch 2: the user's 「听」 list
+import { MediaWake, createInaudibleElement, inaudibleSupported } from './media-wake'; // 2026-12-01: wakes the browser's sound service before the first context
 import { OutputBus } from './output-bus'; // I-177 batch 2: her voice ducks while the user starts talking over her
 
 export interface AudioOutputTimers { set(callback: () => void, ms: number): unknown; clear(handle: unknown): void }
@@ -61,6 +62,8 @@ export interface SharedAudioOutputOptions {
   wake?: false | (Partial<WakeTiming> & { start?(context: AudioContext): WakeSignal | null });
   /** I-177 batch 2: which output device the context plays on (./output-sink.ts). Omitted: the system default, never switched. */
   sink?: OutputSinkOptions;
+  /** 2026-12-01: the inaudible media element (./media-wake.ts). Omitted: on for a shared output where the shell can play one; null: off (tests). */
+  media?: MediaWake | null;
 }
 export interface AudioOutputLease {
   readonly context: AudioContext;
@@ -87,6 +90,15 @@ export const AUDIO_OUTPUT_START_TIMEOUT_MS = 10_000;
 export const AUDIO_OUTPUT_BROKEN_AFTER_FAILURES = 2;
 /** A resume() that was refused (not merely slow) is asked again after this long, within the same budget. */
 export const AUDIO_OUTPUT_RETRY_MS = 500;
+/**
+ * 2026-12-01: a context that took this long to build (Chromium's output device authorization times out at 10 s) is suspected to be silent;
+ * it is rebuilt once per window, only when nothing plays or waits.
+ */
+export const AUDIO_CONTEXT_MUTE_BUILD_MS = 9_500;
+/** At most this many replacements per window (a rebuild can itself take 13 s); after that the current context stays and one console line says so. */
+export const AUDIO_CONTEXT_MUTE_MAX_REBUILDS = 2;
+/** A replacement waits at least this long after the build it replaces (measured 2026-12-01: a rebuild 8 s after stalled the window 13 s again). */
+export const AUDIO_CONTEXT_MUTE_GAP_MS = 30_000;
 /** The User Timing measure each real context build leaves (name only, no content), for probes and the performance panel. */
 export const AUDIO_CONTEXT_BUILD_MEASURE = 'soft-hearts:audio-context-build';
 /** Housekeeping timers never keep a process alive on their own (browser timers are plain numbers). */
@@ -125,6 +137,8 @@ interface PendingStart {
   timer: unknown;
   /** This start built a context already: it never builds a second one (a browser closing every new context cannot loop). */
   built: boolean;
+  /** Waiting for the inaudible media element before the first build (./media-wake.ts); attempts do nothing meanwhile. */
+  gated?: boolean;
   /** The window was hidden at some point while the current attempt waited. */
   hidden: boolean;
 }
@@ -150,11 +164,21 @@ export class SharedAudioOutput {
   /** Contexts this output has built (the stall the window shows), and how long the last build blocked. */
   builds = 0;
   lastBuildMs: number | undefined;
+  /** The context was built in about 10 s or more (probably a silent output): replaced once when idle. Cleared by that build. */
+  private muteSuspect = false;
+  private muteRebuilds = 0;
+  private muteBuiltAt = -Infinity;
+  /** The current context is suspected to be silent (tests, diagnostics). */
+  get suspectedMute(): boolean { return this.muteSuspect; }
 
   /** I-150: the inaudible wake tone before she speaks; null on a private output. */
   private readonly waker: OutputWake | null;
   /** I-177 batch 2: the output device from the user's list, and the duck stage in front of the output. */
   private readonly sink: OutputSink | null;
+  /** 2026-12-01: the inaudible media element that wakes the browser's sound service before the first context is built (./media-wake.ts); null on a private output. */
+  private readonly media: MediaWake | null;
+  /** A rebuild is waiting for the media element (never two at once). */
+  private replaceGate = false;
   /** Only on a shared output (a private per-player one is never ducked: it is not the window's voice). */
   readonly bus: OutputBus | null;
 
@@ -163,8 +187,17 @@ export class SharedAudioOutput {
     this.waker = wake === false || (wake === undefined && options.idleMs !== undefined && options.idleMs <= 0) ? null : new OutputWake({
       ...(typeof wake === 'object' ? wake : {}), now: () => this.now(),
       timers: { set: (callback, ms) => this.timers.set(callback, ms), clear: handle => this.timers.clear(handle) },
-      start: context => (typeof wake === 'object' && wake.start ? wake.start(context) : startWakeTone(context)),
+      start: context => {
+        const signal = typeof wake === 'object' && wake.start ? wake.start(context) : startWakeTone(context);
+        const media = this.media;
+        if (!signal || !media?.supported) return signal;
+        void media.hold(); // 2026-12-01: the inaudible media element plays as long as the tone does (it keeps the browser's output stream open)
+        return { startedAt: signal.startedAt, stop: () => { try { signal.stop(); } finally { media.release(); } } };
+      },
     });
+    this.media = options.media !== undefined ? options.media
+      : options.idleMs !== undefined && options.idleMs <= 0 ? null
+        : new MediaWake({ supported: inaudibleSupported, create: createInaudibleElement, now: () => this.now(), timers: { set: (callback, ms) => this.timers.set(callback, ms), clear: handle => this.timers.clear(handle) } });
     this.sink = options.sink ? new OutputSink(options.sink) : null;
     this.bus = options.idleMs !== undefined && options.idleMs <= 0 ? null : new OutputBus();
   }
@@ -185,6 +218,18 @@ export class SharedAudioOutput {
    */
   warm(): boolean {
     if (this.disposed || this.pending || this.usable()) return false;
+    const media = this.media;
+    if (media?.supported && !media.playing) {
+      // 2026-12-01: a cold sound engine blocks the first `new AudioContext()` for 13 s and ends on an empty output; with the inaudible media
+      // element already playing the build takes ~50 ms and is real (./media-wake.ts). Started here, not waited for: the build follows when it
+      // plays, or after its limit (the old direct build; she is never left without a voice). Nothing blocks, so this returns false now.
+      void media.hold().then(() => { try { if (!this.disposed && !this.pending && !this.usable()) this.warmNow(); } finally { media.release(); } });
+      return false;
+    }
+    return this.warmNow();
+  }
+
+  private warmNow(): boolean {
     try { this.build(); } catch { return false; }
     // a built context is not a running device. On the user's machine the first
     // resume() pays the cold device start (6.5 s measured), and when that was the first reading's resume she was silent for
@@ -227,6 +272,7 @@ export class SharedAudioOutput {
   /** I-177 batch 2: `context` on the wanted output. A move wakes the new device from cold (its first sound waits for the lead). Never rejects. */
   private async routed(context: AudioContext): Promise<AudioContext> {
     if (!this.sink || (await this.sink.align(context)) !== 'moved' || this.context !== context) return context;
+    { const id = (context as unknown as { sinkId?: unknown }).sinkId; this.media?.setSink(typeof id === 'string' ? id : ''); } // the media element follows the 「听」 list too
     this.waker?.moved(); this.waker?.running(context);
     return context;
   }
@@ -236,6 +282,12 @@ export class SharedAudioOutput {
 
   /** I-150: milliseconds a first sound starting now (the system voice) still waits for the wake; 0 when warm. */
   wakeHoldMs(): number { return this.waker?.holdMs() ?? 0; }
+
+  /** 2026-12-01: the context clock for the device watch (./device-watch.ts); null when there is no usable context. Never builds one. */
+  clockProbe(): { running: boolean; time: number } | null {
+    const context = this.usable();
+    return context ? { running: context.state === 'running' && !this.pending && !this.suspendingNow(context), time: context.currentTime } : null;
+  }
 
   /** I-150: the wake tone is playing (tests, diagnostics). */
   get waking(): boolean { return this.waker?.active === true; }
@@ -291,6 +343,14 @@ export class SharedAudioOutput {
     const before = this.now();
     const context = this.construct();
     this.lastBuildMs = Math.max(0, this.now() - before);
+    // 2026-12-01: a build that took about as long as Chromium's 10 s output-device authorization limit very likely ended on an empty output
+    // (the clock runs, the mouth moves, no sound). It is replaced once, while nothing plays or waits (replaceWhenIdle), when the engine is warm.
+    if (this.muteSuspect) { this.muteSuspect = false; this.muteRebuilds++; }
+    this.muteBuiltAt = this.now();
+    if (this.lastBuildMs >= AUDIO_CONTEXT_MUTE_BUILD_MS) {
+      if (this.muteRebuilds < AUDIO_CONTEXT_MUTE_MAX_REBUILDS) this.muteSuspect = true;
+      else { try { console.warn('audio output: the context was slow to build again; kept (probably silent)'); } catch { /* no console */ } } // nothing more is tried: the current one stays
+    }
     this.builds++;
     const old = this.context;
     this.context = context; this.broken = false; this.failedStarts = 0;
@@ -342,7 +402,17 @@ export class SharedAudioOutput {
     const began = this.now();
     const start: PendingStart = { promise, resolve, reject, began, deadline: began + this.startTimeoutMs, context: null, attempt: 0, timer: null, built: false, hidden: false };
     this.pending = start;
-    this.attempt(start);
+    const media = this.media;
+    if (!this.usable() && media?.supported && !media.playing) {
+      // No context yet (her first words came before warm() finished): the first build waits for the inaudible media element, inside this start's
+      // budget extended by the wait. Meanwhile her bubble goes on its own pace (src/voice/device-watch.ts); the voice sounds when this is ready.
+      start.gated = true;
+      const waitFrom = this.now();
+      void media.hold().then(() => {
+        start.deadline += Math.max(0, this.now() - waitFrom); start.gated = false;
+        try { if (this.pending === start) this.attempt(start); } finally { media.release(); }
+      });
+    } else this.attempt(start);
     this.watch();
     return promise;
   }
@@ -353,6 +423,7 @@ export class SharedAudioOutput {
    * closed or broke it) is one built here, and that build time is added to the budget.
    */
   private attempt(pending: PendingStart): void {
+    if (pending.gated) return; // waiting for the media element before the first build
     pending.hidden = this.hidden();
     if (pending.timer !== null) { this.timers.clear(pending.timer); pending.timer = null; }
     let context = this.usable();
@@ -424,14 +495,26 @@ export class SharedAudioOutput {
    */
   private replaceWhenIdle(): void {
     const context = this.context;
-    if (this.disposed || !context || (!this.broken && context.state !== 'closed') || this.holders > 0 || this.pending || this.replacing !== null) return;
+    if (this.disposed || !context || (!this.broken && !this.muteSuspect && context.state !== 'closed') || this.holders > 0 || this.pending || this.replacing !== null || this.replaceGate) return;
     this.replacing = this.timers.set(() => {
       this.replacing = null;
-      const current = this.context;
-      if (this.disposed || !current || (!this.broken && current.state !== 'closed') || this.holders > 0 || this.pending) return;
-      try { this.build(); } catch { return; }
-      this.scheduleIdle();
-    }, 0);
+      const rebuild = () => {
+        const current = this.context;
+        if (this.disposed || !current || (!this.broken && !this.muteSuspect && current.state !== 'closed') || this.holders > 0 || this.pending) return;
+        try { this.build(); } catch { return; }
+        this.scheduleIdle();
+      };
+      const media = this.media;
+      if (!media?.supported || media.playing) { rebuild(); return; }
+      // 2026-12-01: a replacement is built like the first context: with the inaudible media element already playing (./media-wake.ts).
+      this.replaceGate = true;
+      // A probably silent context is only replaced when the element really plays: without it the build can stall the window 13 s again and end silent again.
+      void media.hold().then(playing => {
+        this.replaceGate = false;
+        const suspectOnly = this.muteSuspect && !this.broken && this.context?.state !== 'closed';
+        try { if (playing || !suspectOnly) rebuild(); else this.muteSuspect = false; } finally { media.release(); }
+      });
+    }, this.muteSuspect ? Math.max(0, this.muteBuiltAt + AUDIO_CONTEXT_MUTE_GAP_MS - this.now()) : 0);
   }
 
   private cancelReplace(): void {
@@ -489,6 +572,7 @@ export class SharedAudioOutput {
   private close(): void {
     const context = this.context, pending = this.pending;
     this.waker?.halt();
+    this.media?.reset();
     this.bus?.detach();
     this.context = null;
     this.pending = null;

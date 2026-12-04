@@ -52,6 +52,23 @@ function ensureDevelopmentProfile(workspaceRoot: string, stableProfile: string):
   if (!statSync(parent).isDirectory() || lstatSync(parent).isSymbolicLink()) return;
   mkdirSync(directory);
 }
+/**
+ * 2026-11-29 (I-260): a development launch needs the stable profile only to keep the two apart, so it no longer needs that
+ * folder to exist. The gem/open/deep stable folders were made only in the deploying Claude shell's virtual AppData, so each
+ * edition's development shortcut exited at once (ENOENT on %APPDATA%\soft-hearts-gem). The reference file is still
+ * required, and the nearest existing ancestor is resolved physically, so a linked parent cannot hide an overlap. The stable
+ * channel still requires its own folder (configuredProfile).
+ */
+function stablePlaceForDevelopment(workspaceRoot: string): string {
+  const file = path.join(workspaceRoot, 'release', 'desktop-profile.json');
+  noLinks(workspaceRoot, file); const ref = json(file);
+  if (ref.version !== 1) throw Error('Invalid desktop profile version.');
+  const directory = assertNotCodexProfile(safeAbsolute(ref.directory));
+  if (existsSync(directory)) return configuredProfile(workspaceRoot, 'stable');
+  let ancestor = directory; const rest: string[] = [];
+  while (!existsSync(ancestor) && path.dirname(ancestor) !== ancestor) { rest.unshift(path.basename(ancestor)); ancestor = path.dirname(ancestor); }
+  return assertNotCodexProfile(path.join(existsSync(ancestor) ? realpathSync(ancestor) : ancestor, ...rest));
+}
 function configuredProfile(workspaceRoot: string, channel: DesktopChannel): string {
   const file = path.join(workspaceRoot, 'release', channel === 'stable' ? 'desktop-profile.json' : 'desktop-development-profile.json');
   noLinks(workspaceRoot, file); const ref = json(file);
@@ -88,7 +105,7 @@ export function resolveInstalledDesktopChannel(input: {
     || !same(path.join(workspaceRoot, manifest.executable), executable)) throw Error('Manifest does not identify this product executable.');
   const asar = path.join(bundleRoot, 'resources', 'app.asar'); noLinks(workspaceRoot, asar);
   if (hash(readFileSync(executable)) !== manifest.exeSha256 || hash((input.readRawArchive ?? readFileSync)(asar)) !== manifest.asarSha256) throw Error('Immutable desktop program bytes changed.');
-  const stableProfile = configuredProfile(workspaceRoot, 'stable');
+  const stableProfile = channel === 'stable' ? configuredProfile(workspaceRoot, 'stable') : stablePlaceForDevelopment(workspaceRoot);
   if (channel === 'development') ensureDevelopmentProfile(workspaceRoot, stableProfile);
   const profile = channel === 'stable' ? stableProfile : configuredProfile(workspaceRoot, 'development');
   if (channel === 'development' && (same(profile, stableProfile) || inside(profile, stableProfile) || inside(stableProfile, profile))) throw Error('Development and stable profiles overlap.');

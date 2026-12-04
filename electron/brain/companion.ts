@@ -42,14 +42,14 @@ import { MoodJournal, herLifeInput, herNeedInput, herNeedReliefInput, poseInput,
 import path from 'node:path';
 import { speechBeatsFor, type SpeechBeatsHost } from './speech-beats/host';
 import { isLookOffer } from '../../shared/senses';
-import { chatActionAllowed, type ChatActionWord } from '../../shared/brain/chat-actions';
+import type { ChatActionWord } from '../../shared/brain/chat-actions';
 import { moodNowCompact } from '../../shared/foundation/mood-guide';
 import { explicitWakeRequest } from '../../shared/mood';
 import { SPEAK_ONLY_REPLY_INSTRUCTION, type SpeakOnlyTurnKind } from './speak-only/rules';
 import { SpeakOnlyJudge } from './speak-only/judge-host';
 import type { SpeakOnlyJudgeOptions, SpeakOnlyOutcome } from './speak-only/judge-host';
-import { tailBookInput } from './speak-only/book-journal';
 import { speakOnlyJudgment } from './speak-only/judgment';
+import { applyTailExtras, tailOffers } from './speak-only/tail-extras';
 import { chatSettingsSystemText, mentionsSettings } from './chat-settings';
 import { getPromptSwitches } from '../../shared/brain/prompt-switches';
 import { todayLines } from '../mood';
@@ -644,8 +644,7 @@ export class CompanionService {
         let completedHerFile: string | null = null;
         let completedLookOffer = false;
         let emptied = false;
-        let offeredActions: readonly ChatActionWord[] = [];
-        try { offeredActions = own ? this.chatActions?.offered() ?? [] : []; } catch { offeredActions = []; }
+        const { actions: offeredActions, emoji, emojiManner } = tailOffers(own, this.chatActions, this.speakOnlyJudge, scope.characterId);
         // T-250: doubled emphasis markers (**晶莹**) are dropped here, so the bubble, the voice, the proofs and the archive see one text.
         const emphasis = new EmphasisStream(delta => {
           if (!delta) return; gaps.shown(delta.length);
@@ -663,7 +662,7 @@ export class CompanionService {
           ...(options.herFolder ? { herFolder: options.herFolder } : {}),
           ...(options.herFolderHint ? { folderHint: options.herFolderHint } : {}), // I-056
           ...(nicknameAsk ? { nicknameAsk: true } : {}),
-          ...(offeredActions.length ? { actions: offeredActions } : {}),
+          ...(offeredActions.length ? { actions: offeredActions } : {}), ...(emoji.length ? { emoji, emojiManner } : {}),
           speakers: speakersFromPersona(persona),
           chineseChat: chatLooksChinese(text, persona, this.language(scope.characterId)),
           englishAsked: asksForEnglish(text, this.language(scope.characterId)),
@@ -671,7 +670,7 @@ export class CompanionService {
           moodNow: getPromptSwitches().situation ? '' : this.tailMoodNow(scope.characterId), ...(this.tailGuideBefore ? { guideBefore: true } : {}),
           ...(speakOnlyJudge ? { speakOnly: true } : {}), // I-098: no state tail unless the turn needs it as a carrier
         });
-        const speakKind: SpeakOnlyTurnKind | null = speakOnlyJudge ? (protocol.tailless ? 'judge' : 'tail') : null;
+        const speakKind: SpeakOnlyTurnKind | null = this.speakOnlyJudge ? (protocol.tailless ? 'judge' : 'tail') : null;
         let judged: Promise<SpeakOnlyOutcome | null> = Promise.resolve(null);
         const recordId = handle.recordId;
         // The late window (Codex T-222 E04): taken back after this, while the message waits for the process, it is still dropped.
@@ -740,21 +739,18 @@ export class CompanionService {
                   void appendBounded(this.draftFilterLog, draftFilterLine(drops, whole, Date.now())).catch(() => {});
                 }
                 await archival;
-                await this.memory.finishTurn(scope, id, valid ? (emptied ? 'error' : status) : 'stopped', Date.now());
+                // 2026-11-26 sweep: text not all archived is no complete reply (finished once, as an error).
+                await this.memory.finishTurn(scope, id, valid ? (emptied || archiveFailure ? 'error' : status) : 'stopped', Date.now());
                 // A context can change during the archive await.
                 if (status === 'complete' && current() && !emptied) {
                   if (appraisal) {
                     this.mood.event({ type: 'appraisal', id: `appraisal-${id}`, responseTo: id, ...appraisal }, scope.characterId,
                       { expressions: own && expressionToken === this.mood.get().token });
-                    try { this.journalNote?.(tailBookInput(scope.characterId, appraisal, protocol.userState(), id)); } catch { /* I-098: the tail's mood-book line, for comparison */ }
                     if (!archiveFailure && !deliveryFailure) this.mood.requestChatGesture(id, appraisal, expressionToken);
                     else this.mood.cancelChatGesture(id);
-                    // Skeleton step 5: a small action she picked goes to the stage as one cue (it plays only if it can); her mood gates as for the talking gesture.
-                    const action = own ? protocol.chatAction() : null, view = this.mood.get(); // seam: her small actions go to the stage of the one they belong to (step 4)
-                    if (action && !archiveFailure && !deliveryFailure && view.token === expressionToken && chatActionAllowed(action, { expressions: view.expressions, snapshot: view.snapshot }))
-                      try { this.chatActions?.request(action); } catch { /* the stage simply does not get it */ }
-                    else if (action) { try { this.chatActions?.noted?.(action, 'held'); } catch { /* journal only */ } }
-                    else { try { this.chatActions?.noted?.(null, null); } catch { /* journal only */ } }
+                    // Skeleton step 5, I-265: her small action, her emoji, the mood-book line (speak-only/tail-extras.ts); seam: the actions of someone else on stage (step 4).
+                    applyTailExtras({ id, own, characterId: scope.characterId, expressionToken, delivered: !archiveFailure && !deliveryFailure, appraisal, tail: protocol, user: text, reply: body, current },
+                      { mood: this.mood, chatActions: this.chatActions, emoji: this.speakOnlyJudge, note: this.journalNote });
                     // Only with an accepted tail, in the still-current scope; replaces her previous read of him.
                     this.userState.note(scope.characterId, protocol.userState());
                     this.dayRead.noteSaid(protocol.userState()?.state);
@@ -854,7 +850,7 @@ export class CompanionService {
           recall: value => this.memory.retrieve(scope, value, { excludeRecordId: recordId }),
           recallRevision: () => this.memory.recallRevision(),
           closed: () => { this.activeTurns.delete(group); },
-          language: () => this.language(),
+          language: () => this.language(), ...(this.speakOnlyJudge ? { emoji: this.speakOnlyJudge } : {}),
           ...(getPromptSwitches().relaxed === true ? { relaxed: true } : {}), // I-139: the light mood line and the rhythm sentence, as typed chat
         });
         this.activeTurns.add(group);

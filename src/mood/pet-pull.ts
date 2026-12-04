@@ -24,6 +24,12 @@ export interface PetPullStage {
   /** 5e: her mood now (null: none yet, she takes it plainly), and the give / pace the body layer uses. */
   pullMood?(): PullMoodReading | null;
   setPullStance?(stance: { compliance: number; pace: number } | null): void;
+  /** The soft layer's half of the same press (looks only, nothing is told or decided by it): the piece under it goes with the hand first. */
+  softPress?(hit: Hit, x: number, y: number): void;
+  /** How far (px) the hand goes before the piece it holds is at its soft limit, for the press softPress just took (null: none): the pull counts only what is past it. */
+  softSpan?(): number | null;
+  softHand?(x: number, y: number): void;
+  softLetGo?(): void;
 }
 export interface PetPullOptions {
   stage: PetPullStage;
@@ -62,12 +68,15 @@ export class PetPull {
     try { this.surface.setPointerCapture(pointerId); if (!this.surface.hasPointerCapture(pointerId)) return false; } catch { return false; }
     this.pointer = pointerId; this.hit = hit; this.last = { ...point }; this.pressedAt = this.now();
     this.session.down(point.x, point.y, this.pressedAt, { part: hit.part, side: hit.side }, hit.heightPx);
+    this.options.stage.softPress?.(hit, point.x, point.y);
+    try { this.session.setSoftSpan(this.options.stage.softSpan?.() ?? null); } catch { /* a soft stretch is never a reason for an error */ }
     return true;
   }
 
   move(point: { x: number; y: number }): void {
     if (this.pointer === null) return;
     this.last = { ...point };
+    this.options.stage.softHand?.(point.x, point.y);
     const phase = this.session.move(point.x, point.y, this.now());
     if (phase === 'started') this.begin();
     if ((phase === 'started' || phase === 'pulling') && this.now() >= this.followFrom) this.options.stage.pullTo(point.x, point.y);
@@ -113,7 +122,7 @@ export class PetPull {
   private attitude(): void {
     const stance = this.stance;
     if (!stance) return;
-    const strength = this.session.strength, held = this.now() - this.pressedAt;
+    const strength = this.session.strength, held = this.session.heldFor(this.now());
     const now = pullAttitudeNow(stance, strength, held, this.sleepy);
     if (now === 'slip') {
       this.options.stage.setPullStance?.({ compliance: pullGiveNow(stance, strength), pace: stance.pace * SLIP_PACE });
@@ -129,6 +138,7 @@ export class PetPull {
   private drop(): void {
     const pointer = this.pointer;
     this.pointer = null; this.hit = null; this.last = null; this.stance = null;
+    this.options.stage.softLetGo?.();
     if (pointer === null) return;
     try { if (this.surface.hasPointerCapture(pointer)) this.surface.releasePointerCapture(pointer); } catch { /* already released */ }
   }

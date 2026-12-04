@@ -86,6 +86,8 @@ export class WindowBody {
       stance: figure.report?.stance ?? 'both' }), input.life?.rate ?? 1);
     this.mouth?.restore();
     figure.setOverlay(input.overlay ?? null);
+    figure.setPuff(face?.puff ?? null); // the soft layer's puff reads her face (a pout, a chew, speech's ease), read only
+    figure.setSoftFace(face?.softFace ?? null); // the soft layer's box, the same way
     figure.frame(delta, physicsDelta);
     // Row 23: a snack at her mouth composes with the speaking mouth (window-face.ts), by the companion's compositor.
     const feed = face?.mouth;

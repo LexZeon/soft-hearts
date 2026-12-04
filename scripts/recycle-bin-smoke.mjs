@@ -5,7 +5,7 @@
 // whole). Screenshots go to .local/recycle-bin-smoke/ (git-ignored).
 //   node scripts/dev/heavy.mjs --label recycle-smoke -- node scripts/recycle-bin-smoke.mjs      (after vite build + build-electron)
 import { _electron as electron } from 'playwright';
-import { navigateControlPage } from './lib/control-navigation.mjs';
+import { navigateControlPage, openChatPanel } from './lib/control-navigation.mjs';
 import { createClaudeFixture } from './lib/claude-smoke-fixture.mjs';
 import { armSmokeWatchdog, closeElectron } from './lib/electron-cleanup.mjs';
 import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
@@ -59,6 +59,7 @@ try {
     pet = instance.windows().find(page => page.url().includes('index.html') && new URL(page.url()).searchParams.has('pet'));
     return controls && pet;
   }, 'both windows');
+  await openChatPanel(controls); // I-264: the control window opens on the home page
   for (const page of [controls, pet]) { page.setDefaultTimeout(20000); page.on('pageerror', error => errors.push(error.message)); }
   await controls.waitForFunction(() => !!window.desktop?.getRecycleBin);
   await waitFor(async () => (await controls.evaluate(() => window.desktop.getRecycleBin())).ready, 'the recycle bin loaded');

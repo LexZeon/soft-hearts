@@ -20,6 +20,10 @@ import { CHAT_MODEL_FALLBACK_NOTICE, chatModelArgument, refusedClaudeModel } fro
 import { statusNotice } from '../src/brain/chat-status-notice';
 import { DEFAULT_SETTINGS } from '../shared/foundation/defaults';
 import type { AppSettings } from '../shared/foundation/settings';
+import { SLOT_AGENTS } from '../shared/foundation/edition.mjs';
+
+/** What an empty chat model means on this edition: the edition file's chat model (opus on the Claude edition). */
+const IMPLIED = SLOT_AGENTS.chat.models.chat;
 
 // What the real CLI printed for `--model claude-no-such-model-i222` (2026-11-26, Claude Code 2.1.316; only the fields read here).
 const REFUSED = (model: string) => `There's an issue with the selected model (${model}). It may not exist or you may not have access to it. Run --model to pick a different model.`;
@@ -100,9 +104,9 @@ function collect() {
 }
 
 test('what an empty chat model means: Opus; the follow choice: no --model; the task model keeps its own meaning of empty', () => {
-  assert.equal(chatModelArgument(''), 'opus');
-  assert.equal(chatModelArgument('   '), 'opus');
-  assert.equal(chatModelArgument('gpt-5-codex'), 'opus', 'a Codex-era name was never chosen in this app');
+  assert.equal(chatModelArgument(''), IMPLIED);
+  assert.equal(chatModelArgument('   '), IMPLIED);
+  assert.equal(chatModelArgument('gpt-5-codex'), IMPLIED, 'a Codex-era name was never chosen in this app');
   assert.equal(chatModelArgument('follow-default'), '');
   assert.equal(chatModelArgument('sonnet'), 'sonnet');
   assert.equal(chatModelArgument('opus'), 'opus');
@@ -146,8 +150,8 @@ test('the refusal recogniser reads only a real refusal of the model (row 16): no
   assert.equal(noteImpliedModelRefusal('', new ClaudeTurnError('x', 'failed', REFUSED('claude-fable-5-2')), signal), false, 'Claude Code\'s own default refused: no loop');
   assert.equal(impliedChatModelUnavailable(), false, 'none of these changed anything');
   const aborted = new AbortController(); aborted.abort();
-  assert.equal(noteImpliedModelRefusal('', new ClaudeFailureError(REFUSED('opus'), REFUSED('opus')), aborted.signal), false);
-  assert.equal(noteImpliedModelRefusal('', new ClaudeFailureError(REFUSED('opus'), REFUSED('opus')), signal), true);
+  assert.equal(noteImpliedModelRefusal('', new ClaudeFailureError(REFUSED(IMPLIED), REFUSED(IMPLIED)), aborted.signal), false);
+  assert.equal(noteImpliedModelRefusal('', new ClaudeFailureError(REFUSED(IMPLIED), REFUSED(IMPLIED)), signal), true);
   assert.equal(impliedChatModelUnavailable(), true);
   // The user picks Opus（默认） again later in this run: it is tried again; another choice leaves the flag alone.
   assert.equal(noteContextChatModel('follow-default'), false, 'the first note only remembers');
@@ -169,7 +173,7 @@ test('her chat process: an empty model starts with --model opus, the follow choi
     const first = collect();
     await instance.stream(turn([u('你好')], ''), new AbortController().signal, first.emit);
     assert.deepEqual(first.deltas, ['第1轮回复。']);
-    assert.deepEqual((await f.spawns()).map(row => row.model), ['opus'], 'one process, started with --model opus');
+    assert.deepEqual((await f.spawns()).map(row => row.model), [IMPLIED], 'one process, started with --model <the edition\'s default: opus on the Claude edition>');
     assert.equal(timing[0][1].process, 'prewarmed', 'the spare started for an empty model served the turn');
     instance.close('quit');
     model = 'follow-default';
@@ -190,7 +194,7 @@ test('a chat model change mid-conversation: the next turn runs on a new process 
     await instance.stream(turn([u('第一句：合成的蓝色'), a('第1轮回复。'), u('第二句')], 'sonnet'), new AbortController().signal, second.emit);
     assert.equal(second.deltas.join(''), '第1轮回复。', 'a new process answered');
     const spawns = await f.spawns();
-    assert.deepEqual(spawns.map(row => row.model), ['opus', 'sonnet']);
+    assert.deepEqual(spawns.map(row => row.model), [IMPLIED, 'sonnet']);
     const opening = (await f.inputs()).filter(row => row.pid === spawns[1].pid)[0].prompt;
     assert.match(opening, /合成的蓝色/, 'her history reached the new process (the same way as after a restart)');
     assert.match(opening, /第1轮回复/);
@@ -201,7 +205,7 @@ test('a chat model change mid-conversation: the next turn runs on a new process 
 for (const exit of [false, true]) {
   test(`the implied Opus refused (${exit ? 'the process exits' : 'the process stays'}): she still answers on Claude Code's default, the follow choice is saved, the page is told once`, async () => {
     resetChatModelFallback();
-    const f = await fake({ models: ['opus'], exit });
+    const f = await fake({ models: [IMPLIED], exit });
     let settings: AppSettings = { ...structuredClone(DEFAULT_SETTINGS), provider: { ...DEFAULT_SETTINGS.provider, model: '' } };
     const published: string[] = [];
     let queue = Promise.resolve() as Promise<unknown>;
@@ -219,11 +223,11 @@ for (const exit of [false, true]) {
       assert.equal(settings.provider.model, 'follow-default', 'the saved choice switched by itself');
       assert.equal(settings.provider.memoryModel, '', 'her memory pin is untouched');
       assert.deepEqual(published, ['follow-default'], 'the settings page learns it');
-      assert.deepEqual((await f.spawns()).map(row => row.model), ['opus', ''], 'Opus tried once, then the default');
+      assert.deepEqual((await f.spawns()).map(row => row.model), [IMPLIED, ''], 'Opus tried once, then the default');
       const second = collect();
       await instance.stream(turn([u('你好'), a('第1轮回复。'), u('再来')], settings.provider.model), new AbortController().signal, second.emit);
       assert.equal(second.statuses.includes(CHAT_MODEL_FALLBACK_NOTICE), false, 'not said again');
-      assert.equal((await f.spawns()).filter(row => row.model === 'opus').length, 1, 'Opus is not tried again');
+      assert.equal((await f.spawns()).filter(row => row.model === IMPLIED).length, 1, 'Opus is not tried again');
     } finally { instance.dispose(); observeChatModelFallback(null); await f.cleanup(); }
   });
 }
@@ -248,12 +252,12 @@ test('an explicitly chosen model that is refused shows the error and changes not
 
 test('a one-off call (streamClaude, the side requests) with an empty model: refused Opus, then once more without --model', async () => {
   resetChatModelFallback();
-  const f = await fake({ models: ['opus'], exit: true });
+  const f = await fake({ models: [IMPLIED], exit: true });
   try {
     const shown = collect();
     await streamClaude({ kind: 'chat', model: '', workingDirectory: os.tmpdir(), writable: false, prompt: '你好', imageDataUrls: [] }, new AbortController().signal, shown.emit, process.execPath, [f.script]);
     assert.deepEqual(shown.deltas, ['第1轮回复。']);
-    assert.deepEqual((await f.spawns()).map(row => row.model), ['opus', '']);
+    assert.deepEqual((await f.spawns()).map(row => row.model), [IMPLIED, '']);
     await f.refuse({ models: ['haiku'] });
     await assert.rejects(streamClaude({ kind: 'chat', model: 'haiku', workingDirectory: os.tmpdir(), writable: false, prompt: '你好', imageDataUrls: [] },
       new AbortController().signal, collect().emit, process.execPath, [f.script]), /selected model \(haiku\)/, 'an explicit haiku is never replaced');

@@ -7,7 +7,7 @@ import { ImmersiveNotice } from '../stage';
 import { conciseFailure, NOTICE_ACTIONS, type NoticeAction } from '../settings';
 import { watchClaudeTasks } from '../safety';
 import { renderReplyWaiting } from '../../shared/brain/reply-waiting-presentation';
-import { captureController, controlNavigation, saveTimer } from './settings-wiring';
+import { captureController, controlNavigation, panelView, saveTimer } from './settings-wiring';
 import { blushCalibrationUnsubscribe, modelCapabilitySync, modelPhysicsUnsubscribe, musicSettingsUnsubscribe, pointerTimer, stage } from './stage-wiring';
 import { immersiveDeveloperMode, moodCompanion } from './mood-wiring';
 import { speech, speechChannel } from './voice-wiring';
@@ -126,6 +126,7 @@ export function wireUnload(): void {
     blushCalibrationUnsubscribe?.();
     codexTasks?.dispose();
     controlNavigation?.dispose();
+    panelView?.dispose();
     taskProposalUnsubscribe?.();
     modelPhysicsUnsubscribe?.();
     musicSettingsUnsubscribe?.();

@@ -281,11 +281,35 @@ export function planMoves({ root = DEFAULT_ROOT, moves: rawMoves, docs = false }
   return { ok: true, errors: [], moves, changes, warnings, docsMentions, folderMentions: ctx.folderMentions };
 }
 
+/**
+ * The plan was computed from the files as they were then. Before anything moves, check that is still true: no target has appeared and
+ * no file to be rewritten has changed since (otherwise the write-back would put the old text over a change saved in between).
+ * Throws one Error listing everything that is off; nothing has been touched at that point.
+ */
+export function assertPlanStillTrue(result, root = DEFAULT_ROOT) {
+  const problems = [];
+  for (const m of result.moves) {
+    if (fs.existsSync(path.join(root, m.to))) problems.push(`target appeared: ${m.to}`);
+    if (!fs.existsSync(path.join(root, m.from))) problems.push(`source is gone: ${m.from}`);
+  }
+  for (const c of result.changes) {
+    let now;
+    try { now = fs.readFileSync(path.join(root, c.file), 'utf8'); } catch { problems.push(`cannot read ${c.file} again`); continue; }
+    if (now !== c.text) problems.push(`changed since the plan was made: ${c.file}`);
+  }
+  if (problems.length) throw new Error(`The plan is out of date, nothing was moved or written. Run it again.\n  ${problems.join('\n  ')}`);
+}
+
 /** Do it: git mv every file, then write the rewritten contents. */
 export function applyPlan(result, root = DEFAULT_ROOT) {
+  assertPlanStillTrue(result, root);
   for (const m of result.moves) {
     fs.mkdirSync(path.dirname(path.join(root, m.to)), { recursive: true });
-    try { git(root, ['mv', '--', m.from, m.to]); } catch { fs.renameSync(path.join(root, m.from), path.join(root, m.to)); }
+    try { git(root, ['mv', '--', m.from, m.to]); } catch {
+      // The plain rename is the fallback for an untracked file. It would silently replace a file that appeared at the target after the plan.
+      if (fs.existsSync(path.join(root, m.to))) throw new Error(`target already exists, not overwriting it: ${m.to}`);
+      fs.renameSync(path.join(root, m.from), path.join(root, m.to));
+    }
   }
   for (const c of result.changes) fs.writeFileSync(path.join(root, c.newFile), c.next);
   // folders the moves emptied (rmdir only removes an empty folder)

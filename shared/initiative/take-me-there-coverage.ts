@@ -22,6 +22,7 @@ export const NOT_NAVIGABLE_LEAVES: Readonly<Record<string, string>> = Object.fre
   'memory-detail': '和「查找记忆」同一页（memory-search）', 'memory-config': '和「查找记忆」同一页（memory-search）',
   'agent-list': '和「Claude 任务」同一页（claude-tasks）', 'agent-prompt': '和「Claude 任务」同一页（claude-tasks）',
   'agent-transcript': '和「Claude 任务」同一页（claude-tasks）', 'agent-approvals': '和「Claude 任务」同一页（claude-tasks）',
+  'memory-her-own-time': '和「她的文件夹」同一页，就在它下面（her-folder）', // I-247 step 2
 });
 
 /**
@@ -54,11 +55,13 @@ export const CAPABILITY_PLACES: Readonly<Record<string, PlaceCover>> = table(
   to('bundled-model', 'bundled_model'),
   to('motion', 'vmd_motion', 'motion_library', 'motion_tag_weights', 'motion_library_browse'),
   to('physics', 'physics_hair', 'physics_chest', 'physics_quality', 'physics_strength'),
+  to('head-rhythm', 'head_rhythm'), // I-269
+  to('soft-layer', 'soft_layer', 'soft_feel', 'soft_grab', 'soft_grab_amount', 'soft_grab_rebound', 'soft_puff', 'soft_puff_amount', 'soft_spot', 'soft_spot_amount', 'soft_spot_rebound', 'soft_box', 'soft_box_amount', 'soft_box_breath', 'soft_layer_try', 'soft_layer_reset'), //
   to('single-emoji', 'single_emoji', 'character_stickers'),
   to('natural-motion', 'follow_mouse', 'breath', 'music_strength', 'music_always_dance', 'fps'),
   to('memory-search', 'memory_browse', 'memory_edit', 'memory_parameters', 'listen_delete', 'ambient_delete', 'clear_song_memory'),
   to('delete-memory', 'memory_delete_one', 'delete_memories'),
-  to('her-folder', 'her_folder', 'her_folder_open'),
+  to('her-folder', 'her_folder', 'her_folder_open', 'her_own_folder', 'her_own_time_page', 'her_own_time_quota'), // I-247 step 2: 她自己的时间 sits right under her folder on the same page (no place of its own yet)
   to('moving-memory', 'moving_memory'),
   to('chat-model', 'chat_model'),
   to('voice-input', 'asr_engine', 'asr_key', 'local_asr', 'local_asr_later', 'component_import'),
@@ -85,6 +88,7 @@ export const CAPABILITY_PLACES: Readonly<Record<string, PlaceCover>> = table(
   to('user-activity', 'user_activity'),
   to('journal', 'experience_journal', 'journal_filter'),
   to('crisis-region', 'crisis_region'),
+  to('theme', 'appearance'), // I-264 外观
   to('user-profile', 'profile_recording', 'profile_edit', 'profile_reload'),
 );
 
@@ -98,16 +102,20 @@ export const PANEL_PLACES: Readonly<Record<string, PlaceCover>> = table(
   to('feed-recognition', 'FeedRecognitionPanel'),
   to('trial-features', 'ChannelGatesPanel'),
   to('voice-scheme', 'SpeechBeatsSwitch'), // 边说边演: its switch sits in the voice section
+  to('soft-layer', 'SoftLayerPage'), //
   to('mood-judge', 'MoodJudgePanel'),
   to('reactions', 'ReactionsPanel'),
   to('reaction-dispositions', 'ReactionDispositionsPanel'),
   to('user-activity', 'UserActivityPanel'),
   to('journal', 'JournalPanel'),
   to('her-folder', 'HerFolderPanel'),
+  to('her-folder', 'OwnTimePanel'), // I-247 step 2
   to('our-things', 'OurThingsPanel'),
   to('moving-memory', 'MovingMemoryPanel'),
   to('people-things', 'PeopleThingsPanel'),
   to('agent-channel', 'AgentChannelPanel'),
+  to('chat-model', 'ChatFallbackPanel'), // I-246 deep: the default program and the key fallback sit right above the chat connection
+  to('chat-model', 'AgentKeyPanel'), // I-246 shared pieces: the API key of an edition that talks to its agent directly sits right above the chat connection
   to('voice-input', 'LocalAsrPanel'),
   to('voiceprint', 'VoiceprintPanel'),
   to('pose-sensing', 'PoseSensingPanel'),

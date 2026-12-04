@@ -22,7 +22,8 @@ import { assistantToolList, openAssistantEndpoint, type AssistantEndpoint } from
 import { assistantArguments, assistantEnvironment, AssistantStreamReader, type ShimLaunch } from './process';
 import { ASSISTANT_SYSTEM_PROMPT } from './prompt';
 import { cleanHistory, type AssistantStore } from './store';
-import { ASSISTANT_CLI_NAME } from '../../../shared/foundation/assistant-name';
+import { SLOT_AGENTS } from '../../../shared/foundation/edition.mjs';
+import { STABLE_PROFILE_FOLDER } from '../../../scripts/lib/app-identity.mjs';
 
 export interface AssistantServiceOptions {
   /** The channel host's surfaceRegistry (agent-channel/host.ts). */
@@ -342,7 +343,7 @@ export class AssistantService {
 
   private async run(turn: Turn, prompt: string): Promise<void> {
     const options = this.options;
-    const tempRoot = options.tempRoot ?? path.join(os.tmpdir(), 'soft-hearts-claude', 'assistant');
+    const tempRoot = options.tempRoot ?? path.join(os.tmpdir(), STABLE_PROFILE_FOLDER, 'assistant');
     let endpoint: AssistantEndpoint | null = null;
     let directory = '';
     let failure = '';
@@ -370,7 +371,7 @@ export class AssistantService {
       try { failure = await this.stream(turn, binary, [...(options.leadingArgs ?? []), ...args], directory, prompt, pass); }
       finally { pass.release(); }
     } catch (error) {
-      failure = (error as NodeJS.ErrnoException)?.code === 'ENOENT' ? `无法启动 ${ASSISTANT_CLI_NAME}，请确认已安装并能在终端运行 claude。`
+      failure = (error as NodeJS.ErrnoException)?.code === 'ENOENT' ? `无法启动 ${SLOT_AGENTS.channel.program}，请确认已安装并能在终端运行 claude。`
         : error instanceof Error ? error.message.slice(0, 300) : '助手没能完成这次回复。';
     } finally {
       turn.live = false;
@@ -438,7 +439,7 @@ export class AssistantService {
         gate.end(!turn.stopped && (!!reader.failure || !reader.finished), stderr);
         if (turn.stopped) { resolve(''); return; }
         if (reader.failure) { resolve(reader.failure); return; }
-        if (!reader.finished) { resolve(code === 0 ? '助手没有回完就结束了。' : claudeFailure(stderr) || `${ASSISTANT_CLI_NAME} 运行失败（退出码 ${code ?? '未知'}）。`); return; }
+        if (!reader.finished) { resolve(code === 0 ? '助手没有回完就结束了。' : claudeFailure(stderr) || `${SLOT_AGENTS.channel.program} 运行失败（退出码 ${code ?? '未知'}）。`); return; }
         resolve('');
       });
       child.stdin!.on('error', () => {});

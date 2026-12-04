@@ -126,7 +126,7 @@ async function launch() {
 }
 async function cardsTab() {
   await controls.bringToFront();
-  await navigateControlPage(controls, "providers");
+  await navigateControlPage(controls, "characters"); // the cards live on the characters page (moved from 连接与声音 on 11-03)
 }
 async function fillCard(values) {
   await controls.locator("details.character-more").evaluate((node) => {
@@ -661,7 +661,7 @@ try {
   );
 
   const beforeRestart = await state();
-  await instance.close();
+  if (!(await closeElectron(instance)).closed) throw new Error('the app did not close for the restart');
   instance = null;
   await launch();
   assert.deepEqual(await state(), beforeRestart);

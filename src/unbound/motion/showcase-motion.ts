@@ -9,6 +9,7 @@ import { REST_TARGETS, type ArmRot, type PoseTargets, type ShowcaseFace, type Sh
 import { layerIdle, type LearnedIdle } from './learned-idle';
 import { toHerFrame, type LensView, type V3 } from './lens-align';
 import type { MorphSlot } from '../../../shared/actions';
+import { CLOSE_MARK, POUT_NAMED, POUT_NAMED_SHARE } from '../../../shared/behaviors/part-mix/mouth';
 import { FaceArrival, type ArriveSense } from './arrive';
 
 /** Farther than this to one side (rad), a target is behind her: she does not try to look at it. */
@@ -74,7 +75,8 @@ export function faceNamed(face: ShowcaseFace): Record<string, number> {
   // puffs the cheeks a little where the model has those shapes.
   const open = Math.max(face.mouth.a, face.mouth.o, 0.6 * face.mouth.e, 0.5 * face.mouth.i, 0.6 * face.mouth.u);
   if (open > 1e-4) out['jawOpen|jaw_open|mouthOpen'] = 0.35 * open;
-  if (face.pout > 1e-4) { out['mouthFunnel|mouth_funnel|う'] = 0.65 * face.pout; out['cheekPuff|cheek_puff|ぷくー|ぷく|頬膨らみ'] = 0.7 * face.pout; out['口横狭め'] = 0.5 * face.pout; /* a pucker for models without one (the slot covers those with) */ }
+  if ((face.close ?? 0) > 1e-4) out[CLOSE_MARK] = face.close!; // no model has a shape by this name: it only says whose pucker the pout's is (a kiss's)
+  if (face.pout > 1e-4) { out[POUT_NAMED] = POUT_NAMED_SHARE * face.pout; out['cheekPuff|cheek_puff|ぷくー|ぷく|頬膨らみ'] = 0.7 * face.pout; out['口横狭め'] = 0.5 * face.pout; /* a pucker for models without one (the slot covers those with) */ }
   return out;
 }
 

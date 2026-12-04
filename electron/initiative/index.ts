@@ -10,7 +10,7 @@ export { InnerLoop } from './inner-loop/inner-loop';
 export { claimedView } from './inner-loop/claim';
 export type { MoodCueOwner } from './inner-loop/claim';
 // The small model call several parts share (one quick line from Claude, the inner loop's model) and the warm line reactions use.
-export { INNER_LOOP_MODEL, quickLineWithClaude } from './inner-loop/model';
+export { INNER_LOOP_MODEL, PICTURE_MODEL, quickLineWithClaude } from './inner-loop/model';
 export type { InnerLoopStream } from './inner-loop/model';
 export { WARM_LINE_DEFAULTS, WarmLine } from './inner-loop/warm-line';
 export type { WarmLineOptions } from './inner-loop/warm-line';

@@ -17,6 +17,8 @@ export interface FaceCheckView {
   progress: number | null;
   /** How many embeddings are stored (a count; 0 = not enrolled). */
   enrolled: number;
+  /** Set only when true: faces are saved but the system's secure storage cannot open them now (kept, never written over). */
+  locked?: boolean;
   /** 0..1 while enrolling, otherwise null. */
   enrolling: number | null;
   /** The camera is on (either 「发图片」 or 「姿势识别」). */
@@ -44,7 +46,8 @@ const fraction = (value: unknown) => value === null || (typeof value === 'number
 export function parseFaceCheckView(value: unknown): FaceCheckView | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
   const v = value as Record<string, unknown>;
-  if (Object.keys(v).sort().join() !== [...KEYS].sort().join()) return null;
+  if (Object.keys(v).filter(key => key !== 'locked').sort().join() !== [...KEYS].sort().join()) return null;
+  if (v.locked !== undefined && v.locked !== true) return null; // set only when true
   if (typeof v.enabled !== 'boolean' || typeof v.camera !== 'boolean' || typeof v.active !== 'boolean') return null;
   if (!(FACE_CHECK_PHASES as readonly unknown[]).includes(v.phase) || !(FACE_CHECK_NOTICES as readonly unknown[]).includes(v.notice)) return null;
   if (!bytes(v.downloadBytes) || !bytes(v.installedBytes) || !fraction(v.progress) || !fraction(v.enrolling)) return null;
@@ -53,7 +56,7 @@ export function parseFaceCheckView(value: unknown): FaceCheckView | null {
 }
 
 export function sameFaceCheckView(a: FaceCheckView, b: FaceCheckView): boolean {
-  return KEYS.every(key => a[key as keyof FaceCheckView] === b[key as keyof FaceCheckView]);
+  return a.locked === b.locked && KEYS.every(key => a[key as keyof FaceCheckView] === b[key as keyof FaceCheckView]);
 }
 
 /** How the current enrolment frame is (closed words; the panel turns them into plain advice). */

@@ -5,6 +5,7 @@ import {
   HER_FOLDER_KEEP_DAYS, isHerFolderActionKind,
   type HerFolderActionKind, type HerFolderActionView, type HerFolderNoteView, type HerFolderView,
 } from '../../shared/initiative/her-folder';
+import type { HerFolderControlRequest, HerOwnFolderView } from '../../shared/initiative/her-own-folder';
 import { uiText } from '../foundation/ui-language';
 
 type Tr = (source: string, ...values: readonly unknown[]) => string;
@@ -17,6 +18,7 @@ const ACTION_WORD: Readonly<Record<HerFolderActionKind, string>> = {
 export function herFolderStatus(view: HerFolderView | null, busy = false, tr: Tr = uiText): string {
   if (busy) return tr('正在处理…');
   if (!view) return tr('正在读取…');
+  if (view.using === 'own') return tr('她在用她自己的文件夹 · 用了 {0} MB，上限 {1} MB', (view.usedBytes / 1048576).toFixed(1), String(Math.round(view.limitBytes / 1048576)));
   if (!view.enabled) return view.folder ? tr('已关闭 · 她不会再往里面放东西，里面的文件都还在') : tr('已关闭 · 打开时选一个文件夹给她（推荐新建一个空的）');
   return tr('已开启 · 她用了 {0} MB，上限 {1} MB', (view.usedBytes / 1048576).toFixed(1), String(Math.round(view.limitBytes / 1048576)));
 }
@@ -28,6 +30,18 @@ export function herFolderActionLine(action: HerFolderActionView, tr: Tr = uiText
   const size = action.bytes >= 1024 ? `${(action.bytes / 1024).toFixed(1)} KB` : `${action.bytes} B`;
   const user = action.userFile && action.kind !== 'restored' ? tr('（你的文件，原来的留了一份）') : '';
   return tr('{0} {1}「{2}」· {3}{4}', when, tr(ACTION_WORD[action.kind]), action.name, size, user);
+}
+
+/** I-247: the line about the current character's own folder ('' when there is nothing to say). */
+export function herOwnFolderLine(own: HerOwnFolderView | undefined, tr: Tr = uiText): string {
+  if (!own) return '';
+  switch (own.state) {
+    case 'created': return own.folder ? tr('{0}自己的文件夹：{1}', own.character, own.folder) : '';
+    case 'revoked': return own.folder ? tr('已收回 · 她进不去了，文件夹和里面的文件都还在：{0}', own.folder) : '';
+    case 'asked': return tr('{0}问过你要一个自己的文件夹，你还没回答', own.character);
+    case 'declined': return tr('{0}问过你要一个自己的文件夹，你说了不用', own.character);
+    default: return '';
+  }
 }
 
 export function herFolderRestoreLabel(action: HerFolderActionView, tr: Tr = uiText): string | null {
@@ -42,6 +56,8 @@ export interface HerFolderPanelPorts {
   turnOff(): Promise<HerFolderView>;
   restore(actionId: string): Promise<HerFolderView>;
   open(): Promise<boolean>;
+  /** I-247: the switch that lets her ask, and 收回 (the host's restore call carries them: the preload may not grow). */
+  control?(request: HerFolderControlRequest): Promise<HerFolderView>;
   changed(callback: (view: HerFolderView) => void): () => void;
   error(message: string): void;
 }
@@ -56,6 +72,9 @@ export class HerFolderPanel {
   private readonly openButton: HTMLButtonElement;
   private readonly changeButton: HTMLButtonElement;
   private readonly list: HTMLOListElement;
+  private readonly askToggle: HTMLInputElement;
+  private readonly ownLine: HTMLParagraphElement;
+  private readonly revokeButton: HTMLButtonElement;
   private view: HerFolderView | null = null;
   private busy = false;
   private readonly unsubscribe: () => void;
@@ -83,9 +102,22 @@ export class HerFolderPanel {
     this.changeButton.type = 'button'; this.changeButton.dataset.herFolder = 'change';
     this.changeButton.onclick = () => { void this.run(() => this.ports.choose()); };
     this.actions.append(this.openButton, this.changeButton);
+    // I-247: she may ask for a folder of her own (default off); her own folder's place and 收回.
+    const askRow = el('label', 'toggle-row');
+    const askCopy = el('span');
+    askCopy.append(el('strong', '', uiText('她可以开口向你要一个自己的文件夹')),
+      el('small', '', uiText('认识满一天后，她会挑你闲着的时候自己问一次。你在她旁边的卡片上点了「好」，应用才在桌面上以她的名字新建一个空文件夹（卡片上可以换位置）；每个角色一个，里面归她做主，和上面的文件夹一样只放文字。点「不用」她就不再自己提。默认关闭。')));
+    this.askToggle = el('input');
+    this.askToggle.type = 'checkbox'; this.askToggle.id = 'her-own-folder-ask'; this.askToggle.setAttribute('role', 'switch'); this.askToggle.disabled = true;
+    this.askToggle.onchange = () => { const on = this.askToggle.checked; if (this.ports.control) void this.run(() => this.ports.control!({ own: 'allow', on })); };
+    askRow.append(askCopy, this.askToggle);
+    this.ownLine = el('p', 'hint her-folder-path her-own-folder-line');
+    this.revokeButton = el('button', 'subtle', uiText('收回她自己的文件夹'));
+    this.revokeButton.type = 'button'; this.revokeButton.dataset.herFolder = 'revoke';
+    this.revokeButton.onclick = () => { if (this.ports.control) void this.run(() => this.ports.control!({ own: 'revoke' })); };
     const recentHeading = el('h4', '', uiText('她最近做了什么'));
     this.list = el('ol', 'her-folder-actions');
-    root.replaceChildren(heading, row, this.status, this.folder, this.actions, recentHeading, this.list);
+    root.replaceChildren(heading, row, this.status, this.folder, this.actions, askRow, this.ownLine, this.revokeButton, recentHeading, this.list);
     this.unsubscribe = ports.changed(view => { this.view = view; this.render(); });
     this.render();
     void ports.get().then(view => { this.view = view; this.render(); }, error => { this.ports.error(String(error)); this.render(); });
@@ -109,13 +141,20 @@ export class HerFolderPanel {
     this.folder.textContent = view?.folder ? uiText('文件夹：{0}', view.folder) : '';
     this.openButton.disabled = !view?.enabled || this.busy;
     this.changeButton.disabled = !view?.enabled || this.busy;
-    this.actions.hidden = !view?.enabled;
+    this.actions.hidden = !view?.enabled && view?.using !== 'own';
+    this.openButton.disabled = !view?.using || this.busy;
+    this.askToggle.checked = !!view?.own?.allowAsk;
+    this.askToggle.disabled = !view?.own || !this.ports.control || this.busy;
+    this.ownLine.textContent = herOwnFolderLine(view?.own);
+    this.ownLine.hidden = !this.ownLine.textContent;
+    this.revokeButton.hidden = view?.own?.state !== 'created';
+    this.revokeButton.disabled = this.busy;
     const items = (view?.actions ?? []).map(action => {
       const item = this.doc.createElement('li');
       const line = this.doc.createElement('span'); line.textContent = herFolderActionLine(action);
       item.append(line);
       const label = herFolderRestoreLabel(action);
-      if (label && view?.enabled) {
+      if (label && (view?.enabled || view?.using === 'own')) {
         const button = this.doc.createElement('button');
         button.type = 'button'; button.className = 'subtle'; button.dataset.herFolder = 'restore'; button.textContent = label; button.disabled = this.busy;
         button.onclick = () => { void this.run(() => this.ports.restore(action.id)); };

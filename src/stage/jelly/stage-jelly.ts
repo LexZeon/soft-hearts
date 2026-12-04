@@ -14,7 +14,7 @@
  */
 import type { SkinnedMesh, Vector3 } from 'three';
 import type { ModelPhysicsTuning } from '../../../shared/stage/physics-tuning';
-import { jellyOff, type JellyTuning, type SoftRegion } from '../../../shared/stage/jelly-tuning';
+import { jellyOff, type FollowRegion, type JellyTuning, type SoftRegion } from '../../../shared/stage/jelly-tuning';
 import { buildPhysicsRigPlan, physicsRigSignature } from '../physics-rig';
 import { FollowThrough, type FollowState } from './follow-through';
 import { SoftJelly, type SoftState } from './soft-jelly';
@@ -31,6 +31,10 @@ export function physicsOwnership(mesh: SkinnedMesh): { bones: Set<number>; chest
     return { bones: new Set([...plan.hair.dynamicBoneIndices, ...plan.chest.dynamicBoneIndices]), chest: plan.chest.dynamicBoneIndices.length > 0 };
   } catch { return { bones: new Set(), chest: false }; }
 }
+
+/** What the soft layer's box does itself: the head follows a moment later (the lag of layer 2 there would be a second one). */
+const BOXED: ReadonlySet<FollowRegion> = new Set<FollowRegion>(['head', 'neck']);
+const CHEEKS: ReadonlySet<SoftRegion> = new Set<SoftRegion>(['cheeks']);
 
 export class StageJelly {
   private mesh: SkinnedMesh | null = null;
@@ -63,16 +67,24 @@ export class StageJelly {
     if (this.resets !== resetSerial) { if (this.resets !== null) { this.follow?.reset(); this.soft?.reset(); } this.resets = resetSerial; }
     const jelly = this.jelly();
     if (!this.follow && jelly?.follow.enabled) { this.follow = new FollowThrough(mesh, this.ownership(mesh).bones); this.follow.configure(jelly.follow); }
+    this.follow?.yieldTo(this.boxed ? BOXED : null);
     if (this.follow) {
       this.follow.apply(dt);
       if (this.follow.idle) this.follow = null;
     }
-    if (!this.soft && jelly?.soft.enabled) { this.soft = new SoftJelly(mesh, this.ownership(mesh).chest); this.soft.configure(jelly.soft); this.soft.configureTouch(this.touch.enabled, this.touch.strength); }
+    if (!this.soft && jelly?.soft.enabled) { this.soft = new SoftJelly(mesh, this.ownership(mesh).chest); this.soft.configure(jelly.soft); this.soft.configureTouch(this.touch.enabled, this.touch.strength); this.soft.yieldTo(this.cheeksYielded ? CHEEKS : null); }
     if (this.soft) {
       this.soft.update(dt);
       if (this.soft.idle) { this.soft.dispose(); this.soft = null; }
     }
   }
+
+  /** The soft layer has hold of her cheeks (or lets go): layer 3 leaves them to it. Before frame(). */
+  yieldCheeks(on: boolean): void { this.cheeksYielded = on; this.soft?.yieldTo(on ? CHEEKS : null); }
+  private cheeksYielded = false;
+  /** The soft layer's box is on (src/stage/deform/box/): layer 2 leaves her head and neck to it. Before frame(). */
+  yieldBox(on: boolean): void { this.boxed = on; }
+  private boxed = false;
 
   remove(): void { this.follow?.remove(); }
 
@@ -112,6 +124,7 @@ export class StageJelly {
       this.soft = new SoftJelly(this.mesh, this.ownership(this.mesh).chest);
       this.soft.configure(this.jelly()?.soft);
       this.soft.configureTouch(true, this.touch.strength);
+      this.soft.yieldTo(this.cheeksYielded ? CHEEKS : null);
     }
     return this.soft;
   }

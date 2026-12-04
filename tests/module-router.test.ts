@@ -247,7 +247,7 @@ test('the developer panel record: developer mode only, memory only, module names
   assert.equal(lines[2].skipped, 'prefilter');
   const json = JSON.stringify(lines), text = formatModuleRouterLines(lines);
   for (const words of [NATURAL, '奶茶', '今天好累', '来玩猜拳吧']) { assert.ok(!json.includes(words), `no words in the record: ${words}`); assert.ok(!text.includes(words)); }
-  assert.match(text, /^调度台：\S+ 问了 haiku（猜拳）→ 叫到 猜拳（把握 0\.92） · 2\.1 秒｜猜拳：haiku 说了算 → 答应，回复说完开局$/mu);
+  assert.match(text, /^调度台：\S+(?: [AP]M)? 问了 haiku（猜拳）→ 叫到 猜拳（把握 0\.92） · 2\.1 秒｜猜拳：haiku 说了算 → 答应，回复说完开局$/mu);
   assert.match(text, /没问 haiku（本机认出来了：猜拳 叫了）｜猜拳：本机说了算 → 答应，回复说完开局/u);
   assert.match(text, /没问 haiku（粗筛没命中）/u);
   assert.ok(h.changed > 0, 'the panel heard about it');

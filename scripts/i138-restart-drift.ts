@@ -1,13 +1,14 @@
 // I-138 restart-drift experiment (docs/claude/2026-11-15-i134-restart-drift-experiment.md; how to run: docs/claude/2026-11-15-i138-tool.md).
 // Does she change when a long chat moves to a new process? Per moment: her note, a live warm-up, then four arms from the same point
 // (W same process, R rebuilt from the archive, R0 rebuilt without the note, C forked and compacted). Console output carries ids, counts and
-// timings only. --fake uses the offline fake Claude (no quota). Real runs need the user's go-ahead: they spend the user's Claude quota.
+// timings only. The default is the offline fake Claude (no quota); --really-call-claude makes it real, which spends the user's Claude quota
+// and sends the chat snapshot to the model: only with the user's go-ahead. An option this script does not know stops the run (scripts/lib/real-call-guard.ts).
 //
 //   --dry-run [--points f | --moments n] [--warmup 12] [--next 5] [--q1-calls n]        prints the planned calls per step, calls nothing
 //   --suggest-moments --snapshot <dir> --out <dir> [--need 17] [--limit 10]               writes moments.json (ids and times only)
 //   --snapshot <dir> --points <points.json> --card-file <card> --out <dir>                 the run
 //       [--warmup 12] [--next 5] [--max-calls 115] [--model opus] [--seed n] [--resume] [--no-review] [--arms W,R,R0,C]
-//       [--dump-prompts <dir>] [--claude-home <dir>] [--keep-transcripts] [--character id] [--provider-scope hash] [--slow-warm-up] [--fake]
+//       [--dump-prompts <dir>] [--claude-home <dir>] [--keep-transcripts] [--character id] [--provider-scope hash] [--slow-warm-up] [--really-call-claude]
 //   --q1 --snapshot <dir> --points <points.json> --card-file <card> --out <dir> [--window-chars 40000]   characters to tokens
 //   --report --out <dir>                    rewrites metrics.md, sheet.html, items.json, key.json from state.json
 //   --tally-ranks <ranks.json> --out <dir>  mean rank per arm from the user's reading sheet (key.json in --out)
@@ -15,6 +16,7 @@ import path from 'node:path';
 import { randomInt } from 'node:crypto';
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import { findClaude } from '../electron/brain/claude';
+import { startRun } from './lib/real-call-guard';
 import { loadCardFile, parseCardFileSpec } from './lib/fidelity-card-files';
 import { FIDELITY_CARDS } from './lib/fidelity-scenarios';
 import { assertNotProfilePath, loadSnapshot, parsePoints } from './lib/i134-replay';
@@ -24,12 +26,16 @@ import { claudeAsk, fakeAsk, type EngineOptions } from './lib/i138-run';
 import { loadDriftState, measureTokens, runDrift, writeDriftOutputs } from './lib/i138-driver';
 
 const root = path.resolve(import.meta.dirname, '..');
+const CLI = {
+  values: ['points', 'moments', 'warmup', 'next', 'q1-calls', 'snapshot', 'out', 'need', 'limit', 'card-file', 'max-calls', 'model', 'seed', 'arms', 'dump-prompts', 'claude-home', 'character', 'provider-scope', 'tally-ranks', 'window-chars'],
+  flags: ['dry-run', 'suggest-moments', 'resume', 'no-review', 'keep-transcripts', 'slow-warm-up', 'q1', 'report'],
+} as const;
 const option = (name: string, fallback = '') => { const i = process.argv.indexOf(`--${name}`); return i >= 0 ? process.argv[i + 1] ?? fallback : fallback; };
 const flag = (name: string) => process.argv.includes(`--${name}`);
 const integer = (name: string, fallback: number) => { const value = Number(option(name, String(fallback))); if (!Number.isInteger(value) || value < 1) throw new Error(`--${name} 要是正整数。`); return value; };
 
 async function main(): Promise<void> {
-  const fake = flag('fake');
+  const { fake } = startRun(process.argv.slice(2), CLI);
   const model = option('model', 'opus');
   const warmup = integer('warmup', DEFAULT_SETTINGS.warmup), next = integer('next', DEFAULT_SETTINGS.next), cap = integer('max-calls', DEFAULT_CALL_CAP);
   const review = !flag('no-review');
@@ -67,7 +73,7 @@ async function main(): Promise<void> {
   if (!outOption) throw new Error('需要 --out <文件夹>：回复、笔记、审查和选择表只写在这里（在代码仓库之外）。');
   const out = await assertDriftOut('--out', outOption);
   const cardFile = option('card-file');
-  if (!cardFile && !fake) throw new Error('真实运行需要 --card-file <角色卡路径>（私人只读副本）。');
+  if (!cardFile && !fake) throw new Error('真实运行（--really-call-claude）需要 --card-file <角色卡路径>（私人只读副本）。');
   const card = cardFile ? (await loadCardFile(parseCardFileSpec(cardFile))).card : FIDELITY_CARDS[0]!;
   const binary = fake ? process.execPath : process.env.CLAUDE_PATH || await findClaude();
   const binaryArgs = fake ? [path.join(root, 'scripts', 'lib', 'i138-fake-claude.mjs')] : undefined;

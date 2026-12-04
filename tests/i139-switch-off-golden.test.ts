@@ -32,6 +32,7 @@ import type { MoodView } from '../shared/mood/mood-runtime';
 import type { AmbientContextItem } from '../shared/senses/ambient-audio';
 import type { ChatMessage } from '../shared/contracts';
 import type { HerStateNow } from '../shared/mood/her-state';
+import { SLOT_AGENTS } from '../shared/foundation/edition.mjs';
 
 const sha = (text: string) => createHash('sha256').update(text, 'utf8').digest('hex');
 const u = (content: string): ChatMessage => ({ role: 'user', content });
@@ -125,8 +126,9 @@ function texts(): Record<string, string> {
     // (a) the fixed system prompts
     'session-system:default': claudeSessionSystemPrompt(),
     'session-system:speak-only': claudeSessionSystemPrompt({ settingsCatalog: false }),
-    'chat-system:fallback': claudeChatSystemPrompt(),
-    'claude-system:one-off': CLAUDE_SYSTEM_PROMPT,
+    // The prompt names the program ("不要提及自己是 Claude Code …"): the pinned bytes are the Claude edition's, so another edition's program name is put back to it.
+    'chat-system:fallback': claudeChatSystemPrompt().replaceAll(SLOT_AGENTS.chat.program, 'Claude Code'),
+    'claude-system:one-off': CLAUDE_SYSTEM_PROMPT.replaceAll(SLOT_AGENTS.chat.program, 'Claude Code'),
     // (b) the follow-up header
     'follow-up-header': CLAUDE_FOLLOW_UP_HEADER,
     // (c) per-turn assembly
@@ -155,8 +157,9 @@ function texts(): Record<string, string> {
     'perception-rule': PERCEPTION_RULE,
     'perception-inner-loop-rule': PERCEPTION_INNER_LOOP_RULE,
     ...Object.fromEntries(Object.entries(PERCEPTION_FIXTURES).map(([name, [turn, now]]) => [`perception-line:${name}`, perceptionTurnLine(turn, now)])),
-    'interconnect:on': interconnectTurnLine(true),
-    'interconnect:off': interconnectTurnLine(false),
+    // This line names the agent ("用户自己的 Claude"): put the Claude edition's name back, as with the prompts above.
+    'interconnect:on': interconnectTurnLine(true).replaceAll(SLOT_AGENTS.chat.name, 'Claude'),
+    'interconnect:off': interconnectTurnLine(false).replaceAll(SLOT_AGENTS.chat.name, 'Claude'),
     'face-stranger-line': FACE_STRANGER_LINE,
     'visitor-mark': VISITOR_MARK,
     'ambient-label': initiativeContent({ kind: 'proactive', id: 'p', at: 0, sources: ['ambient'], labels: ['系统声音'] }, '这首歌好温柔。'),
@@ -167,9 +170,9 @@ function texts(): Record<string, string> {
 
 /** sha256 of each text at b63aa359 (switch off, stable switch defaults). session-system:default, session-system:speak-only, chat-system:fallback and the inner-loop texts (six) re-pinned 2026-11-24 on purpose for I-206 (guilt / leaving wording removed; session was 20f1c369…33c5). session-system:default was re-pinned on 2026-11-19 for the slow_warm_up rename; it was c3e76d5f…db78. */
 const GOLDEN: Record<string, string> = {
-  'session-system:default': 'c752893ed8051a83a57cf0e897527a97420af612888e4dd130dcfd8bbf7057a0',
-  'session-system:speak-only': 'ca1e392df5f21b0587cb38a70cc5822c83e11ed4925382ac2e490fff9d8a0fbf',
-  'chat-system:fallback': 'b37e113da31acb25f9a0b9de8f9bfb5691ee223fe5076904e534e3d700e153fc',
+  'session-system:default': '97b11592f678fbee94afb5a6a56337d26d0569b46cd9e054c17160193b1d7904',
+  'session-system:speak-only': 'e064d0a3a8173a230d85a364d8197ad44360618ba44d6cb7f38be9faaa1671c8',
+  'chat-system:fallback': 'e06d0fb01ad512488038d9fa3d130ac81755f0eb9d5c2c3a0a4307733da44d38',
   'claude-system:one-off': 'c5a657a67b849c235054b8cacb1b89b409e4b58a26ae71af3897a6b5e4133e9b',
   'follow-up-header': '754f7f01dde5296e7898b83fa02785d5826333a9202eb84ed0477e46a940d4ee',
   'compose:opening': 'fa7f4ff590066d55e9bdb4160ef69a6f9010285e465dab3329f6b64b0c82b9f6',

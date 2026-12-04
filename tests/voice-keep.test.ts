@@ -14,6 +14,7 @@ import { SpeechRuntime, type SpeechSynthesizer } from '../electron/voice/speech-
 import { VoiceKeepHost } from '../electron/voice/voice-keep/host';
 import { HER_READING, VoiceKeepRecorder } from '../electron/voice/voice-keep/recorder';
 import { voiceKeepAvailable } from '../electron/voice/voice-keep/availability';
+import { voiceKeepIpcHandler } from '../electron/voice/voice-keep/handler';
 import { dayKey, oldestKeptDay, VoiceKeepStore } from '../electron/voice/voice-keep/store';
 import { voiceKeepChannelTool, VOICE_KEEP_DESCRIPTOR } from '../electron/voice/voice-keep/channel-tool';
 import { VOICE_KEEP_SIZE_CAP_BYTES } from '../electron/voice/voice-keep/knobs';
@@ -312,5 +313,17 @@ test('the control window page: hidden and empty of any switch on a build without
   assert.equal(voiceKeepStatus(view), '已保存 3 句，约 5 MB。');
   setUiLanguage('en');
   try { assert.match(voiceKeepStatus(view), /sentences kept/); } finally { setUiLanguage('zh-CN'); }
+});
+
+test('a build without the tool still answers the control window (2026-11-27: no "No handler registered" on packaged starts)', async () => {
+  let asked = 0;
+  const keeper = { handle: async () => { asked += 1; return null; } };
+  const packaged = voiceKeepIpcHandler(() => voiceKeepAvailable('stable', true), () => { asked += 1; return keeper; });
+  const view = await packaged({ op: 'get' });
+  assert.equal(view?.available, false, 'the window gets "not here" and hides itself');
+  assert.equal(asked, 0, 'nothing is made or asked on a build without the tool');
+  const dev = voiceKeepIpcHandler(() => voiceKeepAvailable('development', false), () => keeper);
+  assert.equal(await dev({ op: 'get' }), null, 'where the tool exists the host answers (here the fake host says null)');
+  assert.equal(asked, 1);
 });
 

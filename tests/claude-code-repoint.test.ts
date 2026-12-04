@@ -18,12 +18,15 @@ import { INTERCONNECT_FILE, InterconnectStore } from '../electron/safety/agent-c
 import { AgentChannelHost } from '../electron/safety/agent-channel/host';
 import { manualClock, type ManualClock } from './helpers/manual-clock';
 
-const NAME = 'soft-hearts-next', SPARE = spareName(NAME);
+import { EDITION } from '../shared/foundation/edition.mjs';
+/** I-246 step 4: the product's names come from the edition file (scripts/dev/edition-literals.mjs). */
+const PRODUCT = EDITION.product;
+const NAME = `${PRODUCT.channelServers.stable}`, SPARE = spareName(NAME);
 const fakeClaude = fileURLToPath(new URL('./fixtures/fake-claude-mcp.mjs', import.meta.url));
 // Spaces, a " - " inside a folder name and Chinese, as on the user's machine (made-up folders).
 const ROOT = 'C:\\Users\\me\\OneDrive - 公司\\文档\\soft hearts\\release\\stable';
-const PROFILE = 'C:\\Users\\me\\AppData\\Roaming\\soft-hearts-claude';
-const install = (version: string): ShimLaunch => ({ command: `${ROOT}\\${version}\\soft hearts next.exe`,
+const PROFILE = `C:\\Users\\me\\AppData\\Roaming\\${PRODUCT.profileFolders.stable}`;
+const install = (version: string): ShimLaunch => ({ command: `${ROOT}\\${version}\\${PRODUCT.name}.exe`,
   args: [`${ROOT}\\${version}\\resources\\agent-channel\\soft-hearts-mcp.mjs`, '--profile', PROFILE], env: { ELECTRON_RUN_AS_NODE: '1' } });
 const OLD = install('0.4.1-aaaa1111'), NEW = install('0.4.2-bbbb2222');
 const line = (launch: ShimLaunch) => [launch.command, ...launch.args].join(' ');
@@ -196,7 +199,7 @@ test('nothing is changed unless the mark is written first; without a journal not
 const FAILURES: Array<{ name: string; state: Partial<FakeState>; message: RegExp; pending: boolean; servers: Record<string, ShimLaunch> }> = [
   { name: 'the spare cannot be added', state: { failAdd: [SPARE] }, message: /原来的登记没动/, pending: false, servers: { [NAME]: OLD } },
   // Codex round 033 B01: the old program may be gone already, so the spare (this version) stays, and the mark.
-  { name: 'the old entry cannot be removed', state: { failRemove: [NAME] }, message: /原来的 soft-hearts-next 没动；现在先用临时名字/, pending: true, servers: { [NAME]: OLD, [SPARE]: NEW } },
+  { name: 'the old entry cannot be removed', state: { failRemove: [NAME] }, message: new RegExp(`原来的 ${PRODUCT.channelServers.stable} 没动；现在先用临时名字`), pending: true, servers: { [NAME]: OLD, [SPARE]: NEW } },
   { name: 'the real name cannot be added back', state: { failAdd: [NAME] }, message: /临时名字/, pending: true, servers: { [SPARE]: NEW } },
   { name: 'the spare cannot be removed', state: { failRemove: [SPARE] }, message: /没能删掉/, pending: true, servers: { [NAME]: NEW, [SPARE]: NEW } },
   { name: 'adding the spare hangs after it was done', state: { hang: [`add:${SPARE}`] }, message: /没能确认/, pending: true, servers: { [NAME]: OLD, [SPARE]: NEW } },
@@ -241,14 +244,14 @@ test('a cut-off re-point is finished even though the real name is missing (it wa
 
 // Codex T-112 round 033 (B01-B05), here through the spawned fake; tests/claude-code-repoint-c089.test.ts has all 27 cases.
 test('Codex round 033: the only working spare is kept until the real name is this version; other profiles\' and the user\'s entries are not ours', async t => {
-  const MINE = 'node C:\\Users\\me\\mine.js', ELSEWHERE = line(OLD).replace(PROFILE, 'D:\\Another Profile\\soft-hearts-claude');
+  const MINE = 'node C:\\Users\\me\\mine.js', ELSEWHERE = line(OLD).replace(PROFILE, `D:\\Another Profile\\${PRODUCT.profileFolders.stable}`);
   const view = (state: FakeState) => Object.fromEntries(state.servers.map(name => [name, state.commands[name] ?? null]));
 
   // B01: the old program is gone and the old entry cannot be removed: the spare (this version) stays, and the mark.
   const b01 = await fake(t, { servers: [NAME], commands: { [NAME]: line(OLD) }, status: { [NAME]: '✗ Failed to connect — spawn ENOENT' }, failRemove: [NAME] });
   const m01 = memo();
   const r01 = await link(b01.runner, m01.options());
-  assert.equal(r01.state, 'failed'); assert.match(r01.message, /先用临时名字 soft-hearts-next-update 接着这个版本/);
+  assert.equal(r01.state, 'failed'); assert.match(r01.message, new RegExp(`先用临时名字 ${PRODUCT.channelServers.stable}-update 接着这个版本`));
   assert.deepEqual(view(await b01.read()), { [NAME]: line(OLD), [SPARE]: line(NEW) }); assert.equal(m01.state.pending, true);
   await b01.heal();
   const before01 = (await b01.read()).calls.length;
@@ -310,6 +313,13 @@ test('the store keeps the re-point mark across restarts and choices, and writes 
   assert.equal(await readFile(path.join(dir, INTERCONNECT_FILE), 'utf8'), '{broken');
 });
 
+// Waits until the host's Claude Code link has left 'checking' / 'idle'. The fake claude is a real child process: on a loaded machine one
+// check took 17 s (2026-11-29, a 4 s poll failed), so the ceiling is 30 s; it returns as soon as the state settles.
+async function settled(host: AgentChannelHost): Promise<void> {
+  const end = Date.now() + 30_000;
+  while (Date.now() < end && ['checking', 'idle'].includes(host.view().interconnect?.claudeCode.state ?? 'idle')) await new Promise(resolve => setTimeout(resolve, 10));
+}
+
 test('host and store together: a re-point cut off by a failure is finished by the next start, and the name stays ours', async t => {
   const dir = await directory(t, 'sh-repoint-host-');
   const claude = await fake(t, { servers: [NAME], commands: { [NAME]: line(OLD) }, failAdd: [NAME] });
@@ -319,7 +329,7 @@ test('host and store together: a re-point cut off by a failure is finished by th
       linkClaudeCode: (force, autoRegistered, repoint) => linkClaudeCode({ name: NAME, launch: NEW, runner: claude.runner, allowed: true, force,
         registeredBefore: autoRegistered.includes(NAME), repointPending: repoint.pending.includes(NAME), journal: pending => repoint.mark(NAME, pending) }) });
     await host.init();
-    for (let i = 0; i < 400 && ['checking', 'idle'].includes(host.view().interconnect?.claudeCode.state ?? 'idle'); i++) await new Promise(resolve => setTimeout(resolve, 10));
+    await settled(host);
     return host;
   };
   // This profile registered it in an earlier version.
@@ -349,7 +359,7 @@ test('host: an entry the user registered is left alone until 「重新接上」,
       registeredBefore: autoRegistered.includes(NAME), repointPending: repoint.pending.includes(NAME), journal: pending => repoint.mark(NAME, pending) }) });
   try {
     await host.init();
-    for (let i = 0; i < 400 && ['checking', 'idle'].includes(host.view().interconnect?.claudeCode.state ?? 'idle'); i++) await new Promise(resolve => setTimeout(resolve, 10));
+    await settled(host);
     assert.equal(host.view().interconnect?.claudeCode.state, 'stale');
     assert.deepEqual((await new InterconnectStore(dir).load()).autoRegistered, []);
     await host.relinkClaudeCode();

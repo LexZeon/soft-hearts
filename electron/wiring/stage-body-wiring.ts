@@ -17,7 +17,7 @@ import { compileCharacterPersona } from '../../shared/cards';
 import { bodyPoseBinding, bodyPoseChoices, selectBodyPosePresentation } from '../../shared/stage';
 import { VISUAL_GENE_SHA } from '../../shared/stage/personalize-visual';
 import { bodyBindingForProfile, PersonalizeBodyAuthoring, PersonalizeBodyStore, PersonalizeVisualAuthoring } from '../stage';
-import { streamClaude } from '../brain';
+import { smallCall } from '../brain';
 import { chatModelLabel } from '../../shared/brain'; // I-222: 'Opus' for an empty chat model
 import { readSelectedVisualImage, VisualBehaviorStore } from '../senses';
 import { resolveBehaviorMotionResource } from '../actions';
@@ -132,13 +132,13 @@ export function startPersonalizeAuthoring(): void {
         stream:async(prompt,imageDataUrl,signal,append)=>{
           const { store } = needs; // read when called
           const provider={...store.current.provider};if(provider.kind!=='claude')throw Error(`Selected-image requires current ${ASSISTANT_NAME}`);
-          await streamClaude({kind:'chat',model:provider.model,workingDirectory:path.join(store.directory,'chat'),writable:false,prompt,
+          await smallCall({kind:'chat',model:provider.model,workingDirectory:path.join(store.directory,'chat'),writable:false,prompt,
             imageDataUrls:[imageDataUrl],imageTemporaryRoot:path.join(app.getPath('temp'),PROFILE_FOLDER,'selected-image-authoring')},signal,(type,text)=>{if(type==='delta')append(text);});
         },
         streamText:async(prompt,signal,append)=>{
           const { store } = needs; // read when called
           const provider={...store.current.provider};if(provider.kind!=='claude')throw Error(`文字组合仅使用当前 ${ASSISTANT_NAME} 连接。`);
-          await streamClaude({kind:'chat',model:provider.model,workingDirectory:path.join(store.directory,'chat'),writable:false,prompt,
+          await smallCall({kind:'chat',model:provider.model,workingDirectory:path.join(store.directory,'chat'),writable:false,prompt,
             imageDataUrls:[]},signal,(type,text)=>{if(type==='delta')append(text);});
         },
         resolvePreview:async preview=>{
@@ -176,7 +176,7 @@ export function startPersonalizeAuthoring(): void {
         stream:async(prompt,imageDataUrl,signal,append)=>{
           const { store } = needs; // read when called
           const provider={...store.current.provider};if(provider.kind!=='claude')throw Error(`Selected-image requires current ${ASSISTANT_NAME}`);
-          await streamClaude({kind:'chat',model:provider.model,workingDirectory:path.join(store.directory,'chat'),writable:false,prompt,
+          await smallCall({kind:'chat',model:provider.model,workingDirectory:path.join(store.directory,'chat'),writable:false,prompt,
             imageDataUrls:[imageDataUrl],imageTemporaryRoot:path.join(app.getPath('temp'),PROFILE_FOLDER,'selected-image-authoring')},signal,(type,text)=>{if(type==='delta')append(text);});
         },
         previewCancelled:(owner,id,token)=>windows().find(win=>win.webContents.id===owner)?.webContents.send('desk:body-preview-cancelled',{id,token}),

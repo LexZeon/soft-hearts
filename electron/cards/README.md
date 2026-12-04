@@ -20,6 +20,7 @@
   - `syncCharacter`：角色一变，通知各部分的那串扇出（以后要变成有序钩子表）；
   - 角色卡存储的创建：和舞台、感知的步骤穿插在 ready 链里，顺序被金标准钉着；
   - 调用 `splitCharacterFromModelAtStartup` 的那一步（函数本身在 cards）。
+- "这张卡带哪个模型"只有一个查法：`card-model-asset.ts`（`linkedCardModel`、`cardModelAsset`、`activeCardModel`）。角色切换（`syncCharacter`）和设置文件读不出后的启动（`electron/settings/unreadable-settings.ts` 的 `restoreModelAfterUnreadable`）都用它；预装 Gene 走第一次启动用的 `BundledAssets.getDefaultAssets()`。
 
 ## 3. 从哪进、谁调用它
 

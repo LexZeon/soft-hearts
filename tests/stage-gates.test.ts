@@ -219,11 +219,20 @@ test('the topmost guard is started and returns her to the top of the band at her
 // ---------------------------------------------------------------- the single emoji
 
 test('single emoji: never while she is dragged or hidden, and a new body model or a hidden pet drops a waiting one', () => {
-  const available = (pet: Win, active: boolean) => option<() => boolean>('singleEmojiCues', 'available', { pet, store: { current: { model: {} } }, petWindowDrag: { active } })();
+  const available = (pet: Win, active: boolean, out = false) => option<() => boolean>('singleEmojiCues', 'available', { pet, store: { current: { model: {} } }, petWindowDrag: { active }, out: () => out })();
   assert.equal(available(win(2), false), true);
   assert.equal(available(win(2), true), false, 'not while she is dragged');
   assert.equal(available(win(2, { visible: false }), false), false);
   assert.equal(available(win(2, { minimized: true }), false), false);
+  assert.equal(available(win(2, { visible: false }), false, true), true, 'out in full screen: the companion window is away, she is not (2026-11-30)');
+  for (const out of [true, false]) {
+    const went: string[] = [];
+    const ports = { out: () => out, emojiOut: { show: () => { went.push('full screen'); return true; }, clear: () => went.push('clear full screen') },
+      singleEmojiWindow: { show: () => { went.push('window'); return true; }, clear: () => went.push('clear window') } };
+    assert.equal(option<(cue: unknown) => boolean>('singleEmojiCues', 'show', ports)({}), true);
+    option<() => void>('singleEmojiCues', 'hide', ports)();
+    assert.deepEqual(went, [out ? 'full screen' : 'window', 'clear window', 'clear full screen']);
+  }
   let invalidated = 0;
   for (const event of ['hide', 'minimize']) {
     const before = invalidated;
@@ -287,7 +296,7 @@ test('the model check\'s haiku is a read-only chat call (no writing, no tools) a
 test('personalize authoring\'s Claude calls are chat calls that never write', async () => {
   const tasks: Record<string, unknown>[] = [];
   const env = { store: { directory: 'd', current: { provider: { kind: 'claude', model: 'm' } } }, path: { join: (...parts: string[]) => parts.join('/') },
-    app: { getPath: () => 't' }, PROFILE_FOLDER: 'p', streamClaude: async (task: Record<string, unknown>) => { tasks.push(task); } };
+    app: { getPath: () => 't' }, PROFILE_FOLDER: 'p', smallCall: async (task: Record<string, unknown>) => { tasks.push(task); } }; // I-246 step 4: was streamClaude
   const signal = new AbortController().signal;
   await option<(prompt: string, signal: AbortSignal, append: (text: string) => void) => Promise<void>>('visualAuthoring', 'streamText', env)('x', signal, () => {});
   await option<(prompt: string, image: string, signal: AbortSignal, append: (text: string) => void) => Promise<void>>('visualAuthoring', 'stream', env)('x', 'data:', signal, () => {});

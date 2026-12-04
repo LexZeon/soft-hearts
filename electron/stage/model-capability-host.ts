@@ -102,6 +102,18 @@ export class ModelCapabilityHost {
     return record;
   }
 
+  /** The soft layer can (or can no longer) swell this model's cheeks (shared/stage/soft-puff.ts): remembered on the record, told to the windows when it changed. */
+  async setSoftPuff(ready: boolean): Promise<void> {
+    const { modelKey: key } = await this.ports.current();
+    if (!key || (!ready && this.ports.store.get(key)?.softPuff !== true)) return; // nothing to clear: nothing is written
+    const { record, changed } = await this.ports.store.update(key, before => {
+      if ((before.softPuff === true) === ready) return before;
+      const { softPuff: _old, ...rest } = before;
+      return ready ? { ...rest, softPuff: true } : rest;
+    });
+    if (changed) this.publish(key, record);
+  }
+
   async setChoice(modelKey: unknown, id: unknown, choice: unknown): Promise<ModelCapabilityRecord> {
     const valid = validateCapabilityChoice(id, choice);
     const key = await this.requireCurrent(modelKey);

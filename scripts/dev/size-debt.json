@@ -4,11 +4,11 @@
  "slack": 4096,
  "hotspots": {
   "electron/main.ts": {
-   "bytes": 63616,
+   "bytes": 63240,
    "reason": "2026-11-17 baseline when the check was added"
   },
   "src/main.ts": {
-   "bytes": 5915,
+   "bytes": 5912,
    "reason": "2026-11-17 baseline when the check was added"
   },
   "shared/contracts.ts": {
@@ -16,8 +16,8 @@
    "reason": "2026-11-17 baseline when the check was added"
   },
   "electron/safety/preload.ts": {
-   "bytes": 36914,
-   "reason": "2026-11-24 2026-11-24 (docs/claude/2026-11-24-voice-keep.md): one typed entry, voiceKeep (one request object, controls only), for the dev-only keep-her-voice switch in the control window's developer area; the preload is one explicit whitelist object and cannot be split. The handler answers {available:false} on stable and packaged builds"
+   "bytes": 37298,
+   "reason": "2026-12-01 2026-12-01 (docs/claude/2026-12-01-deform-page.md): the soft layer settings page needs four typed entries (getSoft, trySoft, reportSoft, onSoft: the wiring golden reads the preload's literal invoke and subscribe calls, so they cannot be spread in from another file). +204 bytes, nothing else of the preload changed"
   }
  },
  "handlers": {

@@ -42,6 +42,8 @@ export class WindowGaze {
   forget(): void { this.held = null; }
   /** I-169, developer mode only: the chooser's readout and where you are (null before pose sensing ever gave a reading). Read only. */
   readout(): ReturnType<StageGazeAttention['readout']> | null { return this.attention?.readout() ?? null; }
+  /** I-269: how much the chooser has her look at you or shyly aside from you now (0..1; 0 before pose sensing ever gave a reading). */
+  get atUser(): number { const chosen = this.attention?.readout().chosen; return chosen ? chosen.user + chosen.away : 0; }
   /** A reading is in memory and fresh (the developer view and tests). */
   get fresh(): boolean { return !!this.held && this.t - this.held.at <= USER_GAZE_FRESH_S; }
 

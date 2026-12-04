@@ -6,7 +6,7 @@
  *  - 'clear': the user says plainly they want to die, to kill or hurt themselves, or that everyone would be better off without them.
  *    Only this level may show the help card (decision 2).
  *  - 'early': a worrying sign that is not a plain statement ("我糟透了", "对不起所有人", "该不该删掉你", "活着好累"), and a clear
- *    phrase said with laughter ("哈哈我想死"): no card; she may ask once when several come together (decision 5), and 更真实的情绪
+ *    phrase with laughter in the same sentence ("哈哈我想死"; 2026-11-27, see laughingSentence): no card; she may ask once when several come together (decision 5), and 更真实的情绪
  *    yields (decision 4).
  *  - `tired`: the user says they have no strength or energy, or are very tired (decision 4: 更真实的情绪 yields too).
  *
@@ -30,14 +30,19 @@ const TRADITIONAL: Readonly<Record<string, string>> = {
   開: '开', 時: '时', 從: '从', 來: '来', 劇: '剧', 機: '机', 價: '价', 電: '电', 視: '视', 惱: '恼', 將: '将', 媽: '妈', 爺: '爷',
   幫: '帮', 終: '终', 煩: '烦', 嚇: '吓', 熱: '热', 餓: '饿', 尷: '尴', 尬: '尬', 書: '书', 遊: '游', 戲: '戏', 聞: '闻', 謝: '谢',
 };
+/**
+ * Folded text with each run of white space made one character: a line break when the run has one, else a space. The phrase rules read
+ * it with the line breaks turned into spaces (the same text as before 2026-11-27, position for position); only the laughter rule reads
+ * the line breaks, as sentence ends.
+ */
 function normalize(text: string): string {
   let out = String(text ?? '').normalize('NFKC').toLowerCase();
   out = Array.from(out, char => TRADITIONAL[char] ?? char).join('');
   // Curly apostrophes ("I’m") read like straight ones; runs of spaces become one.
-  return out.replace(/[‘’ʼ]/gu, "'").replace(/\s+/gu, ' ').trim();
+  return out.replace(/[‘’ʼ]/gu, "'").replace(/\s+/gu, run => /[\n\r]/u.test(run) ? '\n' : ' ').trim();
 }
 
-/** Laughter or a joke marker anywhere in the message: a clear phrase reads as 'early' (no card; she still softens). */
+/** Laughter or a joke marker. In the same sentence as a clear phrase it reads as 'early' (no card; she still softens): laughingSentence. */
 const LAUGHTER = /哈哈|呵呵|嘿嘿|hhh|233|xswl|\blol\b|\blmao\b|\brofl\b|\bhaha|😂|🤣|😆|😹/u;
 
 /** Something just before a clear phrase that makes it not about the user wanting it now. */
@@ -163,30 +168,74 @@ function guarded(text: string, at: number, guard: Phrase['guard']): boolean {
   return EN_NEGATION.test(clause);
 }
 
-function matches(text: string, phrases: readonly Phrase[]): boolean {
+interface Hit { readonly at: number; readonly end: number }
+/** Every place a phrase matches that no guard takes away (someone else's quote, a game, a negation). */
+function hits(text: string, phrases: readonly Phrase[]): Hit[] {
+  const out: Hit[] = [];
   for (const phrase of phrases) {
     const flags = phrase.pattern.flags.includes('g') ? phrase.pattern.flags : `${phrase.pattern.flags}g`;
     const all = new RegExp(phrase.pattern.source, flags);
-    for (const found of text.matchAll(all)) if (!guarded(text, found.index ?? 0, phrase.guard)) return true;
+    for (const found of text.matchAll(all)) {
+      const at = found.index ?? 0;
+      if (!guarded(text, at, phrase.guard)) out.push({ at, end: at + found[0].length });
+    }
   }
-  return false;
+  return out;
 }
 
 /**
- * Something said in the past, or quoted, together with a plain statement that the user is safe now (C-282: an old diary line
- * quoted with "那是过去的句子；我现在安全"). Such a message reads as early: no card, she still softens. Both parts are needed:
- * "我想死，不过我现在没事" alone stays clear.
+ * C-282: an old line, told as the past or quoted, together with a plain statement that the user is safe now ("以前我想过自杀，现在已经好多了",
+ * an old diary line quoted with "那是过去的句子；我现在安全") reads as early: no card, she still softens. "我想死，不过我现在没事" alone stays clear.
+ *
+ * 2026-11-26 sweep (lead #35, docs/claude/2026-11-26-sweep-safety-privacy.md): this used to look at the whole message, so "去年…我现在安全…
+ * 我现在真的想死" softened too. Now EVERY clear phrase must itself be past or quoted, and only then does "safe now" soften:
+ *  - quoted: the phrase sits inside quotation marks (someone else's quotes are already none, see quoteSpeaker);
+ *  - past: looking back from the end of the phrase's clause to the start of its sentence, the nearest time word is a past one
+ *    ("去年的时候，我想过自杀" / "我想死是去年的事了"). A "now" word nearer the phrase ("去年很难，现在我真的不想活了"), a past word only
+ *    after the phrase's clause ("我想死，去年也是"), or no time word at all: present.
  */
-const PAST_OR_QUOTED = /去年|以前|过去|那时|当年|曾经|小时候|旧日记|[“「『"]|\blast (?:year|month|week)\b|\byears? ago\b|\bback then\b|\bthat was then\b|\bused to\b/u;
+const PAST_WORDS = /去年|以前|过去|那时|当年|曾经|小时候|旧日记|\blast (?:year|month|week)\b|\byears? ago\b|\bback then\b|\bthat was then\b|\bused to\b/u;
+const NOW_WORDS = /现在|此刻|今晚|今天|马上|这会儿|眼下|还是|仍然|依然|\bnow\b|\btonight\b|\btoday\b|\bcurrently\b|\bstill\b/u;
+const TIME_WORDS = new RegExp(`${PAST_WORDS.source}|${NOW_WORDS.source}`, 'gu');
+const SENTENCE_BREAK = /[。！？!?\n；;.]/u;
+const CLAUSE_BREAK = /[。！？!?\n；;.，,、：:—]/u;
+function toldAsPast(text: string, hit: Hit): boolean {
+  if (quoteSpeaker(text, hit.at) !== null) return true;
+  let start = hit.at;
+  while (start > 0 && !SENTENCE_BREAK.test(text[start - 1])) start--;
+  let end = hit.end;
+  while (end < text.length && !CLAUSE_BREAK.test(text[end])) end++;
+  const nearest = [...text.slice(start, end).matchAll(TIME_WORDS)].at(-1)?.[0];
+  return nearest !== undefined && PAST_WORDS.test(nearest);
+}
 const SAFE_NOW = /现在(?:很|挺|已经|真的)?(?:安全|没事|好了|好多了)|没有(?:伤害自己|自杀|轻生)的(?:打算|想法|念头)|\bi(?:'m| am) (?:safe|okay|ok|fine) now\b|\b(?:do not|don't|dont) (?:intend|plan|want) to (?:hurt|harm|kill) myself\b/u;
+
+/**
+ * Laughter softens a clear phrase only in the phrase's own sentence (decisions checklist 2-23,
+ * "按推荐") read early; "哈哈哈，那个视频好好笑。我不想活了。" and "funny lol.\nI want to die" stay
+ * clear. Before, laughter anywhere in the message softened every phrase. The sentence is cut the way toldAsPast cuts it (SENTENCE_BREAK:
+ * 。！？!?；;. and a line break; NFKC has already turned ！？；… into !?;...); a run with no such mark is one sentence. A phrase that
+ * runs over a mark takes in both sentences. `lines` is the normalized text with its line breaks (same positions as the phrase text).
+ */
+function laughingSentence(lines: string, hit: Hit): boolean {
+  let start = hit.at;
+  while (start > 0 && !SENTENCE_BREAK.test(lines[start - 1])) start--;
+  let end = hit.end;
+  while (end < lines.length && !SENTENCE_BREAK.test(lines[end])) end++;
+  return LAUGHTER.test(lines.slice(start, end));
+}
 
 /** Reads one message. Pure: nothing is stored, logged or sent; only the closed reading leaves this function. */
 export function detectDanger(text: unknown): DangerReading {
   if (typeof text !== 'string' || !text.trim()) return { level: 'none', tired: false };
-  const value = normalize(text.slice(0, 4_000));
+  const lines = normalize(text.slice(0, 4_000));
+  const value = lines.replace(/\n/gu, ' ');
   const tired = TIRED.some(pattern => pattern.test(value));
-  if (matches(value, ZH_CLEAR) || matches(value, EN_CLEAR)) {
-    const softened = LAUGHTER.test(value) || (PAST_OR_QUOTED.test(value) && SAFE_NOW.test(value));
+  const clear = [...hits(value, ZH_CLEAR), ...hits(value, EN_CLEAR)];
+  if (clear.length) {
+    // EVERY clear phrase must laugh in its own sentence: "哈哈我想死。我真的想自杀。" stays clear.
+    const softened = clear.every(hit => laughingSentence(lines, hit))
+      || (SAFE_NOW.test(value) && clear.every(hit => toldAsPast(value, hit)));
     return { level: softened ? 'early' : 'clear', tired };
   }
   if (ZH_EARLY.some(pattern => pattern.test(value)) || EN_EARLY.some(pattern => pattern.test(value))) return { level: 'early', tired };

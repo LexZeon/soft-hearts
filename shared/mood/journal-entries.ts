@@ -10,7 +10,7 @@
 // entry in each of the four slice tables of shared/memory/journal.ts, and its names on the part's index.ts.
 import { FATIGUE_PHASES, count, finite, has, level, ms, round, unit, type JournalTranslate } from '../foundation/journal-fields';
 import { MOOD_CONTEXTS as ALL_MOOD_CONTEXTS, MOOD_CHANNELS, type MoodContext, type MoodLabel, type MoodValues } from '../foundation/mood';
-import { MOOD_BOOK_BY, MOOD_BOOK_BY_WORDS, MOOD_BOOK_CONTEXT_WORDS, MOOD_BOOK_OUTCOMES, MOOD_BOOK_OUTCOME_WORDS, MOOD_BOOK_VIAS, MOOD_BOOK_VIA_WORDS, moodBookDelta, moodBookDeltaText, type MoodBookBy, type MoodBookOutcome, type MoodBookVia } from '../foundation/mood-book';
+import { MOOD_BOOK_BY, MOOD_BOOK_BY_WORDS, MOOD_BOOK_CONTEXT_WORDS, MOOD_BOOK_EMOJI_WORDS, isMoodBookEmoji, type MoodBookEmoji, MOOD_BOOK_OUTCOMES, MOOD_BOOK_OUTCOME_WORDS, MOOD_BOOK_PLAYFUL, type MoodBookPlayful, MOOD_BOOK_VIAS, MOOD_BOOK_VIA_WORDS, moodBookDelta, moodBookDeltaText, type MoodBookBy, type MoodBookOutcome, type MoodBookVia } from '../foundation/mood-book';
 import { MOOD_MOMENT_KINDS, MOOD_MOMENT_REASONS } from '../foundation/mood-moments';
 import { MOOD_JUDGE_WHYS, MOOD_JUDGE_WHY_IDS, type MoodJudgeWhyId } from '../behaviors/mood-judge/interface';
 import { REACTION_EVENTS, REACTION_EVENT_IDS, type ReactionEventId } from '../behaviors/reactions/events';
@@ -188,16 +188,16 @@ export type MoodJournalInput =
       candidates: { id: string; score: number }[]; picks: { id: string; level: ReactionLevel; done: boolean; why?: ReactionBlock }[] }
   /**
    * I-136 (electron/mood/touch/brain.ts): one merged touch when she decided whether to say something. Closed values and counts only: the kind,
-   * the part (neutral parts), where, how many touches it merged, the face she showed, the reaction picked, the outcome, the chance in tenths.
+   * the part (neutral parts), where, how many touches it merged, the face she showed, the reaction picked, the outcome, the chance in tenths, and (a pinch on a soft cheek) how far it was pulled in tenths (1–10).
    */
   | { type: 'touch'; characterId: string; kind: TouchEpisodeKind; part: TouchPart | null; where: TouchPlace; count: number; face: TouchFaceId | 'none';
-      reaction: string | null; speak: TouchSpeakOutcome; chance?: number }
+      reaction: string | null; speak: TouchSpeakOutcome; chance?: number; strength?: number }
   /**
    * I-098 (shared/foundation/mood-book.ts): one typed message's mood book. `by` her own tail or the judge (haiku after she spoke); `outcome`;
    * `via` which haiku answered; with an answer, its context and delta as answered (D/O/E/N/C within ±6, before any blend), `user`
-   * when it named the user's state, `ms` the judge's time. Never a reason, a word of chat or of the answer.
+   * when it named the user's state, `emoji` (I-265) the one it picked for her to send, `ms` the judge's time. Never a reason, a word of chat or of the answer.
    */
-  | { type: 'mood-book'; characterId: string; by: MoodBookBy; outcome: MoodBookOutcome; via?: MoodBookVia; context?: MoodContext; delta?: Partial<MoodValues>; user?: true; ms?: number; now?: MoodNow; turn?: string }
+  | { type: 'mood-book'; characterId: string; by: MoodBookBy; outcome: MoodBookOutcome; via?: MoodBookVia; context?: MoodContext; delta?: Partial<MoodValues>; user?: true; emoji?: MoodBookEmoji; /** I-266: haiku's answer about the emoji in her own tail, when it was asked (only a yes sent it) */ playful?: MoodBookPlayful; ms?: number; now?: MoodNow; turn?: string }
   | MoodSnapshotInput;
 
 // ---------------------------------------------------------------- the fixed plain-language reasons
@@ -325,9 +325,11 @@ export function buildMoodJournalEntry(type: string, v: Record<string, unknown>, 
       if (!characterId || !has(TOUCH_EPISODE_KINDS, v.kind) || !(v.part === null || has(TOUCH_PARTS, v.part)) || !has(TOUCH_PLACES, v.where)
         || !Number.isSafeInteger(v.count) || (v.count as number) < 1 || !(v.face === 'none' || has(TOUCH_FACE_IDS, v.face))
         || !(v.reaction === null || (typeof v.reaction === 'string' && REACTION_ID.test(v.reaction) && v.reaction in REACTION_TABLE))
-        || !has(TOUCH_SPEAK_OUTCOMES, v.speak) || (v.chance !== undefined && !(Number.isSafeInteger(v.chance) && (v.chance as number) >= 0 && (v.chance as number) <= 9))) return null;
+        || !has(TOUCH_SPEAK_OUTCOMES, v.speak) || (v.chance !== undefined && !(Number.isSafeInteger(v.chance) && (v.chance as number) >= 0 && (v.chance as number) <= 9))
+        || (v.strength !== undefined && !(Number.isSafeInteger(v.strength) && (v.strength as number) >= 1 && (v.strength as number) <= 10))) return null;
       body = { type, characterId, kind: v.kind, part: v.part as TouchPart | null, where: v.where, count: Math.min(999, v.count as number), face: v.face as TouchFaceId | 'none',
-        reaction: v.reaction as string | null, speak: v.speak, ...(v.chance !== undefined ? { chance: v.chance as number } : {}) };
+        reaction: v.reaction as string | null, speak: v.speak, ...(v.chance !== undefined ? { chance: v.chance as number } : {}),
+        ...(v.strength !== undefined ? { strength: v.strength as number } : {}) };
       break;
     }
     case 'mood-book': {
@@ -336,11 +338,12 @@ export function buildMoodJournalEntry(type: string, v: Record<string, unknown>, 
       const delta = v.delta === undefined ? undefined : moodBookDelta(v.delta);
       const time = ms(v.ms);
       if (!characterId || !has(MOOD_BOOK_BY, v.by) || !has(MOOD_BOOK_OUTCOMES, v.outcome) || (v.via !== undefined && !has(MOOD_BOOK_VIAS, v.via))
-        || (v.by === 'tail' && (!judged || v.via !== undefined)) || delta === null || (!judged && (v.delta !== undefined || v.context !== undefined || v.user !== undefined))
+        || (v.by === 'tail' && (!judged || v.via !== undefined)) || delta === null || (!judged && (v.delta !== undefined || v.context !== undefined || v.user !== undefined || v.emoji !== undefined)) || (v.emoji !== undefined && !isMoodBookEmoji(v.emoji)) 
+        || (v.playful !== undefined && (!has(MOOD_BOOK_PLAYFUL, v.playful) || v.emoji === undefined || v.by !== 'tail'))
         || (v.context !== undefined && !has(MOOD_CONTEXTS, v.context))) return null;
       body = { type, characterId, by: v.by, outcome: v.outcome, ...(v.via !== undefined ? { via: v.via as MoodBookVia } : {}),
         ...(judged && v.context !== undefined ? { context: v.context as MoodContext } : {}), ...(judged ? { delta: delta ?? {} } : {}),
-        ...(judged && v.user === true ? { user: true as const } : {}), ...(time !== null && v.ms !== undefined ? { ms: time } : {}),
+        ...(judged && v.user === true ? { user: true as const } : {}), ...(judged && v.emoji !== undefined ? { emoji: v.emoji as MoodBookEmoji, ...(v.playful !== undefined ? { playful: v.playful as MoodBookPlayful } : {}) } : {}), ...(time !== null && v.ms !== undefined ? { ms: time } : {}),
         ...(moodNowOf(v.now) ? { now: moodNowOf(v.now) as MoodNow } : {}), ...turnOf(v.turn) };
       break;
     }
@@ -405,6 +408,7 @@ export function describeMoodJournalEntry(entry: MoodJournalInput, reason: string
       if (entry.count > 1) parts.push(tr('{0} 下', String(entry.count)));
       if (entry.face !== 'none') parts.push(tr(TOUCH_FACES[entry.face].label));
       if (entry.reaction && REACTION_TABLE[entry.reaction]) parts.push(tr(REACTION_TABLE[entry.reaction].label));
+      if (entry.strength !== undefined) parts.push(tr('拉得力度 {0}/10', String(entry.strength)));
       parts.push(tr(TOUCH_SPEAK_WORDS[entry.speak]));
       body = tr('{0}（{1}）', reason, parts.join(tr('，')));
       break;
@@ -418,6 +422,7 @@ export function describeMoodJournalEntry(entry: MoodJournalInput, reason: string
         const delta = moodBookDeltaText(entry.delta ?? {});
         parts.push(delta || tr('心情数不动'));
         if (entry.user) parts.push(tr('写了你的状态'));
+        if (entry.emoji) parts.push(tr(entry.playful === 'no' ? '想发表情：{0}，小模型说这会儿不是在玩闹，没发' : entry.playful === 'no-answer' ? '想发表情：{0}，小模型没答上来，没发' : '发了表情：{0}', tr(MOOD_BOOK_EMOJI_WORDS[entry.emoji])));
       }
       if (entry.ms !== undefined) parts.push(tr('{0} 秒', (entry.ms / 1000).toFixed(1)));
       body = tr('{0}（{1}）', reason, parts.join(tr('，')));

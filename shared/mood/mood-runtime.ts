@@ -129,7 +129,9 @@ export type MoodInput =
   | { token: string; sessionId: string; type: 'phase'; phase: MoodPhase }
   | { token: string; sessionId: string; type: 'rua'; id: string; activeMs: number }
   /** One normal-release report; the host shares rua freshness and bounds by its own clock. */
-  | { token: string; sessionId: string; type: 'cheek'; id: string; activeMs: number }
+  | { token: string; sessionId: string; type: 'cheek'; id: string; activeMs: number; /** I-256: how far the held cheek was pulled, 0–1 (absent: no soft pinch); the host reads it as a closed number. */ strength?: number }
+  /** I-256: while held, the pull's strength crossed a step (1 or 2), once each; the host has her pick her face again with it. */
+  | { token: string; sessionId: string; type: 'cheek-step'; id: string; step: 1 | 2 }
   | { token: string; sessionId: string; type: 'food'; id: string };
 
 export const MOOD_LABELS: Record<MoodSnapshot['primary'], string> = {

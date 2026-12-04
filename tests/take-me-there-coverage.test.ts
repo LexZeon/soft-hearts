@@ -8,7 +8,8 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CAPABILITIES } from '../shared/settings/capabilities';
-import { CONTROL_NAVIGATION, isNavigationGroup, type ControlNavigationNode } from '../src/settings/control-navigation-state';
+import { CONTROL_NAVIGATION, PAGE_NEEDS, isNavigationGroup, type ControlNavigationNode } from '../src/settings/control-navigation-state';
+import { editionHas } from '../shared/foundation/edition.mjs';
 import { TAKE_ME_THERE, TAKE_ME_THERE_IDS } from '../shared/initiative/take-me-there';
 import { CAPABILITY_PLACES, CONSENT_PLACES, NOT_NAVIGABLE_LEAVES, PANEL_PLACES, takeMeThereGaps, type CoverageInput } from '../shared/initiative/take-me-there-coverage';
 import { ENGLISH_UI_COPY } from '../shared/foundation/ui-copy.en';
@@ -20,7 +21,7 @@ const read = (file: string) => readFileSync(path.join(root, file), 'utf8');
 const leavesOf = (nodes: readonly ControlNavigationNode[]): string[] => nodes.flatMap(node => isNavigationGroup(node) ? leavesOf(node.children) : [node.id]);
 
 /** The panels and tools the app mounts: classes made with `new` by the control window's wiring and the developer panel, and the mount functions of its buttons. */
-const MOUNT_FILES = ['src/wiring/control-window-wiring.ts', 'src/wiring/memory-wiring.ts', 'src/wiring/senses-wiring.ts', 'src/wiring/mood-wiring.ts', 'src/mood/MoodCompanion.ts'];
+const MOUNT_FILES = ['src/wiring/control-window-wiring.ts', 'src/wiring/memory-wiring.ts', 'src/wiring/senses-wiring.ts', 'src/wiring/mood-wiring.ts', 'src/wiring/soft-layer-wiring.ts', 'src/mood/MoodCompanion.ts'];
 const PANEL_CLASS = /\bnew ([A-Z]\w*(?:Panel|Controls|Section|Cards|Page|Tasks|Library|Toggle|Notice|Switch|History|Button|Options))\(/gu;
 const MOUNT_FUNCTION = /\b(mount\w+Button)\(/gu;
 function mountedPanels(sources: Record<string, string> = Object.fromEntries(MOUNT_FILES.map(file => [file, read(file)]))): string[] {
@@ -81,7 +82,9 @@ test('the opt-out lists are honest: reasons are written, nothing stale, nothing 
   const leaves = new Set(leavesOf(CONTROL_NAVIGATION));
   const reached = new Set(Object.values(TAKE_ME_THERE).map(destination => destination.leafId));
   for (const [leaf, reason] of Object.entries(NOT_NAVIGABLE_LEAVES)) {
-    assert.ok(leaves.has(leaf), `${leaf} is not a leaf any more: remove it from NOT_NAVIGABLE_LEAVES`);
+    // A leaf of a page this edition lacks (agent-*, assistant-*) is not in this edition's navigation; its entry stays for editions that have it.
+    const ofLackedPage = Object.entries(PAGE_NEEDS).some(([page, need]) => leaf.startsWith(`${page}-`) && !editionHas(need));
+    assert.ok(leaves.has(leaf) || ofLackedPage, `${leaf} is not a leaf any more: remove it from NOT_NAVIGABLE_LEAVES`);
     assert.ok(!reached.has(leaf), `${leaf} has a destination now: remove it from NOT_NAVIGABLE_LEAVES`);
     assert.ok(reason.trim().length >= 4, leaf);
   }

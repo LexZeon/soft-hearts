@@ -103,7 +103,10 @@ export interface TouchSpeechDecision {
  */
 export interface MoodTouchPort {
   started?(kind: 'pinch', session: string, characterId: string): void;
-  contacted?(kind: 'pat' | 'pinch' | 'food', at: number, characterId: string, session: string | null): void;
+  /** I-256: while the cheek is held, the pull's strength crossed a step (1 or 2; once each, upward): pick her face again with it. */
+  stepped?(session: string, step: 1 | 2, characterId: string): void;
+  /** `strength`: a pinch only, how far the held cheek was pulled (0–1; absent: no soft pinch, as before). */
+  contacted?(kind: 'pat' | 'pinch' | 'food', at: number, characterId: string, session: string | null, strength?: number): void;
   /** The face for the view now; `cheek` is the cheek session in progress (null: none). */
   face?(characterId: string, now: number, cheek: string | null): TouchFaceView | null;
 }
@@ -124,4 +127,6 @@ export interface TouchJournalRow {
   readonly speak: TouchSpeakOutcome;
   /** The chance she rolled, in tenths (0–9); absent when she did not roll. */
   readonly chance?: number;
+  /** A pinch only: how far the held cheek was pulled, in tenths (1–10); absent when there was no soft pinch (or none worth a word). */
+  readonly strength?: number;
 }

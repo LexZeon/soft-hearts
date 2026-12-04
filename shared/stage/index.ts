@@ -23,6 +23,16 @@ export { capabilityEnabled, deriveModelCapabilities, MODEL_CAPABILITY_IDS } from
 export type { CapabilityChoice, HaikuMatches, ModelCapabilities, ModelCapabilityId } from './model-capability';
 export { CAPABILITY_LABELS } from './model-capability-check';
 export type { CapabilityPreviewRequest, CapabilityPreviewResult, ModelCapabilityRecord, ModelCapabilityUpdate, ModelCapabilityView, ModelCheckAskResult, ModelCheckRequest } from './model-capability-check';
+// The soft layer (I-238 + I-256): its settings, the tool list, and the settings page's data (2026-12-01, docs/claude/2026-12-01-deform-page.md; the layer itself is src/stage/deform/).
+export { DEFORM_TOOLS } from './deform-tuning';
+export type { DeformToolName } from './deform-tuning';
+export { defaultDeformSettings, normalizeDeformSettings } from './deform-settings';
+export type { DeformReason, DeformSettings, DeformToolStatus } from './deform-settings';
+export {
+  NO_SOFT_REPORT, SOFT_FEELS, SOFT_FEEL_TEXT, SOFT_REASON_TEXT, SOFT_TOOL_TEXT, SOFT_TRY_TEXT, isSoftSettingId, parseSoftReport, parseSoftTryRequest, softAmountPercents, softCostMs,
+  softFeelOf, softFeelPatch, softMasterPatch, softPageState, softPercent, softRows, softSettingPatch, softSettingValue, softToolPatch,
+} from './deform-page';
+export type { DeformPatch, SoftReport, SoftRow, SoftSettingId, SoftTry, SoftTryResult, SoftTryTool } from './deform-page';
 export { normalizeModelPhysicsSettings } from './model-physics';
 export type { ModelPhysicsSettings, ModelPhysicsState, PhysicsQuality } from './model-physics';
 // Personalising her body and look; the expression preview.
@@ -42,8 +52,10 @@ export type { PetFramingPreset, PetFramingReport, PetFramingRequest, PetFramingS
 export { COLOR_BLOCK_FRAME_COLUMNS, COLOR_BLOCK_GAP_MS, COLOR_BLOCK_IMAGE_BYTES, COLOR_BLOCK_IMAGE_PREFIX, COLOR_BLOCK_MAX_FRAMES, COLOR_BLOCK_MAX_RUNS, COLOR_BLOCK_MAX_STRIPS, COLOR_BLOCK_NEAR_GAP_MS } from './color-block';
 export type { ColorBlockEnv, ColorBlockEvent, ColorBlockFrames, ColorBlockInspect, ColorBlockNearMiss, ColorBlockReport, ColorBlockSample, ColorBlockWatchStats } from './color-block';
 // The single-emoji catalog.
-export { EMOJI_CATALOG, getEmoji } from './single-emoji';
-export type { EmojiId, EmojiSettings } from './single-emoji';
+export { EMOJI_CATALOG, EMOJI_DENSITIES, emojiFieldSentence, getEmoji, PLAIN_EMOJI_MANNER, pickedEmoji } from './single-emoji';
+export type { EmojiChoice, EmojiDensity, EmojiId, EmojiManner, EmojiPreviewResult, EmojiSettings } from './single-emoji';
+export { EMOJI_SIZE, emojiSize, headFromLips, placeEmoji } from './emoji-place';
+export type { EmojiBox, EmojiHead, EmojiSpot } from './emoji-place';
 // Idle gestures (shared/behaviors/idle-gesture/).
 export type { IdleGestureHost, IdleGestureStage, IdleGestureView, IdleGestureWhy } from '../behaviors/idle-gesture/interface';
 // 体验记录 (the experience journal): this part's entry types, their closed words, builder, reason and panel line (shared/memory/journal.ts joins the slices).
@@ -54,6 +66,8 @@ export type { PetWindowDiagnosticsView } from './desktop-api';
 // 聊天时头别乱晃 (I-170, shared/behaviors/talk-calm/): the eased calm of the idle's own head and the talk signal (the stage and Unbound use them).
 export { TalkCalm, talkSignal, type TalkSignals } from '../behaviors/talk-calm/talk-calm';
 export { TALK_CALM_KNOBS } from '../behaviors/talk-calm/knobs';
+// 待着时头的节奏 (I-269, shared/behaviors/head-rhythm/): its knobs (src/stage/head-rhythm.ts has the rules; Unbound's window layer reads them too).
+export { HEAD_RHYTHM_KNOBS, type HeadRhythmKnobs } from '../behaviors/head-rhythm/knobs';
 // 拉她 (I-136 step 5, shared/behaviors/pull/): the session, its knobs and gates (the companion input and Unbound use them).
 export { PullSession, PULL_GROUP_OF } from '../behaviors/pull/session';
 export type { PullGrab, PullGroup, PullPhase, PullReport } from '../behaviors/pull/session';
@@ -65,4 +79,7 @@ export { PULL_ATTITUDE_KNOBS, pullAttitudeNow, pullGiveNow, pullStanceOf } from 
 export type { PullAttitude, PullMoodReading, PullStance as PullStanceOf } from '../behaviors/pull/attitude';
 // 2026-11-24 三人同框别卡 (docs/claude/2026-11-24-stage-smooth.md): the frame-time journal row's checked fields (the host's stage coordinator builds one from a page's numbers).
 export { frameTimeFrom, FRAME_TIERS } from './smooth-journal';
+// The small window's page storage (the talk bar's 「第一次用」 marker); the old interface switches are gone (I-264 C cleanup).
+export { windowUiStorage } from './window-ui-storage';
+export type { WindowUiStorage } from './window-ui-storage';
 export type { FrameTimeRow, FrameTier } from './smooth-journal';

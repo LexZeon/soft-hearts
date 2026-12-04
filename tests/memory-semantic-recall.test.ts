@@ -284,13 +284,16 @@ test('prefetchWithin: never longer than the limit, never throws, and the vector 
   await withRig(async rig => {
     await chat(rig.store, mine, 'a', '我养了一只橘猫叫团子', T0);
     await rig.settle();
-    rig.embedder.delay = 80;
+    // The model takes far longer than the limit, so "gave up at the limit" holds even on a loaded machine (an 80 ms model and a 70 ms bound
+    // failed once under the full suite, 2026-11-26); the late vector is waited for by what it does, not by a fixed pause.
+    rig.embedder.delay = 1_500;
     const started = Date.now();
     await prefetchWithin(rig.recall, '我家那只猫', 10);
-    assert.ok(Date.now() - started < 70, 'gave up at the limit');
+    assert.ok(Date.now() - started < 1_000, 'gave up at the limit');
     assert.equal(rig.recall.scores('我家那只猫').size, 0, 'this turn goes without meaning');
-    await new Promise(resolve => setTimeout(resolve, 150));
+    for (const waited = Date.now(); rig.recall.scores('我家那只猫').size === 0 && Date.now() - waited < 10_000;) await new Promise(resolve => setTimeout(resolve, 50));
     assert.equal(rig.recall.scores('我家那只猫').size, 1, 'the next call has it');
+    rig.embedder.delay = 0;
     rig.embedder.fail = true;
     await prefetchWithin(rig.recall, '另一句话关于猫', 50);
     await prefetchWithin({ prefetch: () => { throw new Error('boom'); } } as never, 'x', 50);

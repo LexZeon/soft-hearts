@@ -1,0 +1,13 @@
+[
+ {
+  "id": "L02-1-motion-tags-flush",
+  "part": "actions",
+  "file": "electron/actions/motion-weights.ts",
+  "find": "        await flushFile(temporary); // L-02\n",
+  "replace": "",
+  "what": "L-02 #1：动作标签改名前不落盘",
+  "tests": [
+   "tests/l02-power-cut-flush.test.ts"
+  ]
+ }
+]

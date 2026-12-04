@@ -21,7 +21,7 @@ export { CompletedReplySpeech } from './completed-reply-speech';
 export { CompletedPrefixProof } from './completed-prefix-proof';
 export type { CompletedPrefixBody } from './completed-prefix-proof';
 export { LastReplyReading } from './last-reply-reading';
-export { ReadCancelCauses } from './read-cancel-cause'; // who cancelled a reading (journal)
+export { ReadCancelCauses, windowCancelCause } from './read-cancel-cause'; // who cancelled a reading (journal)
 export { SegmentTimings } from './segment-timings'; // 2026-11-24: each sentence's synthesis time and the silence before it played
 export { ReadingLedger } from './reading-ledger'; // 2026-11-24: every reply handed to her voice ends in a reading row or a row that says why not
 export { ReadNotes } from './read-notes'; // 2026-11-24: a number per reply and a retried-failure note for the reading rows
@@ -45,5 +45,5 @@ export { CallVadBridge, loadSileroModel, loadSmartTurnModel, SILERO_VAD_RELATIVE
 export { CallAddOn } from './voice-call/add-on'; // I-197: in a call, a line heard before her voice started joins the one before it
 export type { AddOnHold, AddOnJournalRow } from './voice-call/add-on';
 // 2026-11-24: the dev-only keep-her-voice tool (docs/claude/2026-11-24-voice-keep.md); its wiring is electron/wiring/voice-keep-wiring.ts.
-export { VoiceKeepHost, voiceKeepAvailable, voiceKeepChannelTool, HER_READING } from './voice-keep';
+export { VoiceKeepHost, voiceKeepAvailable, voiceKeepChannelTool, voiceKeepIpcHandler, HER_READING } from './voice-keep';
 export type { KeepInfo, SentenceTee, VoiceKeepHostPorts } from './voice-keep';

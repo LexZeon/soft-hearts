@@ -6,6 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { _electron as electron } from 'playwright';
 import { createClaudeIsolation } from './lib/claude-smoke-fixture.mjs';
+import { petControl } from './lib/ui-drive.mjs'; // I-264: the size and move buttons live in the 「更多」 panel // no-pet-ok: an existing element id or the script variable of the companion window
 
 // Real isolated Electron/preload/native bounds and rendering, with a controlled
 // native-DIP cursor fixture. This does not test a physical mouse or touchpad.
@@ -44,12 +45,13 @@ async function focus() { await instance.evaluate(() => { const q = globalThis.__
 async function mode(enabled = true) {
   await focus();
   const button = pet.locator('#pet-size-toggle'), pressed = await button.getAttribute('aria-pressed');
-  if ((pressed === 'true') !== enabled) { const r = await button.boundingBox(); await pet.mouse.move(r.x + r.width / 2, r.y + r.height / 2); await button.click(); }
+  if ((pressed === 'true') !== enabled) { await petControl(pet, 'pet-size-toggle'); const r = await button.boundingBox(); await pet.mouse.move(r.x + r.width / 2, r.y + r.height / 2); await button.click(); } // no-pet-ok: an existing element id or the script variable of the companion window
   await poll(() => pet.evaluate(want => document.body.classList.contains('window-adjusting') === want, enabled), 'window adjustment mode');
   assert.equal(await pet.locator('.pet-window-adjustment').evaluate(el => getComputedStyle(el).display !== 'none'), enabled, 'the border and corner handles appear only in explicit window adjustment');
 }
 async function begin(selector) {
   await focus();
+  await petControl(pet, selector.replace(/^#/, '')); // no-pet-ok: an existing element id or the script variable of the companion window
   const r = await pet.locator(selector).boundingBox(); assert.ok(r, `${selector} exists`);
   const start = await bounds(), point = { x: r.x + r.width / 2, y: r.y + r.height / 2 };
   await cursor({ x: start.x + point.x, y: start.y + point.y });
@@ -74,7 +76,7 @@ async function capture(label, referenceRatio) {
   });
   assert.ok(Math.abs(metrics.bufferWidth / metrics.bufferHeight - metrics.width / metrics.height) < 0.015, 'drawing buffer follows the viewport aspect');
   assert.ok(Number.isFinite(metrics.axisRatio) && metrics.axisRatio > 0);
-  if (referenceRatio) assert.ok(Math.abs(metrics.axisRatio / referenceRatio - 1) < 0.18, 'projected Gene proportions remain natural across viewport ratios');
+  if (referenceRatio) assert.ok(Math.abs(metrics.axisRatio / referenceRatio - 1) < 0.18, `projected Gene proportions remain natural across viewport ratios (${label}: ${metrics.axisRatio} vs reference ${referenceRatio}, viewport ${metrics.width}x${metrics.height})`);
   const native = await instance.evaluate(async () => {
     const image = await globalThis.__windowQA.win.webContents.capturePage(), bitmap = image.toBitmap(), size = image.getSize(); let opaque = 0, modelOpaque = 0;
     for (let n = 3; n < bitmap.length; n += 4) if (bitmap[n] > 16) { opaque++; const pixel = (n - 3) / 4, x = pixel % size.width, y = Math.floor(pixel / size.width);

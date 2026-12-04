@@ -62,9 +62,9 @@ export class AmbientTranscriptHistory {
     const heading = make('h2', uiText('以前的转写（旧记录）'));
     const hint = make('p', uiText('「和她一起听」之前保存的歌词或对白原文，按当前角色与聊天连接区分，只能查看和删除，不再新增（现在她只记笔记，原文只留最近几段，见上面）。播放内容不代表你的立场。删除会停止本次一起听、清理相关评论与当前上下文，保留其它档案。')); hint.className = 'hint';
     this.query.id = 'ambient-transcript-query'; this.query.type = 'search'; this.query.maxLength = 200;
-    this.query.placeholder = uiText('查找标题、tag 或原文'); this.query.setAttribute('aria-label', uiText('搜索播放声音文字记录'));
-    this.tag.id = 'ambient-transcript-tag'; this.tag.setAttribute('aria-label', uiText('按 tag 筛选播放声音记录'));
-    this.tag.append(option(uiText('全部 tag'), ''));
+    this.query.placeholder = uiText('查找标题、标签或原文'); this.query.setAttribute('aria-label', uiText('搜索播放声音文字记录'));
+    this.tag.id = 'ambient-transcript-tag'; this.tag.setAttribute('aria-label', uiText('按标签筛选播放声音记录'));
+    this.tag.append(option(uiText('全部标签'), ''));
     const search = make('button', uiText('查找')); search.id = 'ambient-transcript-search'; search.type = 'button';
     search.onclick = () => { if (!this.disposed) { this.offset = 0; void this.refresh(); } };
     this.query.onkeydown = event => {
@@ -95,7 +95,7 @@ export class AmbientTranscriptHistory {
     if (this.disposed) return;
     this.generation++; this.listRequest++; this.detailRequest++;
     this.offset = 0; this.selected = ''; this.query.value = '';
-    this.tag.replaceChildren(option(uiText('全部 tag'), ''));
+    this.tag.replaceChildren(option(uiText('全部标签'), ''));
     this.list.replaceChildren(); this.detail.replaceChildren(); this.status.textContent = '';
     this.previous.disabled = this.next.disabled = true;
   }
@@ -113,7 +113,7 @@ export class AmbientTranscriptHistory {
         const lastPageOffset = Math.floor((page.total - 1) / this.pageSize) * this.pageSize;
         if (lastPageOffset < this.offset) { this.offset = lastPageOffset; await this.refresh(); return; }
       }
-      this.tag.replaceChildren(option(uiText('全部 tag'), ''), ...page.tags.slice(0, 200).map(value => option(value, value)));
+      this.tag.replaceChildren(option(uiText('全部标签'), ''), ...page.tags.slice(0, 200).map(value => option(value, value)));
       this.tag.value = page.tags.includes(tag) ? tag : '';
       this.list.replaceChildren();
       for (const record of page.records.slice(0, 100)) {

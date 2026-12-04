@@ -4,6 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DEFAULT_SETTINGS } from '../shared/foundation/defaults';
+import { editionHas } from '../shared/foundation/edition.mjs';
 import type { AppSettings } from '../shared/foundation/settings';
 import type { CharacterCardState } from '../shared/foundation/character-card';
 import { AGENT_SETTINGS, AGENT_TOOLS, agentSetting } from '../shared/safety/agent-channel';
@@ -39,7 +40,9 @@ test('every setting and every changing tool of the channel is in the list (a new
   for (const spec of AGENT_SETTINGS)
     assert.equal(CAPABILITIES.filter(entry => capabilitySetting(entry)?.id === spec.id).length, 1, `set_setting ${spec.id} 要在清单里有且只有一项`);
   const used = new Set(CAPABILITIES.flatMap(entry => [...(entry.channel && 'tool' in entry.channel ? [entry.channel.tool] : []), ...(entry.alsoTools ?? [])]));
-  for (const tool of AGENT_TOOLS.filter(item => item.tier !== 'read' && item.name !== 'set_setting'))
+  // An edition without the assistant lists 转换成英文 / 中文角色 as 不开放 (no channel tool): its tools stay in the channel's catalog only.
+  const lackedTools = editionHas('assistant') ? [] : ['convert_character_language', 'cancel_character_conversion'];
+  for (const tool of AGENT_TOOLS.filter(item => item.tier !== 'read' && item.name !== 'set_setting' && !lackedTools.includes(item.name)))
     assert.ok(used.has(tool.name), `通道工具 ${tool.name} 要在清单里`);
   for (const name of used) assert.ok(AGENT_TOOLS.some(tool => tool.name === name), `清单里的 ${name} 不是通道工具`);
 });

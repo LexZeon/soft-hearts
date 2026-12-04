@@ -80,7 +80,7 @@ export interface CallFillerPick { id: CallFillerId; delayMs: number; /** The voi
 
 /** The two words shown with the call button. */
 export const VOICE_CALL_TEXT = Object.freeze({
-  start: '打电话', stop: '挂断', listening: '通话中 · 在听', speaking: '通话中', title: '像打电话一样聊天：不用按 T，直接说话；她说话时你一开口她就停下来听。',
+  start: '打电话', stop: '挂断', listening: '通话中 · 在听', herTurn: '通话中 · 她在说话', speaking: '通话中', title: '像打电话一样聊天：不用按 T，直接说话；她说话时你一开口她就停下来听。',
   ended: Object.freeze<Record<VoiceCallEndReason, string>>({
     user: '已挂断。', silence: '很久没说话，已自动挂断。', 'voice-off': '语音输入关了，通话已挂断。', asleep: '她睡着了，通话已挂断。',
     hidden: '桌宠不在屏幕上，通话已挂断。', quit: '已挂断。',

@@ -30,6 +30,7 @@ export const OPS = {
   typecheck: { kind: 'run', what: '类型检查（tsc --noEmit）', command: (a) => [NODE, '--max-old-space-size=4096', 'node_modules/typescript/bin/tsc', '--noEmit', ...a] },
   layers: { kind: 'run', what: '分层检查：基础、部分、接线之间有没有越界（--strict 变多就失败）', command: (a) => [NODE, 'scripts/dev/structure-inventory.mjs', '--check-layers', ...a] },
   sizes: { kind: 'run', what: '大小检查：热点文件和 main.ts 的处理函数个数只能变少，其他大文件涨不过 4 KB，新文件不超过 40 KB（--repin <文件> --reason 理由 才能抬高）', command: (a) => [NODE, 'scripts/dev/size-check.mjs', ...a] },
+  'research-index': { kind: 'run', what: '研究目录对桥：把沟通桥 研究成果/*/ 下每个题目文件夹和 docs/claude/research/INDEX.md 对一遍，列出没登记的和登记了却找不到的（没有沟通桥就跳过）', watch: '只读桥；不进全套测试（别的机器上没有桥）。发现没登记的，到 INDEX.md 对应主题下加一行。', command: (a) => [NODE, 'scripts/dev/research-index-check.mjs', ...a] },
   mutate: { kind: 'run', what: '变异检查：把一个部分的关口一个个弄坏，看有没有测试失败（--part <部分> [--id a,b]；--list 看清单；--check 只核对清单还对得上代码）', watch: '跑变异要几分钟到几十分钟，自己过重活门；--list 和 --check 不跑测试，直接执行。清单在 scripts/dev/mutations/，用法见 docs/claude/2026-11-16-dev-tools-size-mutate.md。', command: (a) => (a.includes('--list') || a.includes('--check') ? [NODE, 'scripts/dev/mutate.mjs', ...a] : [NODE, 'scripts/dev/heavy.mjs', '--label', 'mutate', '--', NODE, 'scripts/dev/mutate.mjs', ...a]) },
   candidate: { kind: 'run', what: '从一个提交打包候选：单元测试、打包冒烟、关键预试用（参数：提交号）', watch: '打包冒烟和预试用都在临时配置里跑，自己过重活门。', command: (a) => [NODE, 'scripts/dev/build-candidate.mjs', ...a] },
   pretrial: { kind: 'run', what: '预试用：用假 Claude 把开发版过一遍试用卡（参数：--commit <提交号> [--cards R29f,L4]）', watch: '会在沟通桥的 真机占用.md 登记自己；真 Claude 只在 --real-budget > 0 时用。', command: (a) => [NODE, 'scripts/pretrial/run.mjs', ...a] },
@@ -39,6 +40,7 @@ export const OPS = {
   'stable-status': { kind: 'run', what: '看今晚 1 点要不要更新稳定版（暂存了哪个版本）', command: (a) => [NODE, 'scripts/experience/nightly-stable.mjs', 'status', ...a] },
   backup: { kind: 'run', what: '把真实配置完整备份到私人文件夹（参数：--label <名字>）', watch: '只读配置；她开着时被占用的文件会报出来，最好在她关着时做。', command: (a) => [NODE, 'scripts/experience/backup-profile.mjs', ...a] },
   'tidy-occupancy': { kind: 'run', what: '清掉沟通桥 真机占用.md 里我们留下的过期重活登记（进程没了、pid 被别的程序占了、超过 12 小时）', watch: '只动以「Claude 重活 pid」开头的行，别人的行不碰。', command: (a) => [NODE, 'scripts/dev/presence.mjs', '--tidy', ...a] },
+  'leftover-apps': { kind: 'careful', what: '结束被丢在桌面上的测试应用（临时配置里启动、启动它的程序已经不在了的 electron / soft hearts 进程）', watch: '只动配置文件夹在临时目录里、且没有存活的启动者的进程；用户自己的应用（配置在 AppData）、MCP 通道服务和别的程序不碰。先看列表：直接跑 node scripts/dev/leftover-test-apps.mjs（不带 --go，什么都不结束）。heavy.mjs 在重活结束时也会顺手扫一次。', command: (a) => [NODE, 'scripts/dev/leftover-test-apps.mjs', '--go', ...a] },
   'real-disk': { kind: 'run', what: '在 Claude 包外面、真实磁盘上跑一条命令（参数：-- 程序 参数…）', watch: '命令先过守门钩子。', command: (a) => [NODE, 'scripts/dev/real-disk.mjs', ...a] },
   'deploy-dev': { kind: 'careful', what: '把验证过的候选装进开发版（参数：<候选目录>）', watch: '先确认用户没在用开发版；用户定的：大修搬家和重写接线过了预试用才装。', command: (a) => [NODE, 'scripts/update-desktop.mjs', '--deploy', ...a, '--channel', 'development'] },
   'quit-dev': { kind: 'careful', what: '像托盘「退出」一样关掉开发版', watch: '先确认用户没在看它（11-15 关掉过用户正看着的那个）。', command: (a) => [NODE, 'scripts/experience/quit-app.mjs', '--channel', 'development', ...a] },
@@ -46,6 +48,7 @@ export const OPS = {
   'open-stable': { kind: 'careful', what: '用 explorer 打开稳定版', watch: '只在用户说了、或她本来开着被关掉时。', command: () => [explorer(), shortcut('stable')] },
   'quit-stable': { kind: 'careful', what: '像托盘「退出」一样关掉稳定版', watch: '稳定版是用户在用的；只在用户说了时。每晚更新由 nightly-stable 自己关。', command: (a) => [NODE, 'scripts/experience/quit-app.mjs', '--channel', 'stable', ...a] },
   'stage-stable': { kind: 'careful', what: '把验证过的候选暂存给今晚 1 点装进稳定版（参数：--candidate <目录> --commit <sha> --summary <中文一句话>）', watch: '测试和预试用都过了、有把握才暂存；白天不装，恶性问题例外要先问用户。', command: (a) => [NODE, 'scripts/experience/nightly-stable.mjs', 'stage', ...a] },
+  'editions-sync': { kind: 'careful', what: '大更新时把主线合进 gem、open、deep 三条专属版分支：各自跑检查和全套，全过才提交合并，有冲突或没过就中止、分支不变；不推送（参数：[--candidate] [--only gem,deep]）', watch: '只在大更新（版本号第二位变、进稳定版）时用，隐私和安全修复随时；0.2.x 快速修复不用。会在各版本的工作区里合并并跑全套（过重活门），别人的工作区有未提交改动就跳过；绝不 push，要推送等用户说"上传"。想先看会做什么：直接跑 node scripts/dev/editions-sync.mjs（不带 --go，什么都不改，只读）。', command: (a) => [NODE, 'scripts/dev/editions-sync.mjs', '--go', ...a] },
   'rollback-stable': { kind: 'careful', what: '退回上一个稳定版', watch: '只在稳定版出了问题、和用户说过以后。', command: (a) => [NODE, 'scripts/update-desktop.mjs', '--rollback-stable', ...a] },
 };
 

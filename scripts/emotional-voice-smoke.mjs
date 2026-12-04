@@ -1,3 +1,4 @@
+import { closeElectron } from './lib/electron-cleanup.mjs';
 import assert from 'node:assert/strict';
 import { navigateControlPage } from './lib/control-navigation.mjs';
 import { createClaudeIsolation } from './lib/claude-smoke-fixture.mjs';
@@ -298,7 +299,7 @@ try {
   checked.push(phase);
 
   phase = 'restart-regrants-encrypted-key-and-style';
-  await instance.close(); instance = undefined;
+  if (!(await closeElectron(instance)).closed) throw new Error('the app did not close for the restart'); instance = undefined;
   await launch(); await saved(); await assertEncrypted();
   await poll(controls, expected => document.querySelector('#tts-instruction')?.value === expected, instruction);
   assert.ok(!(await controls.locator('#tts-introduction').isVisible()));
@@ -407,7 +408,7 @@ try {
   process.exitCode = 1;
   report = { status: 'FAILED', phase, checked, screenshots, liveMetrics, errors, failure: redact(error instanceof Error ? error.stack : String(error)) };
 } finally {
-  if (instance) await instance.close().catch(() => {});
+  await closeElectron(instance);
   if (profile) await writeFile(path.join(output, 'report.json'), redact(JSON.stringify(report, null, 2)) + '\n');
   console.log(redact(JSON.stringify(report, null, 2)));
 }

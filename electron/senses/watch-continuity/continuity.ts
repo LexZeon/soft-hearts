@@ -76,17 +76,17 @@ export class WatchContinuity {
     if (++this.misses >= CAPTURE_MISSES_FOR_LOSS) this.lose('capture-lost', this.ports.now() - this.onSince);
   }
   /** The window or screen the user chose to share went away (the read fell back to the companion's screen). */
-  sourceGone(): void {
+  sourceGone(shareClosed = false): void {
     if (!this.ports.watching() || this.paused) return;
-    this.lose('source-gone', this.ports.now() - this.onSince);
+    this.lose('source-gone', this.ports.now() - this.onSince, shareClosed);
   }
 
-  private lose(cause: WatchLostWhy, lastedMs: number): void {
+  private lose(cause: WatchLostWhy, lastedMs: number, shareClosed = false): void {
     if (this.lossOpen) return; // one loss, one turn
     this.lossOpen = true;
     const at = this.ports.now(), characterId = this.ports.characterId();
     try { this.ports.journal({ event: 'share-lost', why: cause }); } catch { /* the journal never changes what she does */ }
-    const facts = lossFacts({ cause, at, lastedMs });
+    const facts = lossFacts({ cause, at, lastedMs, shareClosed });
     if (this.ports.userTurnInFlight() || !this.speaker) { this.keep(facts, characterId); return; }
     void this.speaker(facts, characterId).then(outcome => { if (outcome === 'undelivered') this.keep(facts, characterId); }, () => this.keep(facts, characterId));
   }

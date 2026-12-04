@@ -4,6 +4,7 @@ import path from 'node:path';
 import { createAtomicFileWriter, type AtomicFileDependencies } from '../foundation/atomic-file';
 import { PRIVATE_LITERAL } from '../foundation/private-literal';
 import { putListed } from '../foundation/keyed-part';
+import { sameData } from './recycle/safe-steps';
 import {
   DIARY_FIELDS, DIARY_LIMITS, clearedDiary, compactDiary, diaryContextSection, diaryMemes, diaryPoints, diaryState, diaryText, dueDiaryDates, memeContextSection,
   validateDiaryFields, withAttempt, withEditedEntry, withWrittenEntry, withoutEntry,
@@ -500,15 +501,22 @@ export class UserProfileStore {
     const scopeId = profileScope(scope);
     if (this.active?.scopeId === scopeId) this.deactivate();
     return this.serial(async () => {
-      try { await this.options.upcoming?.forget(scopeId); } catch { /* the list goes with the character; a leftover is deleted when recording is switched off */ }
-      try { await this.options.reviews?.forget(scopeId); } catch { /* her look-backs go with the character */ }
       const file = this.file(scopeId);
-      try { await stat(file); } catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false; throw error; }
-      // I-014 回收站: the whole profile (entries and diary) is handed over first; if keeping it fails, the file stays.
+      let there = true;
+      try { await stat(file); } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; there = false; }
+      if (!keep) await this.forgetCompanions(scopeId);
+      if (!there) return false;
+      // I-014 回收站: the whole profile (entries and diary) is handed over first; if keeping it fails, the file stays. T-615 P1: and so do her
+      // plans and look-backs (they go only after the copy is safe; without a profile file the caller keeps and removes them itself).
       if (keep) await keep(await this.readStored(scopeId));
       await rm(file, { force: true });
+      if (keep) await this.forgetCompanions(scopeId);
       return true;
     });
+  }
+  private async forgetCompanions(scopeId: string): Promise<void> {
+    try { await this.options.upcoming?.forget(scopeId); } catch { /* the list goes with the character; a leftover is deleted when recording is switched off */ }
+    try { await this.options.reviews?.forget(scopeId); } catch { /* her look-backs go with the character */ }
   }
   /** I-144 回收站: a scope shown right now is closed (its file is about to be written back from the bin); the host activates it again after. */
   closeScope(scope: UserProfileScope): void { if (this.active?.scopeId === profileScope(scope)) this.deactivate(); }
@@ -533,11 +541,13 @@ export class UserProfileStore {
       let current: StoredProfile | null = null;
       try { current = await this.readStored(scopeId); }
       catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
+      if (current && sameData(current, next)) return; // T-615 P2: already back (an earlier try stopped after it): neither kept again nor written again
       if (current) await keepReplaced(current);
       const data = JSON.stringify(next) + '\n';
       if (Buffer.byteLength(data) > MAX_FILE_BYTES) throw Error('用户画像过大。');
       await mkdir(this.directory, { recursive: true, mode: 0o700 });
       await createAtomicFileWriter({ ...this.options.atomic })(this.file(scopeId), data);
+      if (!sameData(await this.readStored(scopeId), next)) throw Error('用户画像没能写回去，回收站里还留着这一项，稍后再试。'); // T-615: read back
     });
   }
   // ---- I-144b 单条删除也先进回收站 (electron/memory/recycle/items-wiring.ts): one entry, one diary day or the whole diary, and the marks deleting it adds ----

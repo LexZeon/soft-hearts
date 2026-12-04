@@ -3,6 +3,7 @@
 // setting or grants a permission, and the renderer only ever holds an id from this closed set. No part of her prompt is involved.
 
 import { TAKE_ME_THERE_PLACES, type TakeMeTherePlaceId } from './take-me-there-places';
+import { EDITION, editionLacksText, type Edition, type LackableFeature } from '../foundation/edition.mjs';
 
 export type TakeMeThereId =
   | TakeMeTherePlaceId // I-163: the pages added later (take-me-there-places.ts)
@@ -166,6 +167,25 @@ function ruleSetFor(who: string): RuleSet {
  * ("我在看屏幕上的剧", "这个文件好大") and refusals ("别打开摄像头") give null. Pure; no model involved. `characterName`: the active character's base name, see requesterWords.
  */
 export function matchTakeMeThere(text: unknown, characterName?: unknown): TakeMeThereId | null {
+  const found = matchAnyPlace(text, characterName);
+  // I-246 step 3: never a page this edition does not have (she offers no button to it).
+  return found && takeMeThereLacking(found) !== null ? null : found;
+}
+
+/**
+ * I-246 step 3: the destinations that belong to a feature an edition can lack (shared/foundation/edition-features.mjs LACKABLE):
+ * the task pages, and the assistant's page with what rides on it (the conversion, the how-to for touching her).
+ */
+export const TAKE_ME_THERE_NEEDS: Readonly<Partial<Record<TakeMeThereId, LackableFeature>>> = Object.freeze({
+  'task-folder': 'tasks', 'claude-tasks': 'tasks', 'claude-assistant': 'assistant', 'convert-character': 'assistant', 'touching-help': 'assistant',
+});
+/** The sentence for a destination this edition lacks; null when the page is there. */
+export function takeMeThereLacking(id: TakeMeThereId, edition: Edition = EDITION): string | null {
+  const feature = TAKE_ME_THERE_NEEDS[id];
+  return feature ? editionLacksText(feature, edition) : null;
+}
+
+function matchAnyPlace(text: unknown, characterName?: unknown): TakeMeThereId | null {
   if (typeof text !== 'string') return null;
   const { rules, ask } = ruleSetFor(requesterWords(characterName));
   for (const clause of text.slice(0, 1000).split(/[，。！？!?,.;；\n]+/u)) {

@@ -16,6 +16,7 @@ import { ChannelGatesPanel, channelGateStatus } from '../src/settings/channel-ga
 import { setUiLanguage } from '../shared/foundation/ui-language';
 import type { UnboundState } from '../shared/unbound/scene';
 import { UnboundHost, type UnboundHostPorts } from '../electron/unbound/host';
+import { SLOT_AGENTS } from '../shared/foundation/edition.mjs';
 
 setUiLanguage('zh-CN');
 const CHANNELS: GateChannel[] = ['stable', 'development', '', null, undefined];
@@ -227,17 +228,17 @@ test('the settings page: a switch for each gate, saved through the host, in Chin
   new ChannelGatesPanel(root as unknown as HTMLElement, { get: async () => view, set: async (id, on) => { calls.push([id, on]); view = channelGatesView({ [id]: on }, 'stable'); return view; } });
   await settle();
   const labels = root.children.filter(child => child.children.length === 2);
-  assert.equal(labels.length, 4, 'one switch per gate shown here (speech beats has its own page)');
+  assert.equal(labels.length, 3, 'one switch per gate shown here (speech beats has its own page; 碰了才软 moved to 软软的, docs/claude/2026-12-01-deform-page.md)');
   const inputs = labels.map(label => label.children[1]);
-  assert.deepEqual(inputs.map(input => input.id), ['channel-gate-unbound-entry', 'channel-gate-three-on-stage', 'channel-gate-chime-in', 'channel-gate-touch-soft']);
-  assert.deepEqual(inputs.map(input => input.checked), [true, true, true, true], 'stable: every switch on by default');
-  assert.match(labels[2].children[0].children.map(c => c.textContent).join(' '), /她们都能接话.*haiku.*一直接下去.*三次 Claude 和三份朗读.*只有你点的那位回你/);
+  assert.deepEqual(inputs.map(input => input.id), ['channel-gate-unbound-entry', 'channel-gate-three-on-stage', 'channel-gate-chime-in']);
+  assert.deepEqual(inputs.map(input => input.checked), [true, true, true], 'stable: every switch on by default');
+  assert.match(labels[2].children[0].children.map(c => c.textContent).join(' '), new RegExp(`她们都能接话.*haiku.*一直接下去.*三次 ${SLOT_AGENTS.chat.name} 和三份朗读.*只有你点的那位回你`));
   inputs[0].checked = false; inputs[0].onchange?.();
   await settle();
   assert.deepEqual(calls, [['unboundEntry', false]]);
   assert.equal(inputs[0].checked, false);
   assert.equal(channelGateStatus(view, 'unboundEntry'), '已关闭');
-  assert.equal(channelGateStatus(view, 'touchSoft'), '已开启'); assert.equal(channelGateStatus(view, 'threeOnStage'), '已开启'); assert.match(labels[1].children[0].children.map(c => c.textContent).join(' '), /三人同框（Beta）.*最多三位.*每位都能说话.*只有和你说话的那位.*Beta.*三次 Claude 和三份朗读/);
+  assert.equal(channelGateStatus(view, 'touchSoft'), '已开启'); assert.equal(channelGateStatus(view, 'threeOnStage'), '已开启'); assert.match(labels[1].children[0].children.map(c => c.textContent).join(' '), new RegExp(`三人同框（Beta）.*最多三位.*每位都能说话.*只有和你说话的那位.*Beta.*三次 ${SLOT_AGENTS.chat.name} 和三份朗读`));
   setUiLanguage('en');
   try { assert.equal(channelGateStatus(view, 'unboundEntry'), 'Off'); assert.equal(channelGateStatus(null, 'touchSoft'), 'Loading…'); } finally { setUiLanguage('zh-CN'); }
 });
@@ -266,7 +267,7 @@ test('三人同框（Beta）: the switch says what it does in English too (three
     const label = root.children.filter(child => child.children.length === 2)[1];
     const [title, hint] = label.children[0].children.map(c => c.textContent);
     assert.equal(title, 'Three on stage (Beta)');
-    assert.match(hint, /up to three characters.*each can talk, be clicked and be pulled.*only the one you talk with.*Beta.*three Claude calls and three read-alouds/);
+    assert.match(hint, new RegExp(`up to three characters.*each can talk, be clicked and be pulled.*only the one you talk with.*Beta.*three ${SLOT_AGENTS.chat.name} calls and three read-alouds`));
     assert.doesNotMatch(hint, /[一-鿿]/, 'no Chinese left in the English words');
   } finally { setUiLanguage('zh-CN'); }
 });

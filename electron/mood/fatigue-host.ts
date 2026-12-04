@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { performance } from 'node:perf_hooks';
+import { flushFile } from '../foundation/atomic-file';
 import { acceptWakeEvent, advanceFatigue, createFatigue, DEFAULT_FATIGUE_PARAMETERS, fatigueSnapshot, fatigueTerms,
   type FatigueChannels, type FatigueClock, type FatigueParameters, type FatiguePhase, type FatigueState,
   type SleepEntryBlockers, type WakeEvent } from '../../shared/mood/fatigue';
@@ -235,7 +236,7 @@ export class FatigueHost {
     const operation = async (): Promise<boolean> => {
       try {
         await mkdir(this.directory, { recursive: true });
-        const temp = this.file + '.tmp'; await writeFile(temp, data, { encoding: 'utf8', mode: 0o600 }); await rename(temp, this.file);
+        const temp = this.file + '.tmp'; await writeFile(temp, data, { encoding: 'utf8', mode: 0o600 }); await flushFile(temp); await rename(temp, this.file);
         this.notice = ''; return true;
       } catch { this.notice = '疲倦状态保存失败，本次更改仅留在内存。'; return false; }
     };

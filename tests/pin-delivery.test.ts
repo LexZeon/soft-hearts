@@ -6,6 +6,11 @@ import path from 'node:path';
 import os from 'node:os';
 import { commitDeliveryPointer, pinDelivery } from '../scripts/pin-delivery.mjs';
 
+import { EDITION } from '../shared/foundation/edition.mjs';
+import { skipUnlessClaudeEdition } from './helpers/edition-skips';
+const windowsOnly = { skip: process.platform !== 'win32' && 'Windows only: delivery staging and the stable/dev pointers work on Windows paths, shortcuts and junctions (docs/PORTING.md 4.1)' };
+/** I-246 step 4: the product's names come from the edition file (scripts/dev/edition-literals.mjs). */
+const PRODUCT = EDITION.product;
 const digest = (value: string | Buffer) => createHash('sha256').update(value).digest('hex');
 async function fixture() {
   const directory = await mkdtemp(path.join(os.tmpdir(), 'soft-delivery-pin-'));
@@ -16,12 +21,12 @@ async function fixture() {
   const sourceFile = path.join(frozen, 'shared', 'version.ts');
   const testFile = path.join(frozen, 'tests', 'version.test.ts');
   const asar = path.join(bundle, 'resources', 'app.asar');
-  const executable = path.join(bundle, 'soft hearts next.exe');
+  const executable = path.join(bundle, `${PRODUCT.name}.exe`);
   const latest = path.join(root, 'release', 'win-arm64-unpacked');
   const current = path.join(root, 'release', 'desktop-current.json');
   const manifest = path.join(root, 'release', 'desktop-delivered.json');
   const oldLauncher = path.join(root, 'release', 'start-delivered.ps1');
-  const shortcut = path.join(directory, 'desktop', 'soft hearts next - 稳定版.lnk');
+  const shortcut = path.join(directory, 'desktop', `${PRODUCT.shortcuts.stable}`);
   const profile = path.join(root, 'release', 'desktop-profile.json');
   const privateFile = path.join(root, 'private-profile', 'characters.json');
   for (const file of [sourceFile, testFile, asar, shortcut, privateFile, path.join(latest, 'resources', 'app.asar')])
@@ -35,7 +40,7 @@ async function fixture() {
   await writeFile(current, '{"latest":"unchanged"}');
   await writeFile(privateFile, 'private fixture outside the app');
   await writeFile(profile, JSON.stringify({ version: 1, directory: path.dirname(privateFile) }));
-  await writeFile(manifest, '{"version":1,"buildId":"historical-f037","executable":"release/delivered/f037/soft hearts next.exe"}\n');
+  await writeFile(manifest, `{"version":1,"buildId":"historical-f037","executable":"release/delivered/f037/${PRODUCT.name}.exe"}\n`);
   await writeFile(oldLauncher, '# historical fixed launcher bytes; never executed\n');
   await writeFile(shortcut, 'historical complete-delivery shortcut bytes; never invoked');
   const mandatoryProductTests = ['tests/desktop-channel.test.ts', 'tests/desktop-entry-chain.test.ts', 'tests/desktop-shortcut.test.ts', 'tests/pin-delivery.test.ts'];
@@ -82,7 +87,7 @@ async function fixture() {
   };
 }
 
-test('native product coverage cannot silently drop its mandatory tests or turn blocked legacy checks into a pass', async () => {
+test('native product coverage cannot silently drop its mandatory tests or turn blocked legacy checks into a pass', windowsOnly, async () => {
   const f = await fixture();
   try {
     const plan = f.base.validationIdentity.unitPlan;
@@ -99,7 +104,7 @@ test('native product coverage cannot silently drop its mandatory tests or turn b
   } finally { await f.close(); }
 });
 
-test('staging preserves both pointers, shortcut and profile while copying a complete immutable bundle', async () => {
+test('staging preserves both pointers, shortcut and profile while copying a complete immutable bundle', { skip: windowsOnly.skip || skipUnlessClaudeEdition() }, async () => {
   const f = await fixture();
   try {
     const protectedFiles = [f.current, f.manifest, f.shortcut, f.profile, f.privateFile, f.oldLauncher];
@@ -118,9 +123,9 @@ test('staging preserves both pointers, shortcut and profile while copying a comp
     assert.equal(result.manifest.validationSourceHash, f.initialProof.sourceHash);
     assert.equal(result.manifest.validationInputCount, f.base.inputs.length);
     assert.equal(result.manifest.asarSha256, f.initialProof.asarSha256);
-    assert.match(result.manifest.executable, /^release\/stable\/[a-f0-9]{64}\/win-arm64-unpacked\/soft hearts next\.exe$/);
+    assert.match(result.manifest.executable, new RegExp(`^release/stable/[a-f0-9]{64}/win-arm64-unpacked/${PRODUCT.name}\\.exe$`));
     assert.equal(await readFile(path.join(result.target, 'resources', 'app.asar'), 'utf8'), 'complete validated app');
-    assert.deepEqual((await readdir(result.target)).sort(), ['library.dll', 'resources', 'soft hearts next.exe']);
+    assert.deepEqual((await readdir(result.target)).sort(), ['library.dll', 'resources', `${PRODUCT.name}.exe`]);
     assert.equal(path.basename(result.manifestFile), 'stable-manifest.json');
     assert.equal(path.dirname(result.manifestFile), path.dirname(result.target));
     assert.equal(digest(await readFile(result.manifestFile)), result.manifestSha256);
@@ -132,7 +137,7 @@ test('staging preserves both pointers, shortcut and profile while copying a comp
   } finally { await f.close(); }
 });
 
-test('staging archives exact historical f037 metadata, launcher and shortcut while preserving originals', async () => {
+test('staging archives exact historical f037 metadata, launcher and shortcut while preserving originals', windowsOnly, async () => {
   const f = await fixture();
   try {
     const originals = new Map(await Promise.all([['desktop-delivered.json', f.manifest], ['launcher.ps1', f.oldLauncher], ['complete-delivery.lnk', f.shortcut]].map(async ([name, file]) => [name, await readFile(file)] as const)));
@@ -153,7 +158,7 @@ test('staging archives exact historical f037 metadata, launcher and shortcut whi
   } finally { await f.close(); }
 });
 
-test('development staging and pointer commit cannot replace the complete stable version or normal profile', async () => {
+test('development staging and pointer commit cannot replace the complete stable version or normal profile', windowsOnly, async () => {
   const f = await fixture();
   try {
     const stable = await pinDelivery(f.root, f.candidate, f.options);
@@ -164,7 +169,7 @@ test('development staging and pointer commit cannot replace the complete stable 
     assert.match(development.manifest.executable, /^release\/development\/[a-f0-9]{64}\//);
     assert.equal(development.history, null);
     await assert.rejects(commitDeliveryPointer(f.root, development), /exact development shortcut/);
-    const developmentLink = path.join(path.dirname(f.shortcut), 'soft hearts next - 最新开发版.lnk');
+    const developmentLink = path.join(path.dirname(f.shortcut), `${PRODUCT.shortcuts.development}`);
     await writeFile(developmentLink, 'synthetic development shortcut bytes: no shell operation');
     const developmentReceipt = await syntheticShortcutReceipt(f, development, developmentLink);
     for (const mismatch of [{ shortcutPath: f.shortcut }, { kind: 'native-stable-shortcut-v1' }, { arguments: '--soft-hearts-channel=stable' },
@@ -181,7 +186,7 @@ test('development staging and pointer commit cannot replace the complete stable 
   } finally { await f.close(); }
 });
 
-test('modified frozen source, ASAR or executable cannot advance the complete delivery', async () => {
+test('modified frozen source, ASAR or executable cannot advance the complete delivery', windowsOnly, async () => {
   const f = await fixture();
   try {
     const pinned = await pinDelivery(f.root, f.candidate, f.options);
@@ -192,14 +197,14 @@ test('modified frozen source, ASAR or executable cannot advance the complete del
     await writeFile(f.asar, 'changed app package');
     await assert.rejects(pinDelivery(f.root, f.candidate, f.options), /binary bytes changed/);
     await writeFile(f.asar, 'complete validated app');
-    await writeFile(path.join(f.bundle, 'soft hearts next.exe'), 'changed executable');
+    await writeFile(path.join(f.bundle, `${PRODUCT.name}.exe`), 'changed executable');
     await assert.rejects(pinDelivery(f.root, f.candidate, f.options), /binary bytes changed/);
     assert.deepEqual(await readFile(f.manifest), previous);
     assert.equal(await readFile(path.join(pinned.target, 'resources', 'app.asar'), 'utf8'), 'complete validated app');
   } finally { await f.close(); }
 });
 
-test('outside candidates and escaping frozen input or bundle paths are rejected before selection', async () => {
+test('outside candidates and escaping frozen input or bundle paths are rejected before selection', windowsOnly, async () => {
   const f = await fixture();
   try {
     const previous = await readFile(f.manifest);
@@ -212,7 +217,7 @@ test('outside candidates and escaping frozen input or bundle paths are rejected 
   } finally { await f.close(); }
 });
 
-test('accidentally bundled profile data is refused and never copied', async () => {
+test('accidentally bundled profile data is refused and never copied', windowsOnly, async () => {
   const f = await fixture();
   try {
     const previous = await readFile(f.manifest);
@@ -223,7 +228,7 @@ test('accidentally bundled profile data is refused and never copied', async () =
   } finally { await f.close(); }
 });
 
-test('an existing immutable complete bundle is never overwritten to hide changed bytes', async () => {
+test('an existing immutable complete bundle is never overwritten to hide changed bytes', windowsOnly, async () => {
   const f = await fixture();
   try {
     const result = await pinDelivery(f.root, f.candidate, f.options);
@@ -236,7 +241,7 @@ test('an existing immutable complete bundle is never overwritten to hide changed
   } finally { await f.close(); }
 });
 
-test('junctions or links in an unpacked bundle are rejected without reading their private contents', async t => {
+test('junctions or links in an unpacked bundle are rejected without reading their private contents', windowsOnly, async t => {
   const f = await fixture();
   try {
     const outside = path.join(f.root, 'private-profile');
@@ -247,7 +252,7 @@ test('junctions or links in an unpacked bundle are rejected without reading thei
   } finally { await f.close(); }
 });
 
-test('zero tests and missing smoke cleanup cannot qualify an immutable channel version', async () => {
+test('zero tests and missing smoke cleanup cannot qualify an immutable channel version', windowsOnly, async () => {
   const f = await fixture();
   try {
     const previous = await readFile(f.manifest);
@@ -265,7 +270,7 @@ test('zero tests and missing smoke cleanup cannot qualify an immutable channel v
   } finally { await f.close(); }
 });
 
-test('a candidate without the native product entry capability cannot stage a channel version', async () => {
+test('a candidate without the native product entry capability cannot stage a channel version', windowsOnly, async () => {
   const f = await fixture();
   try {
     const before = await readFile(f.manifest);
@@ -290,7 +295,7 @@ test('a candidate without the native product entry capability cannot stage a cha
   } finally { await f.close(); }
 });
 
-test('commit rejects changed staged metadata or dependency bytes and preserves the selected development pointer', async () => {
+test('commit rejects changed staged metadata or dependency bytes and preserves the selected development pointer', windowsOnly, async () => {
   const f = await fixture();
   try {
     const staged = await pinDelivery(f.root, f.candidate, { ...f.options, channel: 'development' });
@@ -306,7 +311,7 @@ test('commit rejects changed staged metadata or dependency bytes and preserves t
   } finally { await f.close(); }
 });
 
-test('incoherent or negative formal summary counts cannot qualify a channel version', async () => {
+test('incoherent or negative formal summary counts cannot qualify a channel version', windowsOnly, async () => {
   const f = await fixture();
   try {
     const before = await readFile(f.manifest);
@@ -334,7 +339,7 @@ async function syntheticShortcutReceipt(f: Awaited<ReturnType<typeof fixture>>, 
   };
 }
 
-test('stable pointer requires its exact current shortcut receipt and rejects missing, mismatched or stale receipts', async () => {
+test('stable pointer requires its exact current shortcut receipt and rejects missing, mismatched or stale receipts', windowsOnly, async () => {
   const f = await fixture();
   try {
     const staged = await pinDelivery(f.root, f.candidate, f.options);
@@ -363,7 +368,7 @@ test('stable pointer requires its exact current shortcut receipt and rejects mis
   } finally { await f.close(); }
 });
 
-test('an exact synthetic stable receipt advances only its pointer and retains the archived original bytes', async () => {
+test('an exact synthetic stable receipt advances only its pointer and retains the archived original bytes', windowsOnly, async () => {
   const f = await fixture();
   try {
     const oldManifest = await readFile(f.manifest), oldShortcut = await readFile(f.shortcut);
@@ -383,7 +388,7 @@ test('an exact synthetic stable receipt advances only its pointer and retains th
   } finally { await f.close(); }
 });
 
-test('stable staging requires an absolute existing normal profile directory without copying its private contents', async () => {
+test('stable staging requires an absolute existing normal profile directory without copying its private contents', windowsOnly, async () => {
   const f = await fixture();
   try {
     const before = await readFile(f.manifest);
@@ -403,7 +408,7 @@ test('stable staging requires an absolute existing normal profile directory with
   } finally { await f.close(); }
 });
 
-test('stable commit rejects even a same-directory normal profile reference whose bytes changed after staging', async () => {
+test('stable commit rejects even a same-directory normal profile reference whose bytes changed after staging', windowsOnly, async () => {
   const f = await fixture();
   try {
     const staged = await pinDelivery(f.root, f.candidate, f.options);
@@ -418,7 +423,7 @@ test('stable commit rejects even a same-directory normal profile reference whose
   } finally { await f.close(); }
 });
 
-test('native capability must also match the actual smoke receipt identity rather than only prepared metadata', async () => {
+test('native capability must also match the actual smoke receipt identity rather than only prepared metadata', windowsOnly, async () => {
   const f = await fixture();
   try {
     const before = await readFile(f.manifest);

@@ -8,6 +8,7 @@
 import { _electron as electron } from 'playwright';
 import { mkdir, mkdtemp, rm, writeFile, readdir } from 'node:fs/promises';
 import os from 'node:os';
+import { closeElectron } from '../lib/electron-cleanup.mjs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -88,7 +89,7 @@ try {
   console.error(error);
   process.exitCode = 1;
 } finally {
-  await app?.close().catch(() => {});
+  await closeElectron(app);
   await writeFile(path.join(output, 'report.json'), JSON.stringify(report, null, 2));
   if (!keep) await rm(temp, { recursive: true, force: true }).catch(() => {});
   console.log('report', path.join(output, 'report.json'));

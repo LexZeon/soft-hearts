@@ -12,7 +12,8 @@ import { formatReplySegments, labelReplySpeaker } from '../brain';
 import { $, isPet, notify, text } from './shell-wiring';
 import { settings } from './settings-wiring';
 import { stage } from './stage-wiring';
-import { replyThinking } from './voice-wiring';
+import { replyThinking, speech } from './voice-wiring';
+import { bindTypingWake } from '../voice/typing-wake';
 import { activeChat, assistantNode, attachments, beginChat, clearChat, commandMessageRows, finishReplySpeechPresentation, hostVisible, noteProactiveInput, onStream, ordinaryReplyPresentation, readoutControlTurns, receiveChat, sendGuard, shown, speechPlaybackErrorShown } from './chat-wiring';
 import { memoryPanel } from './memory-wiring';
 import { characterName, characterState, chatContext } from './cards-wiring';
@@ -111,6 +112,8 @@ export function wireChatTyping(): void {
   $('chat-input').addEventListener('compositionstart', noteChatTyping);
   $('chat-input').addEventListener('input', noteChatTyping);
   $('chat-input').addEventListener('focus', noteProactiveInput);
+  // 2026-12-01: your first key (or the start of choosing characters) wakes her sound device once, so it is open when you send (src/voice/typing-wake.ts; the key itself is never read).
+  bindTypingWake($('chat-input'), () => speech.typed());
 }
 /** The other window's chat, through the windows' chat channel. */
 export function connectChatChannel(): void {

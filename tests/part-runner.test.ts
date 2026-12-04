@@ -10,9 +10,12 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { transformSync } from 'esbuild';
-import { PART_FAILURES_TO_OFF, PART_OFF, createPartRunner, failPartRequest, failureName, stepAs, stepUnitOf, unitSteps, useRunner, type PartDeclaration, type PartOffEntry } from '../electron/wiring/parts-wiring';
+import { PART_FAILURES_TO_OFF, PART_OFF, createPartRunner, failPartRequest, failureName, startFailedInTest, stepAs, stepUnitOf, unitSteps, useRunner, type PartDeclaration, type PartOffEntry } from '../electron/wiring/parts-wiring';
 import { clockTick, type ClockScope } from '../electron/wiring/clock-wiring';
 
+import { EDITION } from '../shared/foundation/edition.mjs';
+/** I-246 step 4: the product's names come from the edition file (scripts/dev/edition-literals.mjs). */
+const PRODUCT = EDITION.product;
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SENSES: PartDeclaration = { id: 'senses', units: ['face-check', 'pose-sensing', 'user-activity'], ipc: { 'face-check': ['getFaceCheck', 'setFaceCheck'] } };
 const STAGE: PartDeclaration = { id: 'stage', units: ['pet-window', 'single-emoji'], core: ['pet-window'] };
@@ -129,12 +132,28 @@ test('failureName keeps a plain identifier only', () => {
   assert.equal(failureName(null), 'NonError');
 });
 
+test('a failed start: a throw-away profile prints and exits 1 (no dialog); a real profile is left to the dialog', () => {
+  const temp = os.tmpdir();
+  const run = (profile: string) => {
+    const seen: { exits: number[]; lines: string[] } = { exits: [], lines: [] };
+    const handled = startFailedInTest(new Error('boom'), { profile, temp }, code => seen.exits.push(code), text => seen.lines.push(text));
+    return { handled, ...seen };
+  };
+  const test1 = run(path.join(temp, 'soft-hearts-smoke', 'profile'));
+  assert.equal(test1.handled, true); assert.deepEqual(test1.exits, [1]);
+  assert.equal(test1.lines.length, 1); assert.match(test1.lines[0], /start failed: .*boom/s);
+  for (const profile of [path.join(os.homedir(), 'AppData', 'Roaming', PRODUCT.profileFolders.development), temp, path.join(temp, '..', 'elsewhere')]) {
+    const real = run(profile);
+    assert.deepEqual({ handled: real.handled, exits: real.exits, lines: real.lines }, { handled: false, exits: [], lines: [] }, profile);
+  }
+});
+
 test('SOFT_HEARTS_FAIL_PART: honoured only unpackaged, in a profile inside the temporary folder, for a unit that can be switched off', async () => {
   const temp = os.tmpdir();
   const inTemp = path.join(temp, 'soft-hearts-test', 'profile');
   assert.deepEqual(failPartRequest({ SOFT_HEARTS_FAIL_PART: 'senses:face-check' }, { packaged: false, profile: inTemp, temp }), { part: 'senses', unit: 'face-check' });
   assert.equal(failPartRequest({ SOFT_HEARTS_FAIL_PART: 'senses:face-check' }, { packaged: true, profile: inTemp, temp }), null);
-  assert.equal(failPartRequest({ SOFT_HEARTS_FAIL_PART: 'senses:face-check' }, { packaged: false, profile: path.join(os.homedir(), 'AppData', 'Roaming', 'soft-hearts-claude-dev'), temp }), null);
+  assert.equal(failPartRequest({ SOFT_HEARTS_FAIL_PART: 'senses:face-check' }, { packaged: false, profile: path.join(os.homedir(), 'AppData', 'Roaming', `${PRODUCT.profileFolders.development}`), temp }), null);
   assert.equal(failPartRequest({ SOFT_HEARTS_FAIL_PART: 'senses:face-check' }, { packaged: false, profile: temp, temp }), null, 'the temporary folder itself is not a profile in it');
   assert.equal(failPartRequest({ SOFT_HEARTS_FAIL_PART: 'senses face-check' }, { packaged: false, profile: inTemp, temp }), null);
   assert.equal(failPartRequest({}, { packaged: false, profile: inTemp, temp }), null);

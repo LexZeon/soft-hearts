@@ -27,6 +27,9 @@ test('her add-on line is one sentence and never says a part was shown', () => {
   for (const note of [voiceAddOnNote('第一句'), voiceAddOnNote('')]) {
     assert.ok(note.includes('他在你开口前又补了一句') && note.includes('两句一起回'));
     assert.ok(!note.includes('显示'), 'nothing about a shown part');
+    // next to Claude Code's "[Request interrupted by user]" made her ask whether he could hear her.
+    assert.ok(!note.includes('没听到'), 'never tells her he did not hear her');
+    assert.ok(note.includes('开口前就收回的') && note.includes('别说卡住、断线或听不见'), 'her stopped reply never happened, and she does not say it got stuck');
   }
   assert.ok(voiceAddOnNote('第一句').includes('第一句'), 'the first line goes along as context when the message carries only the new one');
 });

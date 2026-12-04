@@ -332,6 +332,23 @@ test('cli: --dry-run prints the planned calls and calls nothing (no snapshot, no
   assert.match(repo.stderr, /仓库|repository|OneDrive/u);
 });
 
+test('loadDriftState: no file is "no checkpoint", but an unreadable, broken or unknown-format file stops the run instead of being overwritten', async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'i138-state-'));
+  try {
+    assert.equal(await loadDriftState(dir), null, 'no state.json yet');
+    await writeFile(path.join(dir, 'state.json'), '{"version":1,"seed":7,"warm', 'utf8');
+    await assert.rejects(() => loadDriftState(dir), /不是合法的 JSON/);
+    await writeFile(path.join(dir, 'state.json'), JSON.stringify({ version: 2, moments: [] }), 'utf8');
+    await assert.rejects(() => loadDriftState(dir), /格式不认识/);
+    await rm(path.join(dir, 'state.json'));
+    await mkdir(path.join(dir, 'state.json')); // a folder where the file should be: reading fails with something other than ENOENT
+    await assert.rejects(() => loadDriftState(dir), /读不了存档/);
+    await rm(path.join(dir, 'state.json'), { recursive: true });
+    await writeFile(path.join(dir, 'state.json'), JSON.stringify({ version: 1, seed: 7, warmup: 12, next: 5, fake: true, callsUsed: 3, moments: [] }), 'utf8');
+    assert.equal((await loadDriftState(dir))?.callsUsed, 3);
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
 test('remainingPlan: counts only the moments not done', () => {
   const cap = new CallCap(30);
   assert.deepEqual(remainingPlan({ points: [{ id: 'a', at: 1 }, { id: 'b', at: 2 }], settings: { warmup: 3, next: 2, review: true }, cap }, new Set(['a'])), { moments: 1, calls: 14 });

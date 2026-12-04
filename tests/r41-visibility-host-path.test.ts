@@ -103,7 +103,7 @@ assert.equal(windowOrder.listeners.filter(row => row.target === 'webContents' &&
 const emojiPetLifecycleRegistrations = nodes.filter((n): n is ts.CallExpression => ts.isCallExpression(n)
   && n.expression.getText(ast) === 'pet.on' && ts.isStringLiteral(n.arguments[0])
   && ['hide', 'minimize'].includes(n.arguments[0].text)
-  && n.arguments[1]?.getText(ast).includes('singleEmojiCues?.invalidate()'));
+  && n.arguments[1]?.getText(ast).includes('singleEmojiCues?.invalidate('));
 assert.deepEqual(emojiPetLifecycleRegistrations.map(n => (n.arguments[0] as ts.StringLiteral).text).sort(), ['hide', 'minimize']);
 const helpers = ['companionBreathTarget', 'noteCompanionBreathWrite', 'commitCompanionBreath', 'currentProfileMessage', 'acceptProfileMessage', 'visualSelfData', 'chatContextData',
   'companionCommandContext', 'companionCommandTarget', 'companionFramingTarget', 'noteCompanionTopmostWrite', 'noteCompanionVisibilityWrite',
@@ -127,6 +127,7 @@ let bodyModelKey = JSON.stringify([null, null]), bodySelectionKey = null, moodMo
 let surprisePreviewHost = undefined; // Exact initial state: this visibility-only fixture opens no surprise preview.
 let observedEmojiContext = '';
 const singleEmojiWindow = null; // This host fixture has no Electron glyph window.
+const showTheme = () => {}; // sync's theme line (I-264): nativeTheme is outside this fixture (tests/ui-theme.test.ts).
 const chatAvailability = { notice: () => undefined, quietFailure: error => error }; // launchTask asks for an "outage" notice on a failed chat; this fixture has no Claude outage.
 const chatIncidents = { record: () => false }; // The developer-mode incident log is outside this fixture.
 const singleEmojiCues = new SingleEmojiCues({

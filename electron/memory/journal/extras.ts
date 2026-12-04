@@ -3,10 +3,10 @@
 // Every converter copies numbers and closed categories only; shared/memory/journal.ts checks them again before a line is made. Nothing here
 // reads a word of chat, an audio sample or a device/app name. A source writes nothing while the user's switch is off (the sink says).
 import type { FatiguePhase } from '../../../shared/mood';
-import { sendHeldBy, type ChatActionWord, type SendHeld, type SendWaits } from '../../../shared/brain';
+import { sendHeldBy, type ChatActionWord, type GestureBusyWhy, type GestureHow, type SendHeld, type SendWaits } from '../../../shared/brain';
 import { validateSpeechDiagnosticRecord, type CallLookFields, type SpeechDiagnosticRecord } from '../../../shared/voice';
 import type {
-  BlushBlock, BlushSource, GestureAnswer, JournalInput, ReadingCancelBy, ReadingProvider, ReadingWhy, TopmostFixOutcome, VoiceTimeResult,
+  BlushBlock, BlushSource, GestureAnswer, JournalInput, ReadingCancelBy, ReadingProvider, ReadingWhy, TextFirst, TopmostFixOutcome, VoiceTimeResult,
 } from '../../../shared/memory/journal';
 import type { DraftDrop, DraftKind } from '../../brain';
 import type { ReplyCheck } from '../../mood';
@@ -27,6 +27,8 @@ interface PendingReading {
   ended: number; cancelled: number; failed: number; heard: boolean;
   /** I-150: the first sound waited this long for the headphones' wake (part of firstAudioMs). */
   wakeHoldMs?: number;
+  /** 2026-12-01: the audio device's wait and whether her words went first, from the reply's first sentence (src/voice/device-watch.ts). */
+  deviceMs?: number; textFirst?: TextFirst;
   /** 2026-11-24: the first cancelled sentence's own reason (the window says it), the reply's number, and each sentence's timing. */
   cancelBy?: ReadingCancelBy; reply: number | null; timings: SegmentTimings;
   /** I-209 stage voice: whose reply this is (someone else on the full-screen stage: hers), taken when its first record arrives. */
@@ -53,7 +55,7 @@ export class ReadingJournal {
     private readonly notes?: ReadNotes) {}
 
   /** A validated segment record (kind 'reply' only; previews and other speech are not replies). */
-  segment(record: Pick<SpeechDiagnosticRecord, 'kind' | 'provider' | 'segmentIndex' | 'textLength' | 'outcome' | 't' | 'wakeHoldMs'> & Partial<Pick<SpeechDiagnosticRecord, 'hostFirstAudioMs' | 'interSegmentGapMs' | 'cancelBy'>>): void {
+  segment(record: Pick<SpeechDiagnosticRecord, 'kind' | 'provider' | 'segmentIndex' | 'textLength' | 'outcome' | 't' | 'wakeHoldMs'> & Partial<Pick<SpeechDiagnosticRecord, 'hostFirstAudioMs' | 'interSegmentGapMs' | 'cancelBy' | 'deviceMs' | 'textFirst'>>): void {
     const starts = record.segmentIndex === null || record.segmentIndex === 0, who = starts || !this.pending ? this.whose() : this.pending.characterId;
     try { this.last?.segment(who, record); } catch { /* never blocks speech */ }
     try {
@@ -62,7 +64,8 @@ export class ReadingJournal {
       if (!this.pending) {
         if (record.segmentIndex !== null && record.segmentIndex > 0) return; // the start of this reply was not seen (the switch was off)
         this.pending = { provider: record.provider, chars: 0, firstAudioMs: record.t.playbackStart ?? null, waitMs: record.t.request ?? null,
-          ended: 0, cancelled: 0, failed: 0, heard: false, ...(record.wakeHoldMs ? { wakeHoldMs: record.wakeHoldMs } : {}), reply: this.notes?.latest() ?? null, timings: new SegmentTimings(), characterId: who };
+          ended: 0, cancelled: 0, failed: 0, heard: false, ...(record.wakeHoldMs ? { wakeHoldMs: record.wakeHoldMs } : {}),
+          ...(record.deviceMs !== undefined ? { deviceMs: record.deviceMs } : {}), ...(record.textFirst ? { textFirst: record.textFirst } : {}), reply: this.notes?.latest() ?? null, timings: new SegmentTimings(), characterId: who };
       }
       const p = this.pending;
       p.chars += record.textLength;
@@ -121,6 +124,7 @@ export class ReadingJournal {
     else { result = p.heard || p.ended > 0 ? 'partial' : 'unread'; why = p.failed > 0 ? 'failed' : 'cancelled'; if (why === 'cancelled') cancelBy = this.causes?.take() ?? p.cancelBy ?? 'unlogged'; }
     safely(this.sink, { type: 'reading-time', characterId: p.characterId, firstAudioMs: p.firstAudioMs, waitMs: p.waitMs, chars: p.chars,
       provider: p.provider, result, why, firstSinceStart: this.lines++ === 0, ...(cancelBy ? { cancelBy } : {}), ...(p.wakeHoldMs ? { wakeHoldMs: p.wakeHoldMs } : {}),
+      ...(p.deviceMs !== undefined ? { deviceMs: p.deviceMs } : {}), ...(p.textFirst ? { textFirst: p.textFirst } : {}),
       ...(why === 'failed' && this.notes?.takeRetriedFailure(p.reply) ? { afterRetry: true as const } : {}), ...(p.reply === null ? {} : { reply: p.reply }) });
     const timings = p.timings.take(p.reply); // 2026-11-24: one more row per reply: each sentence's synthesis time and the silence before it played
     if (timings) safely(this.sink, { type: 'reading-segments', characterId: p.characterId, ...timings });
@@ -245,8 +249,10 @@ export class BlushJournal {
 
 // ---------------------------------------------------------------- 4. 她选的小动作 / 5. 困倦阶段 / 6. 置顶 / 7. 启动 / 草稿过滤
 
-export function herGestureInput(characterId: string | null, gesture: ChatActionWord | null, answer: GestureAnswer | null, waited = false): JournalInput {
-  return { type: 'her-gesture', characterId, gesture: gesture ?? 'none', answer: gesture ? answer ?? 'failed' : null, waited };
+export function herGestureInput(characterId: string | null, gesture: ChatActionWord | null, answer: GestureAnswer | null, waited = false, why?: GestureBusyWhy, how?: GestureHow): JournalInput {
+  const answered = gesture ? answer ?? 'failed' : null;
+  return { type: 'her-gesture', characterId, gesture: gesture ?? 'none', answer: answered, waited, ...(answered === 'busy' && why ? { why } : {}),
+    ...(how && (answered === 'played' || answered === 'busy') ? how : {}) };
 }
 
 /** The word of a stage answer (shared/actions/her-actions.ts HerActionPlayResult.status) as the journal's closed answer. */
